@@ -62,6 +62,20 @@ class EconomyAccount(Base):
     last_weekly: Mapped[datetime|None]=mapped_column(DateTime(timezone=True),nullable=True)
     last_work: Mapped[datetime|None]=mapped_column(DateTime(timezone=True),nullable=True)
 
+
+class EconomyCooldown(Base):
+    __tablename__="economy_cooldowns"
+    user_id: Mapped[int]=mapped_column(BigInteger,primary_key=True)
+    action: Mapped[str]=mapped_column(String(50),primary_key=True)
+    last_used: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=now)
+
+class DailyStreak(Base):
+    __tablename__="daily_streaks"
+    user_id: Mapped[int]=mapped_column(BigInteger,primary_key=True)
+    streak: Mapped[int]=mapped_column(Integer,default=0)
+    last_claim: Mapped[datetime|None]=mapped_column(DateTime(timezone=True),nullable=True)
+    best_streak: Mapped[int]=mapped_column(Integer,default=0)
+
 class ShopItem(Base):
     __tablename__="shop_items"
     id: Mapped[int]=mapped_column(Integer,primary_key=True,autoincrement=True)
