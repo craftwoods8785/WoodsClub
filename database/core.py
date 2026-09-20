@@ -1,5 +1,5 @@
 from pathlib import Path
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 from shared.config import DATABASE_URL, ROOT
 
@@ -17,12 +17,46 @@ elif url.startswith("postgresql://"):
 elif url.startswith("postgresql+psycopg2://"):
     url = url.replace("postgresql+psycopg2://", "postgresql+psycopg://", 1)
 
-engine = create_engine(url, pool_pre_ping=True, connect_args={"check_same_thread": False} if url.startswith("sqlite") else {})
+engine = create_engine(
+    url,
+    pool_pre_ping=True,
+    connect_args={"check_same_thread": False} if url.startswith("sqlite") else {},
+)
 SessionLocal = sessionmaker(bind=engine, expire_on_commit=False, autoflush=False)
+
 
 class Base(DeclarativeBase):
     pass
 
+
+def _migrate_legacy_schema():
+    """Apply small, safe migrations for databases created by older WoodsClub versions."""
+    inspector = inspect(engine)
+
+    if "shop_items" in inspector.get_table_names():
+        columns = {column["name"] for column in inspector.get_columns("shop_items")}
+
+        if "created_at" not in columns:
+            with engine.begin() as connection:
+                if engine.dialect.name == "postgresql":
+                    connection.execute(
+                        text(
+                            "ALTER TABLE shop_items "
+                            "ADD COLUMN created_at TIMESTAMP WITH TIME ZONE "
+                            "DEFAULT CURRENT_TIMESTAMP"
+                        )
+                    )
+                else:
+                    connection.execute(
+                        text(
+                            "ALTER TABLE shop_items "
+                            "ADD COLUMN created_at DATETIME"
+                        )
+                    )
+
+
 def init_db():
     from . import models  # noqa: F401
+
     Base.metadata.create_all(engine)
+    _migrate_legacy_schema()
