@@ -1,0 +1,461 @@
+from functools import wraps
+from datetime import datetime, timezone, timedelta
+from urllib.parse import urlencode
+import secrets
+import requests
+from flask import Blueprint, render_template, redirect, url_for, session, request, abort, jsonify, flash
+from shared.config import *
+from shared.branding import BRAND, TAGLINE, FOOTER
+from shared.features import FEATURES
+from database.core import SessionLocal
+from database.models import *
+
+def login_required(view):
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        if not session.get("user"):
+            return redirect(url_for("main.login"))
+        return view(*args, **kwargs)
+    return wrapped
+
+
+bp = Blueprint("main", __name__)
+DISCORD_API = "https://discord.com/api/v10"
+
+
+def csrf_token():
+    if "csrf" not in session:
+        session["csrf"] = secrets.token_urlsafe(32)
+    return session["csrf"]
+
+
+def current_user(): return session.get("discord_user")
+
+def logged_in(): return current_user() is not None
+
+def require_login():
+    if not logged_in(): return redirect(url_for("main.login"))
+    return None
+
+
+def manageable(g):
+    try: perms = int(g.get("permissions", "0"))
+    except (TypeError, ValueError): perms = 0
+    return bool(g.get("owner")) or bool(perms & 0x8) or bool(perms & 0x20)
+
+
+def user_guild(gid):
+    u = current_user()
+    if not u: return None
+    return next((g for g in u.get("guilds", []) if int(g["id"]) == int(gid) and manageable(g)), None)
+
+
+def icon_url(g):
+    if g and g.get("icon"):
+        return f"https://cdn.discordapp.com/icons/{g['id']}/{g['icon']}.png?size=256"
+    return None
+
+
+def avatar_url(user_id, avatar=None):
+    if avatar:
+        return f"https://cdn.discordapp.com/avatars/{user_id}/{avatar}.png?size=128"
+    return "https://cdn.discordapp.com/embed/avatars/0.png"
+
+
+def bot_request(path, method="GET", **kwargs):
+    if not DISCORD_TOKEN: return None, "Discord bot token is not configured."
+    headers = kwargs.pop("headers", {})
+    headers["Authorization"] = f"Bot {DISCORD_TOKEN}"
+    headers.setdefault("User-Agent", "WoodsClub/1.0")
+    try:
+        r = requests.request(method, DISCORD_API + path, headers=headers, timeout=12, **kwargs)
+        if r.status_code >= 400: return None, f"Discord API returned {r.status_code}."
+        return (r.json() if r.content else {}), None
+    except requests.RequestException as exc:
+        return None, str(exc)
+
+
+def guild_channels(gid):
+    data, err = bot_request(f"/guilds/{gid}/channels")
+    if err: return [], err
+    return [x for x in data if x.get("type") in (0, 5, 10, 11, 12, 13)], None
+
+
+def guild_roles(gid):
+    data, err = bot_request(f"/guilds/{gid}/roles")
+    return (data or []), err
+
+
+def guild_live(gid):
+    data, err = bot_request(f"/guilds/{gid}?with_counts=true")
+    return data, err
+
+
+def is_premium(uid):
+    with SessionLocal() as db:
+        row = db.get(PremiumUser, int(uid))
+
+        if not row or not row.expires_at:
+            return False
+
+        expires_at = row.expires_at
+
+        # SQLite/PostgreSQL can return either naive or timezone-aware datetimes.
+        # Normalize to UTC before comparing.
+        if expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=timezone.utc)
+        else:
+            expires_at = expires_at.astimezone(timezone.utc)
+
+        return expires_at > datetime.now(timezone.utc)
+
+
+def ensure_account(uid):
+    with SessionLocal() as db:
+        row = db.get(EconomyAccount, int(uid))
+        if not row:
+            row = EconomyAccount(user_id=int(uid), balance=0, bank=0)
+            db.add(row); db.commit()
+        return row.balance, row.bank
+
+
+def audit(gid, actor, action, details=""):
+    with SessionLocal() as db:
+        db.add(AuditLog(guild_id=gid, actor_id=actor, action=action, details=details)); db.commit()
+
+
+def base_context(**extra):
+    u = current_user()
+    return dict(brand=BRAND, tagline=TAGLINE, footer=FOOTER, user=u, csrf=csrf_token(),
+                premium=is_premium(u["id"]) if u else False,
+                owner=bool(u and int(u["id"]) == OWNER_ID), **extra)
+
+
+@bp.app_context_processor
+def inject():
+    return {"brand": BRAND, "csrf": csrf_token(), "features": FEATURES}
+
+
+@bp.get("/")
+def home():
+    return render_template("home.html", **base_context())
+
+
+@bp.get("/health")
+def health():
+    try:
+        with SessionLocal() as db: db.execute(__import__("sqlalchemy").text("SELECT 1"))
+        db_ok = True
+    except Exception:
+        db_ok = False
+    return jsonify(status="ok" if db_ok else "degraded", database=db_ok, brand=BRAND)
+
+
+@bp.get("/auth/login")
+def login():
+    if not DISCORD_CLIENT_ID or not DISCORD_CLIENT_SECRET:
+        return "Discord OAuth is not configured. Add DISCORD_CLIENT_ID and DISCORD_CLIENT_SECRET to .env.", 503
+    state = secrets.token_urlsafe(32); session["oauth_state"] = state
+    params = {"client_id": DISCORD_CLIENT_ID, "redirect_uri": DISCORD_REDIRECT_URI,
+              "response_type": "code", "scope": "identify guilds", "state": state}
+    return redirect("https://discord.com/oauth2/authorize?" + urlencode(params))
+
+
+@bp.get("/auth/callback")
+def callback():
+    if request.args.get("state") != session.pop("oauth_state", None): abort(400, "Invalid OAuth state")
+    code = request.args.get("code")
+    if not code: abort(400, "Missing OAuth code")
+    token = requests.post("https://discord.com/api/oauth2/token", data={
+        "client_id": DISCORD_CLIENT_ID, "client_secret": DISCORD_CLIENT_SECRET,
+        "grant_type": "authorization_code", "code": code, "redirect_uri": DISCORD_REDIRECT_URI
+    }, timeout=15)
+    if not token.ok: return f"Discord OAuth failed ({token.status_code}). Check the redirect URL and client credentials.", 502
+    access = token.json().get("access_token")
+    headers = {"Authorization": f"Bearer {access}"}
+    me = requests.get(DISCORD_API + "/users/@me", headers=headers, timeout=15)
+    gs = requests.get(DISCORD_API + "/users/@me/guilds", headers=headers, timeout=15)
+    if not me.ok or not gs.ok: return "Discord account information could not be loaded.", 502
+    user, guilds = me.json(), gs.json()
+    uid = int(user["id"]); username = user.get("global_name") or user["username"]
+    session["discord_user"] = {"id": uid, "username": username, "avatar": user.get("avatar"), "guilds": guilds}
+    with SessionLocal() as db:
+        db.merge(User(id=uid, username=username, avatar=user.get("avatar")))
+        db.commit()
+    ensure_account(uid)
+    return redirect(url_for("main.dashboard"))
+
+
+@bp.get("/logout")
+def logout():
+    session.clear(); return redirect(url_for("main.home"))
+
+
+@bp.get("/dashboard")
+def dashboard():
+    r = require_login()
+    if r: return r
+    u = current_user(); gs = []
+    for g in u.get("guilds", []):
+        if manageable(g):
+            live, _ = guild_live(g["id"])
+            merged = dict(g); merged["icon_url"] = icon_url(g)
+            merged["member_count"] = (live or {}).get("approximate_member_count") or (live or {}).get("member_count")
+            merged["bot_present"] = bool(live)
+            gs.append(merged)
+    balance, bank = ensure_account(u["id"])
+    with SessionLocal() as db:
+        acct = db.get(EconomyAccount, u["id"])
+        rank = None
+        if acct:
+            rank = db.query(EconomyAccount).filter(EconomyAccount.balance > acct.balance).count() + 1
+        level = db.query(LevelProfile).filter_by(user_id=u["id"]).order_by(LevelProfile.level.desc()).first()
+        shop_count = db.query(ShopItem).count()
+        premium_row = db.get(PremiumUser, u["id"])
+    return render_template("dashboard.html", **base_context(guilds=gs, balance=balance, bank=bank,
+        rank=rank, level=level.level if level else 0, shop_count=shop_count, premium_row=premium_row))
+
+
+@bp.get("/leaderboard")
+def global_leaderboard():
+    r = require_login()
+    if r: return r
+    with SessionLocal() as db:
+        rows = db.query(EconomyAccount).order_by(EconomyAccount.balance.desc()).limit(100).all()
+        ids = [x.user_id for x in rows]
+        users = {x.id:x for x in db.query(User).filter(User.id.in_(ids)).all()} if ids else {}
+    return render_template("leaderboard.html", **base_context(title="Global Leaderboard", subtitle="One ranking across the entire WoodsClub network.", rows=rows, users=users, global_board=True, guild=None))
+
+
+@bp.get("/global-shop")
+def global_shop():
+    r = require_login()
+    if r: return r
+    with SessionLocal() as db: items = db.query(ShopItem).order_by(ShopItem.price.asc()).all()
+    return render_template("shop.html", **base_context(items=items))
+
+
+@bp.route("/server/<int:gid>", methods=["GET"])
+def server(gid):
+    r = require_login()
+    if r: return r
+    g = user_guild(gid)
+    if not g: abort(403)
+    live, live_err = guild_live(gid)
+    channels, ch_err = guild_channels(gid)
+    roles, role_err = guild_roles(gid)
+    with SessionLocal() as db:
+        c = db.get(ServerConfig, gid)
+        if not c: c = ServerConfig(guild_id=gid); db.add(c); db.commit()
+        stats = {
+            "warnings": db.query(Warning).filter_by(guild_id=gid).count(),
+            "tickets": db.query(Ticket).filter_by(guild_id=gid, status="open").count(),
+            "suggestions": db.query(Suggestion).filter_by(guild_id=gid, status="pending").count(),
+            "members": (live or {}).get("approximate_member_count") or db.query(ServerMember).filter_by(guild_id=gid).count(),
+            "commands": db.query(AnalyticsEvent).filter_by(guild_id=gid).count(),
+        }
+    merged = dict(g); merged["icon_url"] = icon_url(g); merged["member_count"] = stats["members"]
+    return render_template("server.html", **base_context(guild=merged, live=live, live_error=live_err,
+        channels=channels, channel_error=ch_err, roles=roles, role_error=role_err, config=c, stats=stats))
+
+
+SECTION_FIELDS = {
+    "welcome":"Welcome", "leave":"Leave", "moderation":"Moderation", "automod":"AutoMod",
+    "security":"Security", "tickets":"Tickets", "suggestions":"Suggestions", "polls":"Polls",
+    "announcements":"Announcements", "levels":"Levels & XP", "giveaways":"Giveaways", "roles":"Roles",
+    "events":"Events", "birthdays":"Birthdays", "reminders":"Reminders", "analytics":"Analytics",
+    "custom-commands":"Custom Commands", "audit":"Audit Log"
+}
+
+
+@bp.route("/premium")
+def premium():
+    u = current_user()
+    row = None
+
+    if u:
+        with SessionLocal() as db:
+            row = db.get(PremiumUser, int(u["id"]))
+
+    return render_template(
+        "premium.html",
+        **base_context(premium_row=row)
+    )
+
+
+@bp.route("/server/<int:gid>/feature/<feature>", methods=["GET","POST"])
+def feature(gid, feature):
+    r = require_login()
+    if r: return r
+    g = user_guild(gid)
+    if not g: abort(403)
+    if feature not in SECTION_FIELDS: abort(404)
+    with SessionLocal() as db:
+        c = db.get(ServerConfig, gid) or ServerConfig(guild_id=gid)
+        sec = db.get(SecurityConfig, gid) or SecurityConfig(guild_id=gid)
+        if request.method == "POST":
+            if request.form.get("csrf") != csrf_token(): abort(400)
+            prem = is_premium(current_user()["id"])
+            if feature == "welcome":
+                c.welcome_enabled = "enabled" in request.form; c.welcome_channel = int(request.form["channel"]) if request.form.get("channel"," ").isdigit() else c.welcome_channel
+                c.welcome_message = request.form.get("message", c.welcome_message)
+                if prem:
+                    c.welcome_embed = {"title":request.form.get("title","Welcome"),"description":request.form.get("embed_description",""),"color":request.form.get("color","#8b5cf6"),"footer":request.form.get("footer",FOOTER),"thumbnail":request.form.get("thumbnail","")}
+            elif feature == "leave":
+                c.leave_enabled = "enabled" in request.form; c.leave_channel = int(request.form["channel"]) if request.form.get("channel","").isdigit() else c.leave_channel; c.leave_message=request.form.get("message",c.leave_message)
+                if prem: c.leave_embed={"title":request.form.get("title","Member left"),"description":request.form.get("embed_description",""),"color":request.form.get("color","#f43f5e"),"footer":request.form.get("footer",FOOTER)}
+            elif feature == "moderation":
+                c.custom_data = {**(c.custom_data or {}), "mod_log_channel": request.form.get("log_channel",""), "warn_dm": "warn_dm" in request.form}
+            elif feature == "automod":
+                c.automod_enabled="enabled" in request.form; c.anti_spam="anti_spam" in request.form; c.anti_links="anti_links" in request.form
+            elif feature == "security":
+                sec.invite_filter="invite_filter" in request.form; sec.raid_protection="raid_protection" in request.form; sec.mention_limit=max(1,int(request.form.get("mention_limit","5"))); sec.verification_level=request.form.get("verification_level","standard"); c.security_level=request.form.get("security_level","standard")
+            elif feature == "tickets":
+                c.ticket_enabled="enabled" in request.form; c.ticket_category=int(request.form["category"]) if request.form.get("category","").isdigit() else c.ticket_category; c.ticket_support_role=int(request.form["support_role"]) if request.form.get("support_role","").isdigit() else c.ticket_support_role; c.ticket_transcript_channel=int(request.form["transcript"]) if request.form.get("transcript","").isdigit() else c.ticket_transcript_channel; c.ticket_title=request.form.get("title",c.ticket_title); c.ticket_description=request.form.get("description",c.ticket_description)
+            elif feature == "suggestions": c.suggestion_channel=int(request.form["channel"]) if request.form.get("channel","").isdigit() else c.suggestion_channel
+            elif feature == "announcements": c.announcement_channel=int(request.form["channel"]) if request.form.get("channel","").isdigit() else c.announcement_channel
+            elif feature == "levels": c.custom_data={**(c.custom_data or {}),"xp_enabled":"enabled" in request.form,"xp_per_message":max(1,int(request.form.get("xp_per_message","10")))}
+            elif feature == "polls": c.custom_data={**(c.custom_data or {}),"poll_channel":request.form.get("channel","")}
+            elif feature == "roles": c.custom_data={**(c.custom_data or {}),"role_menu_channel":request.form.get("channel","")}
+            elif feature == "announcements": c.announcement_channel=int(request.form["channel"]) if request.form.get("channel","").isdigit() else c.announcement_channel
+            elif feature == "general": c.public_page="public_page" in request.form
+            db.add(c); db.add(sec); db.commit()
+            audit(gid,current_user()["id"],f"server.{feature}.update","Website configuration")
+            flash("Saved to WoodsClub.","success")
+        channels, ch_err = guild_channels(gid); roles, role_err = guild_roles(gid)
+        data={"custom_data":c.custom_data or {}}
+    return render_template("feature.html", **base_context(guild=g, feature=feature, title=SECTION_FIELDS[feature], config=c, security=sec, channels=channels, roles=roles, channel_error=ch_err, role_error=role_err, data=data, premium_user=is_premium(current_user()["id"])))
+
+
+@bp.get("/server/<int:gid>/leaderboard")
+def server_leaderboard(gid):
+    r=require_login()
+    if r:return r
+    g=user_guild(gid)
+    if not g: abort(403)
+    with SessionLocal() as db:
+        rows=db.query(LevelProfile).filter_by(guild_id=gid).order_by(LevelProfile.level.desc(),LevelProfile.xp.desc()).limit(100).all()
+        ids=[x.user_id for x in rows]; users={x.id:x for x in db.query(User).filter(User.id.in_(ids)).all()} if ids else {}
+    return render_template("leaderboard.html", **base_context(title=f"{g['name']} Leaderboard",subtitle="Per-server XP progression.",rows=rows,users=users,global_board=False,guild=g))
+
+
+@bp.route("/server/<int:gid>/manage/<feature>", methods=["GET","POST"])
+def manage(gid,feature):
+    r=require_login()
+    if r:return r
+    g=user_guild(gid)
+    if not g: abort(403)
+    allowed={"custom-commands","giveaways","events","birthdays","reminders","suggestions","tickets","analytics","audit","roles"}
+    if feature not in allowed: abort(404)
+    with SessionLocal() as db:
+        if request.method=="POST":
+            if request.form.get("csrf") != csrf_token(): abort(400)
+            if feature=="custom-commands":
+                trig=request.form.get("trigger","").strip().lower().lstrip("!"); resp=request.form.get("response","").strip()
+                if trig and resp:
+                    existing=db.query(CustomCommand).filter_by(guild_id=gid,trigger=trig).first()
+                    if existing: existing.response=resp; existing.enabled="enabled" in request.form
+                    else: db.add(CustomCommand(guild_id=gid,trigger=trig,response=resp))
+            elif feature=="suggestions":
+                row=db.get(Suggestion,int(request.form["id"]));
+                if row: row.status=request.form.get("status","pending")
+            elif feature=="roles":
+                pass
+            db.commit(); audit(gid,current_user()["id"],f"manage.{feature}","Website action"); flash("Updated.","success")
+        if feature=="custom-commands": data=db.query(CustomCommand).filter_by(guild_id=gid).order_by(CustomCommand.trigger).all()
+        elif feature=="suggestions": data=db.query(Suggestion).filter_by(guild_id=gid).order_by(Suggestion.created_at.desc()).limit(100).all()
+        elif feature=="tickets": data=db.query(Ticket).filter_by(guild_id=gid).order_by(Ticket.created_at.desc()).limit(100).all()
+        elif feature=="analytics": data=db.query(AnalyticsEvent).filter_by(guild_id=gid).order_by(AnalyticsEvent.created_at.desc()).limit(100).all()
+        elif feature=="audit": data=db.query(AuditLog).filter_by(guild_id=gid).order_by(AuditLog.created_at.desc()).limit(100).all()
+        elif feature=="roles": data,_=guild_roles(gid)
+        else: data=db.query(Event if feature=="events" else Birthday if feature=="birthdays" else Giveaway).filter_by(guild_id=gid).order_by(getattr(Event if feature=="events" else Birthday if feature=="birthdays" else Giveaway,"id",None).desc() if feature not in ("birthdays",) else Birthday.user_id.desc()).limit(100).all()
+    return render_template("management.html", **base_context(guild=g,feature=feature,data=data))
+
+
+@bp.get("/admin")
+def admin():
+    r=require_login()
+    if r:return r
+    if int(current_user()["id"]) != OWNER_ID: abort(403)
+    with SessionLocal() as db:
+        users=db.query(User).count(); premium=db.query(PremiumUser).count(); accounts=db.query(EconomyAccount).count(); items=db.query(ShopItem).order_by(ShopItem.name).all(); balance=sum(x.balance for x in db.query(EconomyAccount).all())
+    return render_template("admin.html", **base_context(users=users,premium_count=premium,accounts=accounts,items=items,total_balance=balance))
+
+
+@bp.post("/admin/shop")
+def admin_shop_create():
+    r=require_login()
+    if r:return r
+    if int(current_user()["id"]) != OWNER_ID: abort(403)
+    if request.form.get("csrf") != csrf_token(): abort(400)
+    name=request.form.get("name","").strip(); desc=request.form.get("description","").strip(); price=max(0,int(request.form.get("price","0"))); stock=int(request.form.get("stock","-1"))
+    if not name: flash("Item name is required.","error")
+    else:
+        with SessionLocal() as db:
+            if db.query(ShopItem).filter_by(name=name).first(): flash("An item with that name already exists.","error")
+            else: db.add(ShopItem(name=name,description=desc,price=price,stock=stock)); db.commit(); flash("Global item created.","success")
+    return redirect(url_for("main.admin"))
+
+
+@bp.post("/admin/shop/<int:item_id>")
+def admin_shop_edit(item_id):
+    r=require_login()
+    if r:return r
+    if int(current_user()["id"]) != OWNER_ID: abort(403)
+    if request.form.get("csrf") != csrf_token(): abort(400)
+    with SessionLocal() as db:
+        item=db.get(ShopItem,item_id)
+        if not item: abort(404)
+        item.name=request.form.get("name",item.name).strip() or item.name
+        item.description=request.form.get("description",item.description).strip()
+        item.price=max(0,int(request.form.get("price",item.price)))
+        item.stock=int(request.form.get("stock",item.stock))
+        db.commit()
+    flash("Global item updated.","success"); return redirect(url_for("main.admin"))
+
+@bp.post("/admin/premium/revoke/<int:user_id>")
+def admin_premium_revoke(user_id):
+    r=require_login()
+    if r:return r
+    if int(current_user()["id"]) != OWNER_ID: abort(403)
+    if request.form.get("csrf") != csrf_token(): abort(400)
+    with SessionLocal() as db:
+        row=db.get(PremiumUser,user_id)
+        if row: db.delete(row); db.commit()
+    flash("Premium revoked.","success"); return redirect(url_for("main.admin"))
+
+@bp.post("/admin/shop/<int:item_id>/delete")
+def admin_shop_delete(item_id):
+    r=require_login()
+    if r:return r
+    if int(current_user()["id"]) != OWNER_ID: abort(403)
+    if request.form.get("csrf") != csrf_token(): abort(400)
+    with SessionLocal() as db:
+        item=db.get(ShopItem,item_id)
+        if item: db.delete(item); db.commit()
+    flash("Global item removed.","success"); return redirect(url_for("main.admin"))
+
+
+@bp.post("/admin/premium")
+def admin_premium():
+    r=require_login()
+    if r:return r
+    if int(current_user()["id"]) != OWNER_ID: abort(403)
+    if request.form.get("csrf") != csrf_token(): abort(400)
+    uid=int(request.form.get("user_id","0")); days=max(1,int(request.form.get("days","30")))
+    with SessionLocal() as db:
+        row=db.get(PremiumUser,uid); start=max(row.expires_at,datetime.now(timezone.utc)) if row else datetime.now(timezone.utc)
+        if row: row.expires_at=start+timedelta(days=days)
+        else: db.add(PremiumUser(user_id=uid,expires_at=start+timedelta(days=days)))
+        db.commit()
+    flash("Premium updated.","success"); return redirect(url_for("main.admin"))
+
+
+@bp.errorhandler(403)
+def forbidden(e): return render_template("error.html",code=403,title="Access denied",message="You do not have permission to manage this area."),403
+
+@bp.errorhandler(404)
+def not_found(e): return render_template("error.html",code=404,title="Not found",message="That WoodsClub page does not exist."),404
+
+@bp.errorhandler(500)
+def server_error(e): return render_template("error.html",code=500,title="WoodsClub hit an error",message="The page could not be completed. Check the terminal log for the exact backend error."),500

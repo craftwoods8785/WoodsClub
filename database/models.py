@@ -1,0 +1,224 @@
+from datetime import datetime, timezone
+from sqlalchemy import String, Integer, BigInteger, Boolean, DateTime, Text, ForeignKey, UniqueConstraint, JSON
+from sqlalchemy.orm import Mapped, mapped_column
+from .core import Base
+
+def now(): return datetime.now(timezone.utc)
+
+class User(Base):
+    __tablename__="users"
+    id: Mapped[int]=mapped_column(BigInteger,primary_key=True)
+    username: Mapped[str]=mapped_column(String(120))
+    avatar: Mapped[str|None]=mapped_column(String(500),nullable=True)
+    created_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=now)
+
+class Server(Base):
+    __tablename__="servers"
+    id: Mapped[int]=mapped_column(BigInteger,primary_key=True)
+    name: Mapped[str]=mapped_column(String(200))
+    icon: Mapped[str|None]=mapped_column(String(500),nullable=True)
+    owner_id: Mapped[int]=mapped_column(BigInteger,default=0)
+    joined_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=now)
+
+class ServerConfig(Base):
+    __tablename__="server_configs"
+    guild_id: Mapped[int]=mapped_column(BigInteger,primary_key=True)
+    welcome_enabled: Mapped[bool]=mapped_column(Boolean,default=False)
+    welcome_channel: Mapped[int|None]=mapped_column(BigInteger,nullable=True)
+    welcome_message: Mapped[str]=mapped_column(Text,default="Welcome {mention} to **{server}**!")
+    welcome_embed: Mapped[dict]=mapped_column(JSON,default=dict)
+    leave_enabled: Mapped[bool]=mapped_column(Boolean,default=False)
+    leave_channel: Mapped[int|None]=mapped_column(BigInteger,nullable=True)
+    leave_message: Mapped[str]=mapped_column(Text,default="{user} has left {server}.")
+    leave_embed: Mapped[dict]=mapped_column(JSON,default=dict)
+    log_channel: Mapped[int|None]=mapped_column(BigInteger,nullable=True)
+    ticket_category: Mapped[int|None]=mapped_column(BigInteger,nullable=True)
+    ticket_support_role: Mapped[int|None]=mapped_column(BigInteger,nullable=True)
+    ticket_transcript_channel: Mapped[int|None]=mapped_column(BigInteger,nullable=True)
+    ticket_title: Mapped[str]=mapped_column(String(200),default="Support Ticket")
+    ticket_description: Mapped[str]=mapped_column(Text,default="Press the button below to open a private ticket.")
+    ticket_enabled: Mapped[bool]=mapped_column(Boolean,default=True)
+    suggestion_channel: Mapped[int|None]=mapped_column(BigInteger,nullable=True)
+    announcement_channel: Mapped[int|None]=mapped_column(BigInteger,nullable=True)
+    public_page: Mapped[bool]=mapped_column(Boolean,default=True)
+    automod_enabled: Mapped[bool]=mapped_column(Boolean,default=False)
+    anti_spam: Mapped[bool]=mapped_column(Boolean,default=False)
+    anti_links: Mapped[bool]=mapped_column(Boolean,default=False)
+    security_level: Mapped[str]=mapped_column(String(30),default="standard")
+    custom_data: Mapped[dict]=mapped_column(JSON,default=dict)
+
+class PremiumUser(Base):
+    __tablename__="premium_users"
+    user_id: Mapped[int]=mapped_column(BigInteger,primary_key=True)
+    expires_at: Mapped[datetime]=mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=now)
+
+class EconomyAccount(Base):
+    __tablename__="economy_accounts"
+    user_id: Mapped[int]=mapped_column(BigInteger,primary_key=True)
+    balance: Mapped[int]=mapped_column(Integer,default=0)
+    bank: Mapped[int]=mapped_column(Integer,default=0)
+    last_daily: Mapped[datetime|None]=mapped_column(DateTime(timezone=True),nullable=True)
+    last_weekly: Mapped[datetime|None]=mapped_column(DateTime(timezone=True),nullable=True)
+    last_work: Mapped[datetime|None]=mapped_column(DateTime(timezone=True),nullable=True)
+
+class ShopItem(Base):
+    __tablename__="shop_items"
+    id: Mapped[int]=mapped_column(Integer,primary_key=True,autoincrement=True)
+    name: Mapped[str]=mapped_column(String(100),unique=True)
+    description: Mapped[str]=mapped_column(Text,default="")
+    price: Mapped[int]=mapped_column(Integer)
+    stock: Mapped[int]=mapped_column(Integer,default=-1)
+    metadata_json: Mapped[dict]=mapped_column(JSON,default=dict)
+    created_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=now)
+
+class InventoryItem(Base):
+    __tablename__="inventory_items"
+    id: Mapped[int]=mapped_column(Integer,primary_key=True,autoincrement=True)
+    user_id: Mapped[int]=mapped_column(BigInteger,index=True)
+    item_id: Mapped[int]=mapped_column(ForeignKey("shop_items.id"))
+    quantity: Mapped[int]=mapped_column(Integer,default=1)
+    __table_args__=(UniqueConstraint("user_id","item_id",name="uq_inventory_user_item"),)
+
+class Warning(Base):
+    __tablename__="warnings"
+    id: Mapped[int]=mapped_column(Integer,primary_key=True,autoincrement=True)
+    guild_id: Mapped[int]=mapped_column(BigInteger,index=True)
+    user_id: Mapped[int]=mapped_column(BigInteger,index=True)
+    moderator_id: Mapped[int]=mapped_column(BigInteger)
+    reason: Mapped[str]=mapped_column(Text)
+    created_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=now)
+
+class Ticket(Base):
+    __tablename__="tickets"
+    id: Mapped[int]=mapped_column(Integer,primary_key=True,autoincrement=True)
+    guild_id: Mapped[int]=mapped_column(BigInteger,index=True)
+    channel_id: Mapped[int]=mapped_column(BigInteger,unique=True)
+    user_id: Mapped[int]=mapped_column(BigInteger)
+    claimed_by: Mapped[int|None]=mapped_column(BigInteger,nullable=True)
+    status: Mapped[str]=mapped_column(String(20),default="open")
+    created_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=now)
+    closed_at: Mapped[datetime|None]=mapped_column(DateTime(timezone=True),nullable=True)
+
+class TicketMessage(Base):
+    __tablename__="ticket_messages"
+    id: Mapped[int]=mapped_column(Integer,primary_key=True,autoincrement=True)
+    ticket_id: Mapped[int]=mapped_column(ForeignKey("tickets.id"))
+    author_id: Mapped[int]=mapped_column(BigInteger)
+    content: Mapped[str]=mapped_column(Text)
+    created_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=now)
+
+class Giveaway(Base):
+    __tablename__="giveaways"
+    id: Mapped[int]=mapped_column(Integer,primary_key=True,autoincrement=True)
+    guild_id: Mapped[int]=mapped_column(BigInteger)
+    channel_id: Mapped[int]=mapped_column(BigInteger)
+    message_id: Mapped[int]=mapped_column(BigInteger,unique=True)
+    prize: Mapped[str]=mapped_column(String(200))
+    winners: Mapped[int]=mapped_column(Integer,default=1)
+    ends_at: Mapped[datetime]=mapped_column(DateTime(timezone=True))
+    status: Mapped[str]=mapped_column(String(20),default="running")
+
+class LevelProfile(Base):
+    __tablename__="level_profiles"
+    guild_id: Mapped[int]=mapped_column(BigInteger,primary_key=True)
+    user_id: Mapped[int]=mapped_column(BigInteger,primary_key=True)
+    xp: Mapped[int]=mapped_column(Integer,default=0)
+    level: Mapped[int]=mapped_column(Integer,default=0)
+    messages: Mapped[int]=mapped_column(Integer,default=0)
+
+class CustomCommand(Base):
+    __tablename__="custom_commands"
+    id: Mapped[int]=mapped_column(Integer,primary_key=True,autoincrement=True)
+    guild_id: Mapped[int]=mapped_column(BigInteger,index=True)
+    trigger: Mapped[str]=mapped_column(String(100))
+    response: Mapped[str]=mapped_column(Text)
+    enabled: Mapped[bool]=mapped_column(Boolean,default=True)
+    __table_args__=(UniqueConstraint("guild_id","trigger",name="uq_custom_command"),)
+
+class Suggestion(Base):
+    __tablename__="suggestions"
+    id: Mapped[int]=mapped_column(Integer,primary_key=True,autoincrement=True)
+    guild_id: Mapped[int]=mapped_column(BigInteger)
+    user_id: Mapped[int]=mapped_column(BigInteger)
+    content: Mapped[str]=mapped_column(Text)
+    status: Mapped[str]=mapped_column(String(20),default="pending")
+    message_id: Mapped[int|None]=mapped_column(BigInteger,nullable=True)
+    created_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=now)
+
+class Poll(Base):
+    __tablename__="polls"
+    id: Mapped[int]=mapped_column(Integer,primary_key=True,autoincrement=True)
+    guild_id: Mapped[int]=mapped_column(BigInteger)
+    channel_id: Mapped[int]=mapped_column(BigInteger)
+    message_id: Mapped[int]=mapped_column(BigInteger,unique=True)
+    question: Mapped[str]=mapped_column(Text)
+    options: Mapped[list]=mapped_column(JSON,default=list)
+    votes: Mapped[dict]=mapped_column(JSON,default=dict)
+    active: Mapped[bool]=mapped_column(Boolean,default=True)
+
+class Reminder(Base):
+    __tablename__="reminders"
+    id: Mapped[int]=mapped_column(Integer,primary_key=True,autoincrement=True)
+    user_id: Mapped[int]=mapped_column(BigInteger)
+    channel_id: Mapped[int]=mapped_column(BigInteger)
+    message: Mapped[str]=mapped_column(Text)
+    remind_at: Mapped[datetime]=mapped_column(DateTime(timezone=True))
+    sent: Mapped[bool]=mapped_column(Boolean,default=False)
+
+class Event(Base):
+    __tablename__="events"
+    id: Mapped[int]=mapped_column(Integer,primary_key=True,autoincrement=True)
+    guild_id: Mapped[int]=mapped_column(BigInteger)
+    title: Mapped[str]=mapped_column(String(200))
+    description: Mapped[str]=mapped_column(Text,default="")
+    starts_at: Mapped[datetime]=mapped_column(DateTime(timezone=True))
+    channel_id: Mapped[int|None]=mapped_column(BigInteger,nullable=True)
+
+class Birthday(Base):
+    __tablename__="birthdays"
+    guild_id: Mapped[int]=mapped_column(BigInteger,primary_key=True)
+    user_id: Mapped[int]=mapped_column(BigInteger,primary_key=True)
+    month: Mapped[int]=mapped_column(Integer)
+    day: Mapped[int]=mapped_column(Integer)
+
+class RoleMenu(Base):
+    __tablename__="role_menus"
+    id: Mapped[int]=mapped_column(Integer,primary_key=True,autoincrement=True)
+    guild_id: Mapped[int]=mapped_column(BigInteger)
+    channel_id: Mapped[int]=mapped_column(BigInteger)
+    message_id: Mapped[int]=mapped_column(BigInteger,unique=True)
+    roles: Mapped[dict]=mapped_column(JSON,default=dict)
+
+class AnalyticsEvent(Base):
+    __tablename__="analytics_events"
+    id: Mapped[int]=mapped_column(Integer,primary_key=True,autoincrement=True)
+    guild_id: Mapped[int|None]=mapped_column(BigInteger,nullable=True,index=True)
+    user_id: Mapped[int|None]=mapped_column(BigInteger,nullable=True)
+    event: Mapped[str]=mapped_column(String(100))
+    created_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=now,index=True)
+
+class AuditLog(Base):
+    __tablename__="audit_logs"
+    id: Mapped[int]=mapped_column(Integer,primary_key=True,autoincrement=True)
+    guild_id: Mapped[int|None]=mapped_column(BigInteger,nullable=True,index=True)
+    actor_id: Mapped[int]=mapped_column(BigInteger)
+    action: Mapped[str]=mapped_column(String(100))
+    details: Mapped[str]=mapped_column(Text,default="")
+    created_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=now)
+
+class SecurityConfig(Base):
+    __tablename__="security_configs"
+    guild_id: Mapped[int]=mapped_column(BigInteger,primary_key=True)
+    verification_level: Mapped[str]=mapped_column(String(30),default="standard")
+    raid_protection: Mapped[bool]=mapped_column(Boolean,default=False)
+    mention_limit: Mapped[int]=mapped_column(Integer,default=5)
+    invite_filter: Mapped[bool]=mapped_column(Boolean,default=False)
+    word_filter: Mapped[list]=mapped_column(JSON,default=list)
+
+class ServerMember(Base):
+    __tablename__="server_members"
+    guild_id: Mapped[int]=mapped_column(BigInteger,primary_key=True)
+    user_id: Mapped[int]=mapped_column(BigInteger,primary_key=True)
+    nickname: Mapped[str|None]=mapped_column(String(200),nullable=True)
+    joined_at: Mapped[datetime|None]=mapped_column(DateTime(timezone=True),nullable=True)

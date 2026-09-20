@@ -1,0 +1,51 @@
+{% extends 'base.html' %}
+{% block title %}Premium — WoodsClub{% endblock %}
+
+{% block content %}
+<section class="page-head">
+    <a class="crumb" href="{{url_for('main.dashboard')}}">← Dashboard</a>
+    <div class="eyebrow gold-text">WOODSCLUB PREMIUM</div>
+    <h1>Unlock the full experience.</h1>
+    <p>
+        Premium is user-based and follows your WoodsClub account across
+        your communities.
+    </p>
+</section>
+
+<section class="section compact">
+    <div class="showcase-card">
+        <div>
+            <div class="eyebrow gold-text">✦ PREMIUM ACCESS</div>
+            <h2>Advanced community control.</h2>
+            <p>
+                Premium unlocks advanced customization and enhanced
+                WoodsClub features for your account.
+            </p>
+
+            {% if premium_row %}
+                <div class="premium-chip">
+                    ✦ PREMIUM ACTIVE
+                    <small>
+                        until {{premium_row.expires_at.strftime('%d %b %Y')}}
+                    </small>
+                </div>
+            {% else %}
+                <p class="muted">
+                    Premium is currently not active on this account.
+                </p>
+            {% endif %}
+        </div>
+
+        <div class="mini-stat">
+            <span>ACCOUNT STATUS</span>
+            {% if premium_row %}
+                <strong>✦</strong>
+                <small>Premium Active</small>
+            {% else %}
+                <strong>—</strong>
+                <small>Standard Account</small>
+            {% endif %}
+        </div>
+    </div>
+</section>
+{% endblock %}
