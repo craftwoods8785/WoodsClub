@@ -150,11 +150,21 @@ async def pay(interaction,user:discord.User,amount:int):
 
 @bot.tree.command(name="shop",description="View the global WoodsClub shop")
 async def shop(interaction):
-    with SessionLocal() as db: items=db.query(ShopItem).order_by(ShopItem.price).limit(15).all()
-    if not items:return await interaction.response.send_message("🛒 The global shop is currently empty.")
-    e=discord.Embed(title="WoodsClub Global Shop",description="The same shop follows you across every server.",color=0xe8c98f)
-    for x in items:e.add_field(name=f"{x.name} • {money(x.price)}",value=x.description or "Global item",inline=False)
-    await interaction.response.send_message(embed=e)
+    # Acknowledge immediately so a slow/cold PostgreSQL query cannot make Discord show
+    # "Application did not respond" after the 3-second interaction deadline.
+    await interaction.response.defer()
+    try:
+        with SessionLocal() as db:
+            items=db.query(ShopItem).order_by(ShopItem.price).limit(15).all()
+        if not items:
+            return await interaction.followup.send("🛒 The global shop is currently empty.")
+        e=discord.Embed(title="WoodsClub Global Shop",description="The same shop follows you across every server.",color=0xe8c98f)
+        for x in items:
+            e.add_field(name=f"{x.name} • {money(x.price)}",value=x.description or "Global item",inline=False)
+        await interaction.followup.send(embed=e)
+    except Exception:
+        log.exception("Failed to load global shop")
+        await interaction.followup.send("⚠️ The global shop could not be loaded right now. Please try again in a moment.",ephemeral=True)
 
 @bot.tree.command(name="buy",description="Buy a global shop item")
 @app_commands.describe(item="Exact item name")
