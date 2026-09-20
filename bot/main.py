@@ -103,13 +103,24 @@ async def ping(interaction): await interaction.response.send_message(f"🏓 {rou
 async def balance(interaction):
     with SessionLocal() as db: a=account(db,interaction.user.id); db.commit(); await interaction.response.send_message(f"💰 **Global Wallet**\nWallet: **{money(a.balance)}**\nBank: **{money(a.bank)}**")
 
-@bot.tree.command(name="daily",description="Claim your global daily reward")
+@bot.tree.command(name="daily",description="Claim your global daily reward and build your streak")
 async def daily(interaction):
     with SessionLocal() as db:
-        a=account(db,interaction.user.id); now=datetime.now(timezone.utc)
-        if a.last_daily and now-a.last_daily<timedelta(hours=24): return await interaction.response.send_message("⏳ Your daily reward is still cooling down.",ephemeral=True)
-        reward=random.randint(250,500); a.balance+=reward; a.last_daily=now; db.commit()
-    await interaction.response.send_message(f"✨ You received **{money(reward)}**. Your global balance is **{money(a.balance)}**.")
+        a=account(db,interaction.user.id); now=datetime.now(timezone.utc); s=db.get(DailyStreak,interaction.user.id)
+        if a.last_daily and now-a.last_daily<timedelta(hours=24):
+            remaining=int((timedelta(hours=24)-(now-a.last_daily)).total_seconds())
+            return await interaction.response.send_message(f"⏳ Daily is ready in {cooldown_text(max(1,remaining))}.",ephemeral=True)
+        if not s:
+            s=DailyStreak(user_id=interaction.user.id,streak=0,best_streak=0); db.add(s)
+        if s.last_claim and now-s.last_claim<=timedelta(hours=48): s.streak+=1
+        else: s.streak=1
+        s.best_streak=max(s.best_streak,s.streak)
+        reward=random.randint(250,500)+min(s.streak,30)*50
+        if s.streak%7==0: reward+=2500
+        a.balance+=reward; a.last_daily=now; s.last_claim=now; db.commit()
+        balance_now=a.balance; streak_now=s.streak
+    bonus=" 🎉 7-day milestone bonus included!" if streak_now%7==0 else ""
+    await interaction.response.send_message(f"🔥 **Daily Streak: {streak_now} days**\n✨ You received **{money(reward)}**.{bonus}\nGlobal balance: **{money(balance_now)}**")
 
 @bot.tree.command(name="weekly",description="Claim your global weekly reward")
 async def weekly(interaction):
@@ -246,6 +257,220 @@ async def purge(interaction,amount:int):
     if amount<1 or amount>100:return await interaction.response.send_message("Amount must be 1-100.",ephemeral=True)
     if not isinstance(interaction.channel,discord.TextChannel):return await interaction.response.send_message("This command needs a text channel.",ephemeral=True)
     await interaction.response.defer(ephemeral=True); deleted=await interaction.channel.purge(limit=amount); await interaction.followup.send(f"🧹 Deleted {len(deleted)} messages.",ephemeral=True)
+
+# ---------------------------------------------------------------------------
+# WoodsClub Economy Administration + Minigames
+# ---------------------------------------------------------------------------
+
+money_group = app_commands.Group(name="money", description="Owner-only WoodsClub currency management")
+bot.tree.add_command(money_group)
+
+def owner_only(interaction):
+    return int(interaction.user.id) == int(OWNER_ID)
+
+async def owner_money_check(interaction):
+    if not owner_only(interaction):
+        await interaction.response.send_message("🔒 This command is restricted to the WoodsClub owner.", ephemeral=True)
+        return False
+    return True
+
+@money_group.command(name="add", description="Add global WC to a user (owner only)")
+@app_commands.describe(user="User who receives WC", amount="Amount of WC to add")
+async def money_add(interaction, user: discord.User, amount: int):
+    if not await owner_money_check(interaction): return
+    if amount <= 0:
+        return await interaction.response.send_message("Amount must be greater than 0.", ephemeral=True)
+    with SessionLocal() as db:
+        a=account(db,user.id); a.balance += amount
+        db.add(AuditLog(guild_id=interaction.guild.id if interaction.guild else None, actor_id=interaction.user.id, action="money_add", details=f"recipient={user.id};amount={amount}"))
+        db.commit(); new_balance=a.balance
+    await interaction.response.send_message(f"💰 Added **{money(amount)}** to {user.mention}. New wallet balance: **{money(new_balance)}**")
+
+@money_group.command(name="remove", description="Remove global WC from a user (owner only)")
+@app_commands.describe(user="User whose WC is removed", amount="Amount of WC to remove")
+async def money_remove(interaction, user: discord.User, amount: int):
+    if not await owner_money_check(interaction): return
+    if amount <= 0:
+        return await interaction.response.send_message("Amount must be greater than 0.", ephemeral=True)
+    with SessionLocal() as db:
+        a=account(db,user.id)
+        if a.balance < amount:
+            return await interaction.response.send_message(f"{user.mention} only has **{money(a.balance)}** in their wallet.", ephemeral=True)
+        a.balance -= amount
+        db.add(AuditLog(guild_id=interaction.guild.id if interaction.guild else None, actor_id=interaction.user.id, action="money_remove", details=f"recipient={user.id};amount={amount}"))
+        db.commit(); new_balance=a.balance
+    await interaction.response.send_message(f"💸 Removed **{money(amount)}** from {user.mention}. New wallet balance: **{money(new_balance)}**")
+
+@money_group.command(name="set", description="Set a user's global WC balance (owner only)")
+@app_commands.describe(user="User whose balance is changed", amount="New wallet balance")
+async def money_set(interaction, user: discord.User, amount: int):
+    if not await owner_money_check(interaction): return
+    if amount < 0:
+        return await interaction.response.send_message("Amount cannot be negative.", ephemeral=True)
+    with SessionLocal() as db:
+        a=account(db,user.id); old=a.balance; a.balance=amount
+        db.add(AuditLog(guild_id=interaction.guild.id if interaction.guild else None, actor_id=interaction.user.id, action="money_set", details=f"recipient={user.id};old={old};new={amount}"))
+        db.commit()
+    await interaction.response.send_message(f"💰 {user.mention}'s wallet is now **{money(amount)}**.")
+
+def cooldown_remaining(db, uid, action, seconds):
+    row=db.get(EconomyCooldown,(uid,action))
+    if not row: return 0
+    return max(0,int(seconds-(datetime.now(timezone.utc)-row.last_used).total_seconds())+1)
+
+def set_cooldown(db, uid, action):
+    row=db.get(EconomyCooldown,(uid,action)); now=datetime.now(timezone.utc)
+    if row: row.last_used=now
+    else: db.add(EconomyCooldown(user_id=uid,action=action,last_used=now))
+
+def cooldown_text(seconds):
+    if seconds < 60: return f"{seconds}s"
+    if seconds < 3600: return f"{seconds//60}m {seconds%60}s"
+    if seconds < 86400: return f"{seconds//3600}h {(seconds%3600)//60}m"
+    return f"{seconds//86400}d {(seconds%86400)//3600}h"
+
+def valid_bet(amount):
+    return 0 < amount <= 1_000_000
+
+async def take_bet(interaction, amount, action, cooldown):
+    if not valid_bet(amount):
+        await interaction.response.send_message("Bet must be between 1 and 1,000,000 WC.", ephemeral=True); return False
+    with SessionLocal() as db:
+        remaining=cooldown_remaining(db,interaction.user.id,action,cooldown)
+        if remaining:
+            await interaction.response.send_message(f"⏳ Try again in {cooldown_text(remaining)}.", ephemeral=True); return False
+        a=account(db,interaction.user.id)
+        if a.balance < amount:
+            await interaction.response.send_message(f"You only have {money(a.balance)} available.", ephemeral=True); return False
+        a.balance -= amount; set_cooldown(db,interaction.user.id,action); db.commit()
+    return True
+
+async def finish_bet(uid, amount):
+    with SessionLocal() as db:
+        a=account(db,uid); a.balance += amount; db.commit(); return a.balance
+
+@bot.tree.command(name="coinflip",description="Bet WC on heads or tails")
+@app_commands.describe(bet="WC to bet",choice="heads or tails")
+async def coinflip(interaction, bet:int, choice:str):
+    choice=choice.lower().strip()
+    if choice not in ("heads","tails"):
+        return await interaction.response.send_message("Choice must be heads or tails.",ephemeral=True)
+    if not await take_bet(interaction,bet,"coinflip",30): return
+    result=random.choice(("heads","tails"))
+    if result==choice:
+        balance_now=await finish_bet(interaction.user.id,bet*2); text=f"🎉 You won {money(bet)} profit!"
+    else:
+        with SessionLocal() as db: balance_now=account(db,interaction.user.id).balance
+        text=f"💸 You lost {money(bet)}."
+    await interaction.response.send_message(f"🪙 **Coin Flip**\nYou chose **{choice.title()}**.\nResult: **{result.title()}**\n{text}\nBalance: **{money(balance_now)}**")
+
+@bot.tree.command(name="dice",description="Roll a dice and bet WC")
+@app_commands.describe(bet="WC to bet")
+async def dice(interaction,bet:int):
+    if not await take_bet(interaction,bet,"dice",30): return
+    roll=random.randint(1,6)
+    if roll>=4:
+        balance_now=await finish_bet(interaction.user.id,bet*2); result=f"🎉 Roll **{roll}** — you won {money(bet)} profit!"
+    else:
+        with SessionLocal() as db: balance_now=account(db,interaction.user.id).balance
+        result=f"💸 Roll **{roll}** — you lost {money(bet)}."
+    await interaction.response.send_message(f"🎲 **Dice**\n{result}\nBalance: **{money(balance_now)}**")
+
+@bot.tree.command(name="slots",description="Spin the WC slot machine")
+@app_commands.describe(bet="WC to bet")
+async def slots(interaction,bet:int):
+    if not await take_bet(interaction,bet,"slots",60): return
+    symbols=["🍒","🍋","🔔","💎","7️⃣"]; spin=[random.choice(symbols) for _ in range(3)]
+    if spin[0]==spin[1]==spin[2]: multiplier=10 if spin[0]=="7️⃣" else 5
+    elif len(set(spin))==2: multiplier=2
+    else: multiplier=0
+    payout=bet*multiplier; balance_now=await finish_bet(interaction.user.id,payout)
+    result=f"🎉 Payout: {money(payout)} ({multiplier}x)" if multiplier else f"💸 You lost {money(bet)}."
+    await interaction.response.send_message(f"🎰 **Slots**\n{' | '.join(spin)}\n{result}\nBalance: **{money(balance_now)}**")
+
+@bot.tree.command(name="highlow",description="Guess whether the next card is higher or lower")
+@app_commands.describe(bet="WC to bet",guess="higher or lower")
+async def highlow(interaction,bet:int,guess:str):
+    guess=guess.lower().strip()
+    if guess not in ("higher","lower"):
+        return await interaction.response.send_message("Guess must be higher or lower.",ephemeral=True)
+    if not await take_bet(interaction,bet,"highlow",30): return
+    first=random.randint(1,13); second=random.randint(1,13)
+    won=(second>first and guess=="higher") or (second<first and guess=="lower")
+    if won:
+        balance_now=await finish_bet(interaction.user.id,bet*2); result=f"🎉 You won {money(bet)} profit!"
+    else:
+        with SessionLocal() as db: balance_now=account(db,interaction.user.id).balance
+        result=f"💸 You lost {money(bet)}."
+    await interaction.response.send_message(f"🃏 **High / Low**\nFirst: **{first}** → Next: **{second}**\n{result}\nBalance: **{money(balance_now)}**")
+
+@bot.tree.command(name="blackjack",description="Play a quick one-round blackjack")
+@app_commands.describe(bet="WC to bet")
+async def blackjack(interaction,bet:int):
+    if not await take_bet(interaction,bet,"blackjack",60): return
+    def hand():
+        cards=[random.randint(1,11),random.randint(1,11)]; return cards,sum(cards)
+    player,ps=hand(); dealer,ds=hand()
+    while ps<17: player.append(random.randint(1,11)); ps=sum(player)
+    while ds<17: dealer.append(random.randint(1,11)); ds=sum(dealer)
+    won=ps<=21 and (ds>21 or ps>ds); push=ps<=21 and ds<=21 and ps==ds
+    if push: balance_now=await finish_bet(interaction.user.id,bet); result="🤝 Push — your bet was returned."
+    elif won: balance_now=await finish_bet(interaction.user.id,bet*2); result=f"🎉 You won {money(bet)} profit!"
+    else:
+        with SessionLocal() as db: balance_now=account(db,interaction.user.id).balance
+        result=f"💸 You lost {money(bet)}."
+    await interaction.response.send_message(f"🃏 **Blackjack**\nYour hand: **{player}** = **{ps}**\nDealer: **{dealer}** = **{ds}**\n{result}\nBalance: **{money(balance_now)}**")
+
+@bot.tree.command(name="mines",description="Play a risky one-click mines round")
+@app_commands.describe(bet="WC to bet")
+async def mines(interaction,bet:int):
+    if not await take_bet(interaction,bet,"mines",120): return
+    safe=random.random()<0.45; multiplier=random.choice((1.5,1.75,2.0,2.5,3.0)) if safe else 0
+    payout=int(bet*multiplier) if safe else 0; balance_now=await finish_bet(interaction.user.id,payout)
+    result=f"💎 Safe! Payout {money(payout)}." if safe else f"💥 Mine hit! You lost {money(bet)}."
+    await interaction.response.send_message(f"💣 **Mines**\n{result}\nBalance: **{money(balance_now)}**")
+
+@bot.tree.command(name="rob",description="Risk trying to rob another user's wallet")
+@app_commands.describe(user="User to rob")
+async def rob(interaction,user:discord.User):
+    if user.id==interaction.user.id or user.bot:
+        return await interaction.response.send_message("Choose another human user.",ephemeral=True)
+    with SessionLocal() as db:
+        remaining=cooldown_remaining(db,interaction.user.id,"rob",1800)
+        if remaining:return await interaction.response.send_message(f"⏳ Try again in {cooldown_text(remaining)}.",ephemeral=True)
+        target=account(db,user.id); actor=account(db,interaction.user.id); set_cooldown(db,interaction.user.id,"rob")
+        if target.balance<100:
+            db.commit(); return await interaction.response.send_message("🛡️ That user has too little wallet balance to rob.")
+        success=random.random()<0.45
+        amount=min(target.balance,random.randint(max(50,target.balance//10),max(50,target.balance//3))) if success else 0
+        if success: target.balance-=amount; actor.balance+=amount
+        db.commit(); balance_now=actor.balance
+    if success: await interaction.response.send_message(f"🥷 **Rob successful!** You stole {money(amount)} from {user.mention}.\nBalance: **{money(balance_now)}**")
+    else: await interaction.response.send_message(f"🚨 **Rob failed!** You escaped empty-handed.\nBalance: **{money(balance_now)}**")
+
+@bot.tree.command(name="duel",description="Challenge another user to a WC coin duel")
+@app_commands.describe(user="Opponent",bet="WC wager")
+async def duel(interaction,user:discord.User,bet:int):
+    if user.bot or user.id==interaction.user.id:
+        return await interaction.response.send_message("Choose another human user.",ephemeral=True)
+    if not valid_bet(bet):
+        return await interaction.response.send_message("Bet must be between 1 and 1,000,000 WC.",ephemeral=True)
+    with SessionLocal() as db:
+        remaining=cooldown_remaining(db,interaction.user.id,"duel",60)
+        if remaining:return await interaction.response.send_message(f"⏳ Try again in {cooldown_text(remaining)}.",ephemeral=True)
+        a=account(db,interaction.user.id); b=account(db,user.id)
+        if a.balance<bet or b.balance<bet:return await interaction.response.send_message("Both players need enough WC for the wager.",ephemeral=True)
+        a.balance-=bet; b.balance-=bet; set_cooldown(db,interaction.user.id,"duel")
+        winner_id=random.choice((interaction.user.id,user.id)); winner=account(db,winner_id); winner.balance+=bet*2; db.commit(); winner_balance=winner.balance
+    await interaction.response.send_message(f"⚔️ **WC Duel**\n{interaction.user.mention} vs {user.mention}\n🏆 Winner: <@{winner_id}>\nPrize: **{money(bet*2)}**\nWinner balance: **{money(winner_balance)}**")
+
+@bot.tree.command(name="streak",description="View your daily reward streak")
+async def streak(interaction):
+    with SessionLocal() as db:
+        s=db.get(DailyStreak,interaction.user.id)
+        if not s:return await interaction.response.send_message("🔥 You have no active daily streak yet.")
+        await interaction.response.send_message(f"🔥 **Daily Streak**\nCurrent: **{s.streak} days**\nBest: **{s.best_streak} days**")
+
 
 async def run():
     if not DISCORD_TOKEN: raise RuntimeError("DISCORD_TOKEN is not configured in .env")
