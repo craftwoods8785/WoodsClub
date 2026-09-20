@@ -30,7 +30,13 @@ class Base(DeclarativeBase):
 
 
 def _migrate_legacy_schema():
-    """Apply small, safe migrations for databases created by older WoodsClub versions."""
+    """
+    Bring older WoodsClub databases forward without deleting existing data.
+
+    SQLAlchemy create_all() creates missing tables but does not add newly
+    introduced columns to tables that already exist, so we explicitly add
+    missing columns here.
+    """
     inspector = inspect(engine)
 
     if "shop_items" in inspector.get_table_names():
@@ -53,6 +59,63 @@ def _migrate_legacy_schema():
                             "ADD COLUMN created_at DATETIME"
                         )
                     )
+
+    # server_configs gained embed JSON fields after the original database
+    # schema was created. Existing rows must receive usable empty objects.
+    if "server_configs" in inspector.get_table_names():
+        columns = {column["name"] for column in inspector.get_columns("server_configs")}
+
+        if "welcome_embed" not in columns:
+            with engine.begin() as connection:
+                if engine.dialect.name == "postgresql":
+                    connection.execute(
+                        text(
+                            "ALTER TABLE server_configs "
+                            "ADD COLUMN welcome_embed JSON DEFAULT '{}'::json"
+                        )
+                    )
+                else:
+                    connection.execute(
+                        text(
+                            "ALTER TABLE server_configs "
+                            "ADD COLUMN welcome_embed JSON"
+                        )
+                    )
+
+        if "leave_embed" not in columns:
+            with engine.begin() as connection:
+                if engine.dialect.name == "postgresql":
+                    connection.execute(
+                        text(
+                            "ALTER TABLE server_configs "
+                            "ADD COLUMN leave_embed JSON DEFAULT '{}'::json"
+                        )
+                    )
+                else:
+                    connection.execute(
+                        text(
+                            "ALTER TABLE server_configs "
+                            "ADD COLUMN leave_embed JSON"
+                        )
+                    )
+
+        # Ensure old rows have dictionaries instead of NULL.
+        with engine.begin() as connection:
+            if engine.dialect.name == "postgresql":
+                connection.execute(
+                    text(
+                        "UPDATE server_configs "
+                        "SET welcome_embed = '{}'::json "
+                        "WHERE welcome_embed IS NULL"
+                    )
+                )
+                connection.execute(
+                    text(
+                        "UPDATE server_configs "
+                        "SET leave_embed = '{}'::json "
+                        "WHERE leave_embed IS NULL"
+                    )
+                )
 
 
 def init_db():
