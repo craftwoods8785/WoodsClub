@@ -73,6 +73,31 @@ def _migrate_legacy_schema():
                         )
                     )
 
+    # player_progress gained the messages counter after the original database
+    # was created. create_all() does not add columns to existing tables.
+    if "player_progress" in inspector.get_table_names():
+        columns = {column["name"] for column in inspector.get_columns("player_progress")}
+        if "messages" not in columns:
+            with engine.begin() as connection:
+                if engine.dialect.name == "postgresql":
+                    connection.execute(text(
+                        "ALTER TABLE player_progress ADD COLUMN messages INTEGER NOT NULL DEFAULT 0"
+                    ))
+                else:
+                    connection.execute(text(
+                        "ALTER TABLE player_progress ADD COLUMN messages INTEGER DEFAULT 0"
+                    ))
+        with engine.begin() as connection:
+            connection.execute(text(
+                "UPDATE player_progress SET xp = 0 WHERE xp IS NULL"
+            ))
+            connection.execute(text(
+                "UPDATE player_progress SET level = 1 WHERE level IS NULL"
+            ))
+            connection.execute(text(
+                "UPDATE player_progress SET messages = 0 WHERE messages IS NULL"
+            ))
+
     # server_configs gained embed JSON fields after the original database
     # schema was created. Existing rows must receive usable empty objects.
     if "server_configs" in inspector.get_table_names():
