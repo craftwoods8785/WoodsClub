@@ -17,10 +17,23 @@ elif url.startswith("postgresql://"):
 elif url.startswith("postgresql+psycopg2://"):
     url = url.replace("postgresql+psycopg2://", "postgresql+psycopg://", 1)
 
+if url.startswith("sqlite"):
+    connect_args = {"check_same_thread": False}
+else:
+    # Never let a Render deploy wait indefinitely for PostgreSQL.
+    # statement_timeout also prevents schema migration/inspection from
+    # hanging forever on a locked database.
+    connect_args = {
+        "connect_timeout": 10,
+        "options": "-c statement_timeout=15000 -c lock_timeout=5000",
+    }
+
 engine = create_engine(
     url,
     pool_pre_ping=True,
-    connect_args={"check_same_thread": False} if url.startswith("sqlite") else {},
+    pool_size=3 if not url.startswith("sqlite") else None,
+    max_overflow=2 if not url.startswith("sqlite") else None,
+    connect_args=connect_args,
 )
 SessionLocal = sessionmaker(bind=engine, expire_on_commit=False, autoflush=False)
 
