@@ -356,6 +356,7 @@ def feature(gid, feature):
                 friday = existing.get("friday_ai", {}).copy()
                 friday["configured_by"] = int(current_user()["id"])
                 friday["chat"] = {
+                    "configured_by": ai_cfg.configured_by,
                     "enabled": ai_cfg.enabled,
                     "channel_id": ai_cfg.channel_id,
                     "personality": ai_cfg.personality,
