@@ -329,22 +329,42 @@ def feature(gid, feature):
 
                 channel_value = request.form.get("channel", "").strip()
                 ai_cfg.channel_id = int(channel_value) if channel_value.isdigit() else None
-
                 personality = request.form.get("personality", "friendly").strip().lower()
-                allowed_personalities = {
-                    "friendly", "developer", "gaming", "study",
-                    "professional", "funny", "moderator", "expert", "custom"
-                }
+                allowed_personalities = {"friendly","developer","gaming","study","professional","funny","moderator","expert","custom"}
                 ai_cfg.personality = personality if personality in allowed_personalities else "friendly"
                 ai_cfg.custom_instructions = request.form.get("custom_instructions", "").strip()[:3000]
                 ai_cfg.mention_only = "mention_only" in request.form
-
                 try:
                     history_limit = int(request.form.get("history_limit", "8"))
                 except (TypeError, ValueError):
                     history_limit = 8
                 ai_cfg.history_limit = max(1, min(history_limit, 8))
                 db.add(ai_cfg)
+
+                existing = (c.custom_data or {}).copy()
+                friday = existing.get("friday_ai", {})
+                friday["configured_by"] = int(current_user()["id"])
+                feature_names = ["faq","moderation","welcome","ticket","announcement","summary","translation","code","stats"]
+                features = friday.get("features", {})
+                for name in feature_names:
+                    old = features.get(name, {}).copy()
+                    old["enabled"] = request.form.get(name + "_enabled") == "on"
+                    value = request.form.get(name + "_channel", "").strip()
+                    old["channel_id"] = int(value) if value.isdigit() else None
+                    features[name] = old
+                faq = features.get("faq", {})
+                faq["knowledge"] = request.form.get("faq_knowledge", "").strip()[:6000]
+                features["faq"] = faq
+                moderation = features.get("moderation", {})
+                log_value = request.form.get("moderation_log_channel", "").strip()
+                moderation["log_channel"] = int(log_value) if log_value.isdigit() else None
+                features["moderation"] = moderation
+                translation = features.get("translation", {})
+                translation["language"] = request.form.get("translation_language", "English").strip()[:50] or "English"
+                features["translation"] = translation
+                friday["features"] = features
+                c.custom_data = {**(c.custom_data or {}), "friday_ai": friday}
+
 
             elif feature == "general": c.public_page="public_page" in request.form
             db.add(c); db.add(sec); db.commit()
