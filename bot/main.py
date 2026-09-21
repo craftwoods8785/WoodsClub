@@ -1,4 +1,5 @@
-import asyncio, io, logging, random
+import asyncio, io, logging, random, re
+from collections import defaultdict, deque
 from datetime import datetime, timezone, timedelta
 import discord
 from discord import app_commands
@@ -12,6 +13,7 @@ logging.basicConfig(level=getattr(logging, LOG_LEVEL.upper(), logging.INFO), for
 log=logging.getLogger("woodsclub")
 PHASE1_XP_COOLDOWN=60
 _phase1_last={}
+_spam_tracker=defaultdict(deque)
 ACHIEVEMENT_DEFS=[("first_steps","First Steps","Send your first WoodsClub message.",25,100),("woods_explorer","Woods Explorer","Reach 100 global XP.",50,250),("woods_member","Woods Member","Send 7 messages.",75,500),("active_member","Active Member","Send 100 messages.",150,1000),("community_builder","Community Builder","Reach 500 XP.",250,1500),("woods_warrior","Woods Warrior","Reach level 10.",500,2500),("woods_legend","Woods Legend","Reach level 25.",1000,5000),("forest_master","Forest Master","Reach 10,000 XP.",2500,10000)]
 
 
@@ -97,6 +99,41 @@ class WoodsBot(commands.Bot):
     async def on_message(self,message):
         if message.author.bot:return
         if message.guild:
+            # Lightweight server protection configured from the dashboard.
+            try:
+                with SessionLocal() as db:
+                    cfg = db.get(ServerConfig, message.guild.id)
+                    sec = db.get(SecurityConfig, message.guild.id)
+                    cfg_data = (cfg.custom_data or {}) if cfg else {}
+                    automod = bool(cfg and cfg.automod_enabled)
+                    anti_spam = bool(cfg and cfg.anti_spam)
+                    anti_links = bool(cfg and cfg.anti_links)
+                    invite_filter = bool(sec and sec.invite_filter)
+                    mention_limit = int(sec.mention_limit if sec else 5)
+                    blocked_words = [str(x).lower() for x in (sec.word_filter if sec else [])]
+                content_lower = message.content.lower()
+                blocked = any(word and word in content_lower for word in blocked_words)
+                blocked = blocked or (invite_filter and ("discord.gg/" in content_lower or "discord.com/invite/" in content_lower))
+                blocked = blocked or (anti_links and re.search(r"https?://", content_lower) is not None)
+                now_ts = datetime.now(timezone.utc).timestamp()
+                key = (message.guild.id, message.author.id)
+                q = _spam_tracker[key]
+                while q and now_ts - q[0] > 8:
+                    q.popleft()
+                q.append(now_ts)
+                spam = anti_spam and len(q) >= 6
+                mass_mention = mention_limit > 0 and len(message.mentions) >= mention_limit
+                if automod and (blocked or spam or mass_mention):
+                    try:
+                        await message.delete(reason="WoodsClub AutoMod")
+                    except discord.HTTPException:
+                        pass
+                    log.info("AutoMod action guild=%s user=%s reason=%s", message.guild.id, message.author.id,
+                             "blocked-content" if blocked else "spam" if spam else "mention-limit")
+                    return
+            except Exception:
+                log.exception("WoodsClub AutoMod/security check failed")
+
             try: await award_phase1_xp(message)
             except Exception: log.exception("Global progression update failed")
             with SessionLocal() as db:
