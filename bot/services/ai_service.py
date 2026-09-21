@@ -152,19 +152,34 @@ async def handle_message(message, ai_cfg):
     text = message.content.strip()
     data, features = settings(gid)
 
-    # AI Chat is driven by the dedicated AIConfig row. It does not depend on
-    # the optional friday_ai JSON block, so selecting/saving the chat channel
-    # is sufficient to activate chat.
-    if ai_cfg and ai_cfg.enabled and ai_cfg.channel_id == message.channel.id:
-        owner = getattr(ai_cfg, "configured_by", None)
+    # AI Chat has a durable ServerConfig JSON copy as well as the AIConfig
+    # row. Prefer the JSON copy when present so the bot always sees exactly
+    # what the website saved.
+    chat = data.get("chat", {})
+    if chat:
+        from types import SimpleNamespace
+        chat_cfg = SimpleNamespace(
+            enabled=bool(chat.get("enabled")),
+            configured_by=chat.get("configured_by") or data.get("configured_by"),
+            channel_id=chat.get("channel_id"),
+            personality=chat.get("personality", "friendly"),
+            custom_instructions=chat.get("custom_instructions", ""),
+            mention_only=bool(chat.get("mention_only")),
+            history_limit=int(chat.get("history_limit", 8) or 8),
+        )
+    else:
+        chat_cfg = ai_cfg
+
+    if chat_cfg and chat_cfg.enabled and chat_cfg.channel_id == message.channel.id:
+        owner = getattr(chat_cfg, "configured_by", None)
         if owner and premium(owner):
-            if not ai_cfg.mention_only or (
+            if not chat_cfg.mention_only or (
                 message.guild.me and message.guild.me in message.mentions
             ):
                 clean = re.sub(r"<@!?\d+>", "", text).strip()
                 if clean:
                     log.info("FRIDAY chat request guild=%s channel=%s user=%s", gid, message.channel.id, uid)
-                    answer = await generate_reply(gid, uid, message.author.display_name, clean, ai_cfg)
+                    answer = await generate_reply(gid, uid, message.author.display_name, clean, chat_cfg)
                     if answer:
                         return answer
         else:
