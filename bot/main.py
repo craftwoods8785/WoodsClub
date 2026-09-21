@@ -49,6 +49,7 @@ class WoodsBot(commands.Bot):
 
     async def on_ready(self):
         log.info("WoodsClub online as %s | %d guilds", self.user, len(self.guilds))
+        log.info("Discord intents: message_content=%s members=%s guilds=%s", self.intents.message_content, self.intents.members, self.intents.guilds)
         await self.change_presence(activity=discord.Game("WoodsClub • Made by Himanshu"))
 
     async def on_guild_join(self,guild):
@@ -116,7 +117,12 @@ class WoodsBot(commands.Bot):
                 if mod_text:
                     await mod_channel.send("🤖 **FRIDAY Moderation Suggestion**\n" + mod_text)
         except Exception:
-            log.exception("FRIDAY AI message handler failed")
+            log.exception(
+                "FRIDAY AI message handler failed | guild=%s channel=%s user=%s",
+                getattr(message.guild, "id", None),
+                getattr(message.channel, "id", None),
+                getattr(message.author, "id", None),
+            )
         await self.process_commands(message)
 
     @tasks.loop(seconds=30)
