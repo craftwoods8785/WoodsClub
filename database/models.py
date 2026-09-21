@@ -53,6 +53,19 @@ class PremiumUser(Base):
     expires_at: Mapped[datetime]=mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=now)
 
+class AIConfig(Base):
+    __tablename__="ai_configs"
+    guild_id: Mapped[int]=mapped_column(BigInteger,primary_key=True)
+    configured_by: Mapped[int|None]=mapped_column(BigInteger,nullable=True)
+    enabled: Mapped[bool]=mapped_column(Boolean,default=False)
+    channel_id: Mapped[int|None]=mapped_column(BigInteger,nullable=True)
+    personality: Mapped[str]=mapped_column(String(50),default="friendly")
+    custom_instructions: Mapped[str]=mapped_column(Text,default="")
+    mention_only: Mapped[bool]=mapped_column(Boolean,default=False)
+    history_limit: Mapped[int]=mapped_column(Integer,default=8)
+    created_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=now)
+    updated_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=now,onupdate=now)
+
 class EconomyAccount(Base):
     __tablename__="economy_accounts"
     user_id: Mapped[int]=mapped_column(BigInteger,primary_key=True)
