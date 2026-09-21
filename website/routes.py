@@ -373,7 +373,8 @@ def feature(gid, feature):
         channels, ch_err = guild_channels(gid); roles, role_err = guild_roles(gid)
         data={"custom_data":c.custom_data or {}}
         ai_config = db.get(AIConfig, gid) if feature == "ai" else None
-    return render_template("feature.html", **base_context(guild=g, feature=feature, title=SECTION_FIELDS[feature], config=c, security=sec, channels=channels, roles=roles, channel_error=ch_err, role_error=role_err, data=data, ai_config=ai_config, premium_user=is_premium(current_user()["id"])))
+        friday_ai = (c.custom_data or {}).get("friday_ai", {}) if feature == "ai" else {}
+    return render_template("feature.html", **base_context(guild=g, feature=feature, title=SECTION_FIELDS[feature], config=c, security=sec, channels=channels, roles=roles, channel_error=ch_err, role_error=role_err, data=data, ai_config=ai_config, friday_ai=friday_ai, premium_user=is_premium(current_user()["id"])))
 
 
 @bp.get("/server/<int:gid>/leaderboard")
