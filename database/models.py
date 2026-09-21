@@ -258,3 +258,36 @@ class ServerMember(Base):
     user_id: Mapped[int]=mapped_column(BigInteger,primary_key=True)
     nickname: Mapped[str|None]=mapped_column(String(200),nullable=True)
     joined_at: Mapped[datetime|None]=mapped_column(DateTime(timezone=True),nullable=True)
+
+
+class PlayerProgress(Base):
+    __tablename__="player_progress"
+    user_id: Mapped[int]=mapped_column(BigInteger,primary_key=True)
+    xp: Mapped[int]=mapped_column(Integer,default=0)
+    level: Mapped[int]=mapped_column(Integer,default=1)
+    messages: Mapped[int]=mapped_column(Integer,default=0)
+    created_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=now)
+    updated_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=now,onupdate=now)
+
+
+class Achievement(Base):
+    __tablename__="achievements"
+    id: Mapped[int]=mapped_column(Integer,primary_key=True,autoincrement=True)
+    code: Mapped[str]=mapped_column(String(60),unique=True)
+    name: Mapped[str]=mapped_column(String(120))
+    description: Mapped[str]=mapped_column(Text)
+    xp_reward: Mapped[int]=mapped_column(Integer,default=0)
+    coin_reward: Mapped[int]=mapped_column(Integer,default=0)
+
+
+class UserAchievement(Base):
+    __tablename__="user_achievements"
+    user_id: Mapped[int]=mapped_column(BigInteger,primary_key=True)
+    achievement_id: Mapped[int]=mapped_column(ForeignKey("achievements.id"),primary_key=True)
+    unlocked_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=now)
+
+
+class MysteryChestClaim(Base):
+    __tablename__="mystery_chest_claims"
+    user_id: Mapped[int]=mapped_column(BigInteger,primary_key=True)
+    claimed_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=now)
