@@ -264,7 +264,7 @@ SECTION_FIELDS = {
     "security":"Security", "tickets":"Tickets", "suggestions":"Suggestions", "polls":"Polls",
     "announcements":"Announcements", "levels":"Levels & XP", "giveaways":"Giveaways", "roles":"Roles",
     "events":"Events", "birthdays":"Birthdays", "reminders":"Reminders", "analytics":"Analytics",
-    "custom-commands":"Custom Commands", "audit":"Audit Log"
+    "custom-commands":"Custom Commands", "audit":"Audit Log", "ai":"FRIDAY AI"
 }
 
 
@@ -318,13 +318,42 @@ def feature(gid, feature):
             elif feature == "polls": c.custom_data={**(c.custom_data or {}),"poll_channel":request.form.get("channel","")}
             elif feature == "roles": c.custom_data={**(c.custom_data or {}),"role_menu_channel":request.form.get("channel","")}
             elif feature == "announcements": c.announcement_channel=int(request.form["channel"]) if request.form.get("channel","").isdigit() else c.announcement_channel
+            elif feature == "ai":
+                if not prem:
+                    flash("FRIDAY AI is a Premium-only feature.", "error")
+                    return redirect(url_for("main.feature", gid=gid, feature="ai"))
+
+                ai_cfg = db.get(AIConfig, gid) or AIConfig(guild_id=gid)
+                ai_cfg.configured_by = int(current_user()["id"])
+                ai_cfg.enabled = "enabled" in request.form
+
+                channel_value = request.form.get("channel", "").strip()
+                ai_cfg.channel_id = int(channel_value) if channel_value.isdigit() else None
+
+                personality = request.form.get("personality", "friendly").strip().lower()
+                allowed_personalities = {
+                    "friendly", "developer", "gaming", "study",
+                    "professional", "funny", "moderator", "expert", "custom"
+                }
+                ai_cfg.personality = personality if personality in allowed_personalities else "friendly"
+                ai_cfg.custom_instructions = request.form.get("custom_instructions", "").strip()[:3000]
+                ai_cfg.mention_only = "mention_only" in request.form
+
+                try:
+                    history_limit = int(request.form.get("history_limit", "8"))
+                except (TypeError, ValueError):
+                    history_limit = 8
+                ai_cfg.history_limit = max(1, min(history_limit, 8))
+                db.add(ai_cfg)
+
             elif feature == "general": c.public_page="public_page" in request.form
             db.add(c); db.add(sec); db.commit()
             audit(gid,current_user()["id"],f"server.{feature}.update","Website configuration")
             flash("Saved to WoodsClub.","success")
         channels, ch_err = guild_channels(gid); roles, role_err = guild_roles(gid)
         data={"custom_data":c.custom_data or {}}
-    return render_template("feature.html", **base_context(guild=g, feature=feature, title=SECTION_FIELDS[feature], config=c, security=sec, channels=channels, roles=roles, channel_error=ch_err, role_error=role_err, data=data, premium_user=is_premium(current_user()["id"])))
+        ai_config = db.get(AIConfig, gid) if feature == "ai" else None
+    return render_template("feature.html", **base_context(guild=g, feature=feature, title=SECTION_FIELDS[feature], config=c, security=sec, channels=channels, roles=roles, channel_error=ch_err, role_error=role_err, data=data, ai_config=ai_config, premium_user=is_premium(current_user()["id"])))
 
 
 @bp.get("/server/<int:gid>/leaderboard")
