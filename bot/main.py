@@ -759,11 +759,7 @@ async def announce(interaction,title:str,message:str,role:discord.Role|None=None
     await channel.send(content=role.mention if role else None,embed=e,allowed_mentions=discord.AllowedMentions(roles=True))
     await interaction.response.send_message(f"📢 Announcement sent to {channel.mention}.",ephemeral=True)
 
-async def run():
-    if not DISCORD_TOKEN: raise RuntimeError("DISCORD_TOKEN is not configured in .env")
-    async with bot: await bot.start(DISCORD_TOKEN)
 
-if __name__=="__main__": asyncio.run(run())
 @bot.tree.command(name="suggest",description="Send a community suggestion")
 @app_commands.describe(content="Your suggestion")
 @guild_only()
@@ -801,3 +797,10 @@ async def giveaway(interaction,prize:str,minutes:int,winners:int=1):
     msg=await interaction.channel.send(embed=e)
     with SessionLocal() as db: db.add(Giveaway(guild_id=interaction.guild.id,channel_id=interaction.channel.id,message_id=msg.id,prize=prize,winners=winners,ends_at=end));db.commit()
     await interaction.response.send_message("🎁 Giveaway created.",ephemeral=True)
+
+
+async def run():
+    if not DISCORD_TOKEN: raise RuntimeError("DISCORD_TOKEN is not configured in .env")
+    async with bot: await bot.start(DISCORD_TOKEN)
+
+if __name__=="__main__": asyncio.run(run())
