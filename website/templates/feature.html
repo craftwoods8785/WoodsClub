@@ -63,45 +63,4 @@
     <div><b>Safety</b><span>AI only suggests moderation actions. Human staff remain in control.</span></div>
   </div>
 </div>
-{% endif %}{% else %}
-{% set ai=ai_config or {} %}
-{% set personalities=[
-  ('friendly','Friendly'),('developer','Developer'),('gaming','Gaming'),
-  ('study','Study'),('professional','Professional'),('funny','Funny'),
-  ('moderator','Moderator'),('expert','Expert'),('custom','Custom')
-] %}
-<div class="settings-card">
-  <div class="card-title">
-    <div><span class="eyebrow">PREMIUM AI CONTROL CENTER</span><h2>🤖 FRIDAY AI</h2></div>
-    <span class="badge gold">UNLOCKED</span>
-  </div>
-  <p>FRIDAY automatically becomes inactive when your Premium expires. Your configuration remains saved for renewal.</p>
-  <label class="switch-line"><input type="checkbox" name="enabled" {% if ai.enabled %}checked{% endif %}><span>Enable FRIDAY AI</span></label>
-  <label>AI channel
-    <select name="channel">
-      <option value="">Select a text channel</option>
-      {% for c in channels if c.type==0 %}
-      <option value="{{c.id}}" {% if ai.channel_id==c.id %}selected{% endif %}># {{c.name}}</option>
-      {% endfor %}
-    </select>
-  </label>
-  <label class="switch-line"><input type="checkbox" name="mention_only" {% if ai.mention_only %}checked{% endif %}><span>Mention Only — reply only when FRIDAY is mentioned</span></label>
-  <label>Personality
-    <select name="personality">
-      {% for value,label in personalities %}
-      <option value="{{value}}" {% if (ai.personality or 'friendly')==value %}selected{% endif %}>{{label}}</option>
-      {% endfor %}
-    </select>
-  </label>
-  <label>Custom instructions <small>Optional · maximum 3000 characters</small>
-    <textarea name="custom_instructions" maxlength="3000" placeholder="Tell FRIDAY how to behave in this server...">{{ai.custom_instructions or ''}}</textarea>
-  </label>
-  <label>Conversation memory
-    <select name="history_limit">
-      {% for n in [1,2,4,6,8] %}
-      <option value="{{n}}" {% if (ai.history_limit or 8)==n %}selected{% endif %}>{{n}} recent messages</option>
-      {% endfor %}
-    </select>
-  </label>
-</div>
 {% endif %}{% else %}<div class="settings-card"><div class="card-title"><div><span class="eyebrow">WOODSCLUB MODULE</span><h2>{{title}}</h2></div></div><p>This module is managed from the website and backed by the shared WoodsClub database. Use the dedicated management page for records and actions.</p><a class="btn primary" href="{{url_for('main.manage',gid=guild.id,feature=feature)}}">Open management →</a></div>{% endif %}<div class="savebar"><span>Changes are saved to the shared WoodsClub database.</span><button class="btn primary" type="submit">Save changes</button></div></form></div>{% endblock %}
