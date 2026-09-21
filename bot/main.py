@@ -1027,6 +1027,50 @@ async def ticket_panel(interaction):
     await interaction.response.send_message("🎫 Ticket panel posted.", ephemeral=True)
 
 
+
+@bot.tree.command(name="remind", description="Create a personal WoodsClub reminder")
+@app_commands.describe(minutes="Minutes from now", message="Reminder message")
+async def remind(interaction, minutes: int, message: str):
+    if minutes < 1 or minutes > 10080:
+        return await interaction.response.send_message("Minutes must be between 1 and 10080 (7 days).", ephemeral=True)
+    when = datetime.now(timezone.utc) + timedelta(minutes=minutes)
+    with SessionLocal() as db:
+        db.add(Reminder(user_id=interaction.user.id, channel_id=interaction.channel.id if interaction.channel else 0,
+                        message=message[:1000], remind_at=when, sent=False))
+        db.commit()
+    await interaction.response.send_message(f"⏰ Reminder set for <t:{int(when.timestamp())}:R>.", ephemeral=True)
+
+
+@bot.tree.command(name="birthday", description="Set your server birthday")
+@app_commands.describe(month="Birth month (1-12)", day="Birth day (1-31)")
+@guild_only()
+async def birthday(interaction, month: int, day: int):
+    if month < 1 or month > 12 or day < 1 or day > 31:
+        return await interaction.response.send_message("Please provide a valid month and day.", ephemeral=True)
+    with SessionLocal() as db:
+        db.merge(Birthday(guild_id=interaction.guild.id, user_id=interaction.user.id, month=month, day=day))
+        db.commit()
+    await interaction.response.send_message(f"🎂 Birthday saved as **{month:02d}/{day:02d}**.", ephemeral=True)
+
+
+@bot.tree.command(name="event", description="Create a server event record")
+@app_commands.describe(title="Event title", minutes="Minutes from now", description="Event description")
+@guild_only()
+async def event(interaction, title: str, minutes: int, description: str = ""):
+    if not isinstance(interaction.user, discord.Member) or not (
+        interaction.user.guild_permissions.manage_guild or interaction.user.guild_permissions.administrator
+    ):
+        return await interaction.response.send_message("You need Manage Server or Administrator permission.", ephemeral=True)
+    if minutes < 1 or minutes > 525600:
+        return await interaction.response.send_message("Minutes must be between 1 and 525600.", ephemeral=True)
+    starts = datetime.now(timezone.utc) + timedelta(minutes=minutes)
+    with SessionLocal() as db:
+        db.add(Event(guild_id=interaction.guild.id, title=title[:200], description=description[:2000],
+                     starts_at=starts, channel_id=interaction.channel.id if interaction.channel else None))
+        db.commit()
+    await interaction.response.send_message(f"📅 Event **{title[:200]}** scheduled for <t:{int(starts.timestamp())}:F>.")
+
+
 async def run():
     if not DISCORD_TOKEN: raise RuntimeError("DISCORD_TOKEN is not configured in .env")
     async with bot: await bot.start(DISCORD_TOKEN)
