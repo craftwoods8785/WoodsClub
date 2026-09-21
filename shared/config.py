@@ -5,8 +5,10 @@ from dotenv import load_dotenv
 ROOT = Path(__file__).resolve().parents[1]
 load_dotenv(ROOT / ".env")
 
+
 def env(name, default=""):
     return os.getenv(name, default)
+
 
 DISCORD_TOKEN = env("DISCORD_TOKEN")
 DISCORD_CLIENT_ID = env("DISCORD_CLIENT_ID")
@@ -17,5 +19,9 @@ SESSION_SECRET = env("SESSION_SECRET", "change-this-in-production")
 OWNER_ID = int(env("OWNER_ID", "0") or 0)
 WEB_URL = env("WEB_URL", "http://127.0.0.1:5000").rstrip("/")
 BOT_INVITE = env("BOT_INVITE", "")
-PERSONAL_SITE = env("PERSONAL_SITE", "https://himanshus-information.onrender.com/")
+PERSONAL_SITE = env("PERSONAL_SITE", "https://himanshus-information.onrender.com/").rstrip("/")
 LOG_LEVEL = env("LOG_LEVEL", "INFO")
+
+# FRIDAY AI is bot-side only. Never expose these values to the website frontend.
+GROQ_API_KEY = env("GROQ_API_KEY")
+GROQ_MODEL = env("GROQ_MODEL", "openai/gpt-oss-120b")
