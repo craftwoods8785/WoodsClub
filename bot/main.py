@@ -45,7 +45,11 @@ class WoodsBot(commands.Bot):
         super().__init__(command_prefix="!",intents=intents,help_command=None)
 
     async def setup_hook(self):
-        init_db(); await self.tree.sync(); self.reminder_loop.start()
+        init_db()
+        self.add_view(TicketPanel())
+        self.add_view(TicketControls())
+        await self.tree.sync()
+        self.reminder_loop.start()
 
     async def on_ready(self):
         log.info("WoodsClub online as %s | %d guilds", self.user, len(self.guilds))
