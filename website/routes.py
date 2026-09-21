@@ -144,11 +144,20 @@ def home():
 @bp.get("/health")
 def health():
     try:
-        with SessionLocal() as db: db.execute(__import__("sqlalchemy").text("SELECT 1"))
+        with SessionLocal() as db:
+            db.execute(__import__("sqlalchemy").text("SELECT 1"))
         db_ok = True
     except Exception:
         db_ok = False
-    return jsonify(status="ok" if db_ok else "degraded", database=db_ok, brand=BRAND)
+
+    # Only report configuration presence; never expose the secret itself.
+    ai_configured = bool(GROQ_API_KEY)
+    return jsonify(
+        status="ok" if db_ok else "degraded",
+        database=db_ok,
+        friday_ai={"configured": ai_configured, "model": GROQ_MODEL if ai_configured else None},
+        brand=BRAND,
+    )
 
 
 @bp.get("/auth/login")
