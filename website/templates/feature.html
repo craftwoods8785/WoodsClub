@@ -3,10 +3,67 @@
 {% if not premium_user %}
 <div class="settings-card">
   <div class="card-title"><div><span class="eyebrow">PREMIUM FEATURE</span><h2>🤖 FRIDAY AI</h2></div><span class="badge gold">🔒 PREMIUM ONLY</span></div>
-  <p>FRIDAY is WoodsClub's premium AI assistant. Configure a Discord channel, personality and response mode after Premium is active.</p>
+  <p>All FRIDAY AI modules require an active Premium subscription.</p>
   <a class="btn primary" href="{{url_for('main.premium')}}">Unlock Premium →</a>
 </div>
 {% else %}
+{% set ai=ai_config or {} %}
+{% set friday=friday_ai or {} %}
+{% set fs=friday.get('features', {}) %}
+<div class="settings-card">
+  <div class="card-title"><div><span class="eyebrow">PREMIUM AI CONTROL CENTER</span><h2>🤖 FRIDAY AI</h2></div><span class="badge gold">🟢 PREMIUM ACTIVE</span></div>
+  <p>Each module is independently enabled. Premium expiry automatically disables FRIDAY while preserving your configuration.</p>
+  <label class="switch-line"><input type="checkbox" name="enabled" {% if ai.enabled %}checked{% endif %}><span>💬 Enable AI Chat</span></label>
+  <label>AI Chat channel<select name="channel"><option value="">Select channel</option>{% for c in channels if c.type==0 %}<option value="{{c.id}}" {% if ai.channel_id==c.id %}selected{% endif %}># {{c.name}}</option>{% endfor %}</select></label>
+  <label class="switch-line"><input type="checkbox" name="mention_only" {% if ai.mention_only %}checked{% endif %}><span>Mention Only</span></label>
+  <label>Personality<select name="personality">{% for value,label in [('friendly','Friendly'),('developer','Developer'),('gaming','Gaming'),('study','Study'),('professional','Professional'),('funny','Funny'),('moderator','Moderator'),('expert','Expert'),('custom','Custom')] %}<option value="{{value}}" {% if (ai.personality or 'friendly')==value %}selected{% endif %}>{{label}}</option>{% endfor %}</select></label>
+  <label>Custom instructions<textarea name="custom_instructions" maxlength="3000">{{ai.custom_instructions or ''}}</textarea></label>
+  <label>Conversation memory<select name="history_limit">{% for n in [1,2,4,6,8] %}<option value="{{n}}" {% if (ai.history_limit or 8)==n %}selected{% endif %}>{{n}} recent messages</option>{% endfor %}</select></label>
+</div>
+
+<div class="settings-card">
+  <div class="card-title"><div><span class="eyebrow">FRIDAY MODULES</span><h2>Enable Premium AI Features</h2></div></div>
+  {% set modules=[
+    ('faq','📚','Server FAQ','Answer server questions from your custom FAQ knowledge.'),
+    ('moderation','🛡️','Moderation Suggestions','Send cautious moderation suggestions to a staff log channel.'),
+    ('welcome','👋','Welcome Assistant','Generate personalized welcome messages for new members.'),
+    ('ticket','🎫','Ticket Assistant','Help users inside open support tickets and escalate when needed.'),
+    ('announcement','📢','Announcement Writer','Turn an announcement topic into a polished Discord announcement.'),
+    ('summary','📝','Summarization','Summarize the recent conversation when requested.'),
+    ('translation','🌐','Message Translation','Translate messages using an explicit translate trigger.'),
+    ('code','💻','Code Helper','Help debug and explain code in the configured channel.'),
+    ('stats','📊','Server Statistics','Explain live member, channel and role statistics.')
+  ] %}
+  {% for key,icon,label,desc in modules %}
+  {% set item=fs.get(key,{}) %}
+  <div class="settings-card" style="margin-top:12px">
+    <div class="card-title">
+      <div><h3>{{icon}} {{label}}</h3><small>{{desc}}</small></div>
+      <label class="switch"><input type="checkbox" name="{{key}}_enabled" {% if item.get('enabled') %}checked{% endif %}><span></span></label>
+    </div>
+    <label>Channel
+      <select name="{{key}}_channel">
+        <option value="">Use any channel</option>
+        {% for ch in channels if ch.type==0 %}
+        <option value="{{ch.id}}" {% if item.get('channel_id')==ch.id %}selected{% endif %}># {{ch.name}}</option>
+        {% endfor %}
+      </select>
+    </label>
+    {% if key=='faq' %}
+    <label>FAQ / server knowledge<textarea name="faq_knowledge" maxlength="6000" placeholder="Rules, common questions, server information...">{{item.get('knowledge','')}}</textarea></label>
+    {% elif key=='moderation' %}
+    <label>Staff log channel<select name="moderation_log_channel"><option value="">Select log channel</option>{% for ch in channels if ch.type==0 %}<option value="{{ch.id}}" {% if item.get('log_channel')==ch.id %}selected{% endif %}># {{ch.name}}</option>{% endfor %}</select></label>
+    {% elif key=='translation' %}
+    <label>Target language<input name="translation_language" maxlength="50" value="{{item.get('language','English')}}" placeholder="English"></label>
+    {% endif %}
+  </div>
+  {% endfor %}
+  <div class="info-grid">
+    <div><b>How to use</b><span>Announcement: <code>announce: topic</code> · Translation: <code>translate: text</code> · Summary: <code>summarize</code> · Code: <code>code: question</code> · Stats: ask about server stats.</span></div>
+    <div><b>Safety</b><span>AI only suggests moderation actions. Human staff remain in control.</span></div>
+  </div>
+</div>
+{% endif %}{% else %}
 {% set ai=ai_config or {} %}
 {% set personalities=[
   ('friendly','Friendly'),('developer','Developer'),('gaming','Gaming'),
