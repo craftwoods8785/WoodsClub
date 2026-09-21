@@ -240,7 +240,10 @@ async def handle_message(message, ai_cfg):
             )
 
     item = features.get("ticket", {})
-    if allowed(data, item, ai_cfg) and channel_ok(item, message.channel.id):
+    # Ticket Assistant follows the actual open ticket channel. Its optional
+    # website channel selector is intentionally ignored so tickets created
+    # dynamically under different channels are still assisted.
+    if allowed(data, item, ai_cfg):
         try:
             with SessionLocal() as db:
                 ticket = db.query(Ticket).filter_by(
