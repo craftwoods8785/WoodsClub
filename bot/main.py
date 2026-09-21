@@ -156,7 +156,7 @@ class WoodsBot(commands.Bot):
                 if cd.get("xp_enabled",True):
                     p=db.get(LevelProfile,(message.guild.id,message.author.id))
                     if not p: p=LevelProfile(guild_id=message.guild.id,user_id=message.author.id); db.add(p)
-                    p.xp += int(cd.get("xp_per_message",10)); p.messages += 1; p.level=max(p.level,p.xp//100); db.commit()
+                    p.xp = int(p.xp or 0) + int(cd.get("xp_per_message",10)); p.messages = int(p.messages or 0) + 1; p.level=max(int(p.level or 1),p.xp//100); db.commit()
         try:
             with SessionLocal() as db:
                 ai_cfg = db.get(AIConfig, message.guild.id) if message.guild else None
