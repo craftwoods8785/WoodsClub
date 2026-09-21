@@ -176,20 +176,172 @@ async def pay(interaction,user:discord.User,amount:int):
         a.balance-=amount; b.balance+=amount; db.commit()
     await interaction.response.send_message(f"💸 {interaction.user.mention} paid {user.mention} **{money(amount)}**.")
 
+class ShopBrowser(discord.ui.View):
+    def __init__(self, items):
+        super().__init__(timeout=120)
+        self.items = items
+        self.selected_item_id = items[0].id if items else None
+
+        options = []
+        for item in items[:25]:
+            stock = "∞" if item.stock < 0 else str(item.stock)
+            options.append(discord.SelectOption(
+                label=item.name[:100],
+                description=f"{money(item.price)} • Stock {stock}"[:100],
+                value=str(item.id)
+            ))
+        if options:
+            self.add_item(ShopSelect(options))
+
+        buy = discord.ui.Button(label="Buy Now", style=discord.ButtonStyle.success, emoji="🛒")
+        cart = discord.ui.Button(label="Add to Cart", style=discord.ButtonStyle.primary, emoji="➕")
+        buy_all = discord.ui.Button(label="Buy All Cart", style=discord.ButtonStyle.secondary, emoji="🧺")
+        buy.callback = self.buy_now
+        cart.callback = self.add_cart
+        buy_all.callback = self.buy_all
+        self.add_item(buy)
+        self.add_item(cart)
+        self.add_item(buy_all)
+
+    async def buy_now(self, interaction):
+        await purchase_shop_item(interaction, self.selected_item_id)
+
+    async def add_cart(self, interaction):
+        if not self.selected_item_id:
+            return await interaction.response.send_message("Select an item first.", ephemeral=True)
+        with SessionLocal() as db:
+            item = db.get(ShopItem, self.selected_item_id)
+            if not item:
+                return await interaction.response.send_message("That item no longer exists.", ephemeral=True)
+            if item.stock == 0:
+                return await interaction.response.send_message("That item is out of stock.", ephemeral=True)
+            row = db.query(ShopCartItem).filter_by(user_id=interaction.user.id, item_id=item.id).first()
+            if row:
+                row.quantity += 1
+            else:
+                db.add(ShopCartItem(user_id=interaction.user.id, item_id=item.id, quantity=1))
+            db.commit()
+            quantity = row.quantity if row else 1
+        await interaction.response.send_message(f"🧺 Added **{item.name}** to your cart. Quantity: **{quantity}**.", ephemeral=True)
+
+    async def buy_all(self, interaction):
+        await purchase_cart(interaction)
+
+
+class ShopSelect(discord.ui.Select):
+    def __init__(self, options):
+        super().__init__(placeholder="Select a global shop item…", options=options, min_values=1, max_values=1)
+
+    async def callback(self, interaction):
+        view = self.view
+        if isinstance(view, ShopBrowser):
+            view.selected_item_id = int(self.values[0])
+            item = next((x for x in view.items if x.id == view.selected_item_id), None)
+            if item:
+                await interaction.response.send_message(f"Selected **{item.name}** — **{money(item.price)}**.", ephemeral=True)
+
+
+async def purchase_shop_item(interaction, item_id):
+    if not item_id:
+        return await interaction.response.send_message("Select an item first.", ephemeral=True)
+    await interaction.response.defer(ephemeral=True)
+    try:
+        with SessionLocal() as db:
+            item = db.query(ShopItem).filter(ShopItem.id == int(item_id)).with_for_update().first()
+            account_row = db.query(EconomyAccount).filter(EconomyAccount.user_id == interaction.user.id).with_for_update().first()
+            if not account_row:
+                account_row = EconomyAccount(user_id=interaction.user.id, balance=0, bank=0)
+                db.add(account_row)
+                db.flush()
+            if not item:
+                return await interaction.followup.send("That global item no longer exists.", ephemeral=True)
+            if item.stock == 0:
+                return await interaction.followup.send("That item is out of stock.", ephemeral=True)
+            if account_row.balance < item.price:
+                return await interaction.followup.send(f"You need **{money(item.price - account_row.balance)}** more WC.", ephemeral=True)
+            account_row.balance -= item.price
+            inv = db.query(InventoryItem).filter_by(user_id=interaction.user.id, item_id=item.id).with_for_update().first()
+            if inv:
+                inv.quantity += 1
+            else:
+                db.add(InventoryItem(user_id=interaction.user.id, item_id=item.id, quantity=1))
+            if item.stock > 0:
+                item.stock -= 1
+            db.commit()
+            balance_now = account_row.balance
+            name = item.name
+        await interaction.followup.send(f"🛍️ Purchased **{name}** for **{money(item.price)}**. Balance: **{money(balance_now)}**.", ephemeral=True)
+    except Exception:
+        log.exception("Shop purchase failed")
+        await interaction.followup.send("⚠️ The purchase could not be completed. Please try again.", ephemeral=True)
+
+
+async def purchase_cart(interaction):
+    await interaction.response.defer(ephemeral=True)
+    try:
+        with SessionLocal() as db:
+            cart = db.query(ShopCartItem).filter_by(user_id=interaction.user.id).all()
+            if not cart:
+                return await interaction.followup.send("🧺 Your cart is empty.", ephemeral=True)
+
+            total = 0
+            purchases = []
+            for row in cart:
+                item = db.query(ShopItem).filter(ShopItem.id == row.item_id).with_for_update().first()
+                if not item:
+                    continue
+                if item.stock == 0:
+                    continue
+                qty = row.quantity if item.stock < 0 else min(row.quantity, item.stock)
+                if qty <= 0:
+                    continue
+                total += item.price * qty
+                purchases.append((row, item, qty))
+
+            account_row = db.query(EconomyAccount).filter(EconomyAccount.user_id == interaction.user.id).with_for_update().first()
+            if not account_row:
+                account_row = EconomyAccount(user_id=interaction.user.id, balance=0, bank=0)
+                db.add(account_row)
+                db.flush()
+
+            if not purchases:
+                return await interaction.followup.send("None of the items in your cart are currently available.", ephemeral=True)
+            if account_row.balance < total:
+                return await interaction.followup.send(f"Your cart costs **{money(total)}**, but you have **{money(account_row.balance)}**.", ephemeral=True)
+
+            for row, item, qty in purchases:
+                inv = db.query(InventoryItem).filter_by(user_id=interaction.user.id, item_id=item.id).with_for_update().first()
+                if inv:
+                    inv.quantity += qty
+                else:
+                    db.add(InventoryItem(user_id=interaction.user.id, item_id=item.id, quantity=qty))
+                account_row.balance -= item.price * qty
+                if item.stock > 0:
+                    item.stock -= qty
+                db.delete(row)
+
+            db.commit()
+            balance_now = account_row.balance
+            names = ", ".join(f"{item.name} ×{qty}" for _, item, qty in purchases)
+        await interaction.followup.send(f"🧺 **Cart purchased**\n{names}\nTotal: **{money(total)}**\nBalance: **{money(balance_now)}**", ephemeral=True)
+    except Exception:
+        log.exception("Cart purchase failed")
+        await interaction.followup.send("⚠️ Your cart could not be purchased right now.", ephemeral=True)
+
+
 @bot.tree.command(name="shop",description="View the global WoodsClub shop")
 async def shop(interaction):
-    # Acknowledge immediately so a slow/cold PostgreSQL query cannot make Discord show
-    # "Application did not respond" after the 3-second interaction deadline.
     await interaction.response.defer()
     try:
         with SessionLocal() as db:
-            items=db.query(ShopItem).order_by(ShopItem.price).limit(15).all()
+            items=db.query(ShopItem).order_by(ShopItem.price).limit(25).all()
         if not items:
             return await interaction.followup.send("🛒 The global shop is currently empty.")
-        e=discord.Embed(title="WoodsClub Global Shop",description="The same shop follows you across every server.",color=0xe8c98f)
-        for x in items:
-            e.add_field(name=f"{x.name} • {money(x.price)}",value=x.description or "Global item",inline=False)
-        await interaction.followup.send(embed=e)
+        e=discord.Embed(title="WoodsClub Global Shop",description="Global items follow you across every server. Select an item, buy it now, or add it to your cart.",color=0xe8c98f)
+        for x in items[:10]:
+            stock="Unlimited" if x.stock < 0 else str(x.stock)
+            e.add_field(name=f"{x.name} • {money(x.price)}",value=f"{x.description or 'Global item'}\nStock: **{stock}**",inline=False)
+        await interaction.followup.send(embed=e, view=ShopBrowser(items))
     except Exception:
         log.exception("Failed to load global shop")
         await interaction.followup.send("⚠️ The global shop could not be loaded right now. Please try again in a moment.",ephemeral=True)
