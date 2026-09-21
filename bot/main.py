@@ -10,7 +10,26 @@ from bot.services.ai_service import handle_message, moderation_suggestion, welco
 
 logging.basicConfig(level=getattr(logging, LOG_LEVEL.upper(), logging.INFO), format="%(asctime)s | %(levelname)s | %(name)s | %(message)s")
 log=logging.getLogger("woodsclub")
+PHASE1_XP_COOLDOWN=60
+_phase1_last={}
+ACHIEVEMENT_DEFS=[("first_steps","First Steps","Send your first WoodsClub message.",25,100),("woods_explorer","Woods Explorer","Reach 100 global XP.",50,250),("woods_member","Woods Member","Send 7 messages.",75,500),("active_member","Active Member","Send 100 messages.",150,1000),("community_builder","Community Builder","Reach 500 XP.",250,1500),("woods_warrior","Woods Warrior","Reach level 10.",500,2500),("woods_legend","Woods Legend","Reach level 25.",1000,5000),("forest_master","Forest Master","Reach 10,000 XP.",2500,10000)]
 
+
+async def award_phase1_xp(message):
+    now=datetime.now(timezone.utc).timestamp()
+    if now-_phase1_last.get(message.author.id,0)<PHASE1_XP_COOLDOWN: return
+    _phase1_last[message.author.id]=now
+    with SessionLocal() as db:
+        p=db.get(PlayerProgress,message.author.id) or PlayerProgress(user_id=message.author.id)
+        db.add(p); p.xp+=10; p.messages+=1; p.level=max(1,1+p.xp//100)
+        for ach in db.query(Achievement).all():
+            if db.query(UserAchievement).filter_by(user_id=message.author.id,achievement_id=ach.id).first(): continue
+            ok=((ach.code=="first_steps" and p.messages>=1) or (ach.code=="woods_explorer" and p.xp>=100) or (ach.code=="woods_member" and p.messages>=7) or (ach.code=="active_member" and p.messages>=100) or (ach.code=="community_builder" and p.xp>=500) or (ach.code=="woods_warrior" and p.level>=10) or (ach.code=="woods_legend" and p.level>=25) or (ach.code=="forest_master" and p.xp>=10000))
+            if ok:
+                db.add(UserAchievement(user_id=message.author.id,achievement_id=ach.id))
+                p.xp+=ach.xp_reward
+                if ach.coin_reward: account(db,message.author.id).balance+=ach.coin_reward
+        db.commit()
 
 def money(n): return f"{n:,} WC"
 
@@ -73,6 +92,8 @@ class WoodsBot(commands.Bot):
     async def on_message(self,message):
         if message.author.bot:return
         if message.guild:
+            try: await award_phase1_xp(message)
+            except Exception: log.exception("Global progression update failed")
             with SessionLocal() as db:
                 custom=db.query(CustomCommand).filter_by(guild_id=message.guild.id,trigger=(message.content[1:].split()[0].lower() if message.content.startswith("!") and len(message.content)>1 else ""),enabled=True).first() if message.content.startswith("!") else None
                 if custom:
@@ -647,6 +668,40 @@ async def streak(interaction):
         await interaction.response.send_message(f"🔥 **Daily Streak**\nCurrent: **{s.streak} days**\nBest: **{s.best_streak} days**")
 
 
+
+@bot.tree.command(name="globalxp",description="View your global XP")
+async def globalxp(interaction):
+    with SessionLocal() as db: p=db.get(PlayerProgress,interaction.user.id)
+    await interaction.response.send_message(f"🌲 Global XP: **{p.xp:,}** • Level **{p.level}** • Messages **{p.messages:,}**" if p else "You have not earned global XP yet.")
+
+@bot.tree.command(name="profile",description="View your WoodsClub profile")
+async def profile(interaction):
+    with SessionLocal() as db:
+        p=db.get(PlayerProgress,interaction.user.id); a=account(db,interaction.user.id); count=db.query(UserAchievement).filter_by(user_id=interaction.user.id).count(); db.commit()
+    await interaction.response.send_message(f"🌲 **WoodsClub Profile**\nXP: **{p.xp if p else 0:,}** • Level: **{p.level if p else 1}**\nAchievements: **{count}**\nWallet: **{money(a.balance)}**")
+
+@bot.tree.command(name="achievements",description="View WoodsClub achievements")
+async def achievements(interaction):
+    with SessionLocal() as db:
+        ach=db.query(Achievement).all(); unlocked={x.achievement_id for x in db.query(UserAchievement).filter_by(user_id=interaction.user.id).all()}
+    lines=[f"{'✅' if a.id in unlocked else '🔒'} **{a.name}** — {a.description}" for a in ach]
+    await interaction.response.send_message("🏆 **Achievements**\n"+"\n".join(lines[:25]),ephemeral=True)
+
+@bot.tree.command(name="chest",description="Claim your daily mystery chest")
+async def chest(interaction):
+    await interaction.response.defer(ephemeral=True)
+    with SessionLocal() as db:
+        row=db.query(MysteryChestClaim).filter_by(user_id=interaction.user.id).with_for_update().first(); now=datetime.now(timezone.utc)
+        if row and now-row.claimed_at<timedelta(hours=24): return await interaction.followup.send("🎁 Your mystery chest is not ready yet.",ephemeral=True)
+        if row: row.claimed_at=now
+        else: db.add(MysteryChestClaim(user_id=interaction.user.id,claimed_at=now))
+        reward=random.randint(500,3000); account(db,interaction.user.id).balance+=reward; db.commit()
+    await interaction.followup.send(f"🎁 Mystery Chest: **{money(reward)}**",ephemeral=True)
+
+@bot.tree.command(name="global-leaderboard",description="View global WoodsClub XP rankings")
+async def global_leaderboard(interaction):
+    with SessionLocal() as db: rows=db.query(PlayerProgress).order_by(PlayerProgress.xp.desc()).limit(10).all()
+    await interaction.response.send_message("🌎 **Global XP Leaderboard**\n"+"\n".join(f"**{i}.** <@{p.user_id}> — Level {p.level} • {p.xp:,} XP" for i,p in enumerate(rows,1)) if rows else "No global XP data yet.")
 
 @bot.tree.command(name="serverinfo",description="Show information about this Discord server")
 @guild_only()
