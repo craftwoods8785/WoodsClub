@@ -647,32 +647,68 @@ async def streak(interaction):
         await interaction.response.send_message(f"🔥 **Daily Streak**\nCurrent: **{s.streak} days**\nBest: **{s.best_streak} days**")
 
 
+
+@bot.tree.command(name="serverinfo",description="Show information about this Discord server")
+@guild_only()
+async def serverinfo(interaction):
+    g=interaction.guild
+    e=discord.Embed(title=f"🏠 {g.name}",color=0x8b5cf6)
+    e.add_field(name="Members",value=str(g.member_count or 0),inline=True)
+    e.add_field(name="Channels",value=str(len(g.channels)),inline=True)
+    e.add_field(name="Roles",value=str(len(g.roles)),inline=True)
+    e.add_field(name="Owner",value=f"<@{g.owner_id}>" if g.owner_id else "Unknown",inline=True)
+    e.add_field(name="Server ID",value=str(g.id),inline=True)
+    if g.icon: e.set_thumbnail(url=g.icon.url)
+    await interaction.response.send_message(embed=e)
+
+@bot.tree.command(name="avatar",description="View a user's avatar")
+@app_commands.describe(user="User")
+async def avatar(interaction,user:discord.User|None=None):
+    user=user or interaction.user
+    e=discord.Embed(title=f"{user.display_name}'s Avatar",color=0x8b5cf6); e.set_image(url=user.display_avatar.url)
+    await interaction.response.send_message(embed=e)
+
+@bot.tree.command(name="userinfo",description="Show Discord user information")
+@app_commands.describe(user="User")
+async def userinfo(interaction,user:discord.Member|None=None):
+    user=user or interaction.user
+    e=discord.Embed(title=f"👤 {user.display_name}",color=0x8b5cf6); e.set_thumbnail(url=user.display_avatar.url)
+    e.add_field(name="User ID",value=str(user.id),inline=True); e.add_field(name="Account",value=f"<t:{int(user.created_at.timestamp())}:R>",inline=True)
+    if isinstance(user,discord.Member): e.add_field(name="Joined",value=f"<t:{int(user.joined_at.timestamp())}:R>" if user.joined_at else "Unknown",inline=True); e.add_field(name="Roles",value=str(max(0,len(user.roles)-1)),inline=True)
+    await interaction.response.send_message(embed=e)
+
+@bot.tree.command(name="roleinfo",description="Show information about a server role")
+@app_commands.describe(role="Role")
+@guild_only()
+async def roleinfo(interaction,role:discord.Role):
+    e=discord.Embed(title=f"🎭 {role.name}",color=role.color.value or 0x8b5cf6)
+    e.add_field(name="Role ID",value=str(role.id),inline=True); e.add_field(name="Position",value=str(role.position),inline=True); e.add_field(name="Members",value=str(len(role.members)),inline=True); e.add_field(name="Mentionable",value=str(role.mentionable),inline=True)
+    await interaction.response.send_message(embed=e)
+
+@bot.tree.command(name="channelinfo",description="Show information about a text channel")
+@app_commands.describe(channel="Text channel")
+@guild_only()
+async def channelinfo(interaction,channel:discord.TextChannel|None=None):
+    channel=channel or interaction.channel
+    e=discord.Embed(title=f"💬 #{channel.name}",color=0x8b5cf6); e.add_field(name="Channel ID",value=str(channel.id),inline=True); e.add_field(name="Category",value=channel.category.name if channel.category else "None",inline=True); e.add_field(name="NSFW",value=str(channel.is_nsfw()),inline=True)
+    await interaction.response.send_message(embed=e)
+
+@bot.tree.command(name="announce",description="Send an announcement to a selected channel")
+@app_commands.describe(title="Announcement title",message="Announcement message",role="Optional role to ping",channel="Target text channel")
+@guild_only()
+async def announce(interaction,title:str,message:str,role:discord.Role|None=None,channel:discord.TextChannel|None=None):
+    if not isinstance(interaction.user,discord.Member) or not (interaction.user.guild_permissions.manage_guild or interaction.user.guild_permissions.administrator): return await interaction.response.send_message("You need Manage Server or Administrator permission.",ephemeral=True)
+    channel=channel or interaction.channel
+    if role and role.guild.id != interaction.guild.id: return await interaction.response.send_message("The selected role must belong to this server.",ephemeral=True)
+    e=discord.Embed(title=title[:256],description=message[:4096],color=0x8b5cf6,timestamp=datetime.now(timezone.utc)); e.set_footer(text="WoodsClub • Made by Himanshu")
+    await channel.send(content=role.mention if role else None,embed=e,allowed_mentions=discord.AllowedMentions(roles=True))
+    await interaction.response.send_message(f"📢 Announcement sent to {channel.mention}.",ephemeral=True)
+
 async def run():
     if not DISCORD_TOKEN: raise RuntimeError("DISCORD_TOKEN is not configured in .env")
     async with bot: await bot.start(DISCORD_TOKEN)
 
 if __name__=="__main__": asyncio.run(run())
-
-@bot.tree.command(name="deposit",description="Move global wallet currency into your bank")
-@app_commands.describe(amount="Amount")
-async def deposit(interaction,amount:int):
-    if amount<=0:return await interaction.response.send_message("Amount must be positive.",ephemeral=True)
-    with SessionLocal() as db:
-        a=account(db,interaction.user.id)
-        if a.balance<amount:return await interaction.response.send_message("You do not have enough wallet currency.",ephemeral=True)
-        a.balance-=amount;a.bank+=amount;db.commit()
-    await interaction.response.send_message(f"🏦 Deposited **{money(amount)}**.")
-
-@bot.tree.command(name="withdraw",description="Move global bank currency into your wallet")
-@app_commands.describe(amount="Amount")
-async def withdraw(interaction,amount:int):
-    if amount<=0:return await interaction.response.send_message("Amount must be positive.",ephemeral=True)
-    with SessionLocal() as db:
-        a=account(db,interaction.user.id)
-        if a.bank<amount:return await interaction.response.send_message("You do not have enough bank currency.",ephemeral=True)
-        a.bank-=amount;a.balance+=amount;db.commit()
-    await interaction.response.send_message(f"💳 Withdrew **{money(amount)}**.")
-
 @bot.tree.command(name="suggest",description="Send a community suggestion")
 @app_commands.describe(content="Your suggestion")
 @guild_only()
