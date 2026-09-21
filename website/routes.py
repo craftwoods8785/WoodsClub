@@ -331,6 +331,9 @@ def feature(gid, feature):
                     flash("FRIDAY AI is a Premium-only feature.", "error")
                     return redirect(url_for("main.feature", gid=gid, feature="ai"))
 
+                # Store FRIDAY Chat settings in both the dedicated AIConfig row and
+                # ServerConfig JSON. The JSON copy makes the website/bot contract
+                # resilient if deployments are ever pointed at different DB drivers.
                 ai_cfg = db.get(AIConfig, gid) or AIConfig(guild_id=gid)
                 ai_cfg.configured_by = int(current_user()["id"])
                 ai_cfg.enabled = "enabled" in request.form
@@ -350,8 +353,16 @@ def feature(gid, feature):
                 db.add(ai_cfg)
 
                 existing = (c.custom_data or {}).copy()
-                friday = existing.get("friday_ai", {})
+                friday = existing.get("friday_ai", {}).copy()
                 friday["configured_by"] = int(current_user()["id"])
+                friday["chat"] = {
+                    "enabled": ai_cfg.enabled,
+                    "channel_id": ai_cfg.channel_id,
+                    "personality": ai_cfg.personality,
+                    "custom_instructions": ai_cfg.custom_instructions,
+                    "mention_only": ai_cfg.mention_only,
+                    "history_limit": ai_cfg.history_limit,
+                }
                 feature_names = ["faq","moderation","welcome","ticket","announcement","summary","translation","code","stats"]
                 features = friday.get("features", {})
                 for name in feature_names:
