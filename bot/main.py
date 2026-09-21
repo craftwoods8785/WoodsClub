@@ -56,7 +56,18 @@ class WoodsBot(commands.Bot):
     async def on_ready(self):
         log.info("WoodsClub online as %s | %d guilds", self.user, len(self.guilds))
         log.info("Discord intents: message_content=%s members=%s guilds=%s", self.intents.message_content, self.intents.members, self.intents.guilds)
-        await self.change_presence(activity=discord.Game("WoodsClub • Made by Himanshu"))
+
+        # Discord can fire on_ready() while a reconnect is still settling.
+        # Never let a transient gateway reset turn into an ERROR traceback.
+        try:
+            if self.ws is not None and not self.is_closed():
+                await self.change_presence(
+                    activity=discord.Game("WoodsClub • Made by Himanshu")
+                )
+        except (discord.HTTPException, discord.ConnectionClosed, ConnectionError, OSError) as exc:
+            log.warning("Presence update skipped during Discord reconnect: %s", exc)
+        except Exception:
+            log.warning("Presence update skipped because the Discord gateway is reconnecting.", exc_info=False)
 
     async def on_guild_join(self,guild):
         with SessionLocal() as db:
