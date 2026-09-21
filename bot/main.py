@@ -40,21 +40,27 @@ class WoodsBot(commands.Bot):
     async def on_member_join(self,member):
         with SessionLocal() as db:
             db.merge(ServerMember(guild_id=member.guild.id,user_id=member.id,nickname=member.display_name,joined_at=member.joined_at)); c=db.get(ServerConfig,member.guild.id); db.commit()
-        if c and c.welcome_enabled and c.welcome_channel:
-            ch=member.guild.get_channel(c.welcome_channel)
-            if ch:
-                e_data=c.welcome_embed or {}; desc=c.welcome_message.replace("{mention}",member.mention).replace("{user}",member.display_name).replace("{server}",member.guild.name)
-                e=discord.Embed(title=e_data.get("title","Welcome to WoodsClub"),description=e_data.get("description") or desc,color=discord.Color.from_str(e_data.get("color","#8b5cf6")))
-                if e_data.get("thumbnail"): e.set_thumbnail(url=e_data["thumbnail"])
-                e.set_footer(text=e_data.get("footer","WoodsClub • Made by Himanshu")); await ch.send(embed=e)
+        ai_welcome = None
         try:
             ai_welcome = await welcome_assistant(member)
-            if ai_welcome:
-                ai_channel, ai_text = ai_welcome
-                if ai_text:
-                    await ai_channel.send(ai_text)
         except Exception:
             log.exception("FRIDAY welcome assistant failed in guild %s", member.guild.id)
+
+        # If FRIDAY Welcome Assistant is enabled, it replaces the normal
+        # welcome message. Otherwise the existing WoodsClub welcome is used.
+        if ai_welcome:
+            ai_channel, ai_text = ai_welcome
+            if ai_text:
+                await ai_channel.send(ai_text)
+        elif c and c.welcome_enabled and c.welcome_channel:
+            ch=member.guild.get_channel(c.welcome_channel)
+            if ch:
+                e_data=c.welcome_embed or {}
+                desc=c.welcome_message.replace("{mention}",member.mention).replace("{user}",member.display_name).replace("{server}",member.guild.name)
+                e=discord.Embed(title=e_data.get("title","Welcome to WoodsClub"),description=e_data.get("description") or desc,color=discord.Color.from_str(e_data.get("color","#8b5cf6")))
+                if e_data.get("thumbnail"): e.set_thumbnail(url=e_data["thumbnail"])
+                e.set_footer(text=e_data.get("footer","WoodsClub • Made by Himanshu"))
+                await ch.send(embed=e)
 
     async def on_member_remove(self,member):
         with SessionLocal() as db: c=db.get(ServerConfig,member.guild.id)
@@ -113,7 +119,7 @@ def guild_only():
 @bot.tree.command(name="help",description="Show WoodsClub features")
 async def help_cmd(interaction):
     e=discord.Embed(title="WoodsClub",description="Premium community infrastructure. Configure your server from the website.",color=0x8b5cf6)
-    e.add_field(name="Community",value="/balance /daily /weekly /work /pay /shop /buy /inventory /rank /leaderboard",inline=False)
+    e.add_field(name="Community",value="/balance /daily /weekly /work /pay /shop /inventory /rank /leaderboard",inline=False)
     e.add_field(name="Moderation",value="/warn /warnings /timeout /untimeout /kick /ban /unban /purge",inline=False)
     e.add_field(name="Management",value="Server configuration is website-first: " + ("https://woodsclub.onrender.com" if "woodsclub.onrender.com" else "your WoodsClub dashboard"),inline=False)
     await interaction.response.send_message(embed=e,ephemeral=True)
@@ -187,21 +193,6 @@ async def shop(interaction):
     except Exception:
         log.exception("Failed to load global shop")
         await interaction.followup.send("⚠️ The global shop could not be loaded right now. Please try again in a moment.",ephemeral=True)
-
-@bot.tree.command(name="buy",description="Buy a global shop item")
-@app_commands.describe(item="Exact item name")
-async def buy(interaction,item:str):
-    with SessionLocal() as db:
-        x=db.query(ShopItem).filter(ShopItem.name.ilike(item)).first(); a=account(db,interaction.user.id)
-        if not x:return await interaction.response.send_message("That global item does not exist.",ephemeral=True)
-        if a.balance<x.price:return await interaction.response.send_message("You cannot afford that item.",ephemeral=True)
-        if x.stock==0:return await interaction.response.send_message("That item is out of stock.",ephemeral=True)
-        a.balance-=x.price; inv=db.query(InventoryItem).filter_by(user_id=interaction.user.id,item_id=x.id).first()
-        if inv: inv.quantity+=1
-        else: db.add(InventoryItem(user_id=interaction.user.id,item_id=x.id,quantity=1))
-        if x.stock>0:x.stock-=1
-        db.commit()
-    await interaction.response.send_message(f"🛍️ You bought **{x.name}** for **{money(x.price)}**.")
 
 @bot.tree.command(name="inventory",description="View your global inventory")
 async def inventory(interaction):
