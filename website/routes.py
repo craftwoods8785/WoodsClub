@@ -317,7 +317,6 @@ def feature(gid, feature):
             elif feature == "levels": c.custom_data={**(c.custom_data or {}),"xp_enabled":"enabled" in request.form,"xp_per_message":max(1,int(request.form.get("xp_per_message","10")))}
             elif feature == "polls": c.custom_data={**(c.custom_data or {}),"poll_channel":request.form.get("channel","")}
             elif feature == "roles": c.custom_data={**(c.custom_data or {}),"role_menu_channel":request.form.get("channel","")}
-            elif feature == "announcements": c.announcement_channel=int(request.form["channel"]) if request.form.get("channel","").isdigit() else c.announcement_channel
             elif feature == "ai":
                 if not prem:
                     flash("FRIDAY AI is a Premium-only feature.", "error")
