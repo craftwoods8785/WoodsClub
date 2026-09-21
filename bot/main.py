@@ -339,7 +339,10 @@ async def purchase_cart(interaction):
                 account_row.balance -= item.price * qty
                 if item.stock > 0:
                     item.stock -= qty
-                db.delete(row)
+                if qty >= row.quantity:
+                    db.delete(row)
+                else:
+                    row.quantity -= qty
 
             db.commit()
             balance_now = account_row.balance
