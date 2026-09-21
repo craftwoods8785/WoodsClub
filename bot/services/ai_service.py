@@ -152,6 +152,15 @@ async def handle_message(message, ai_cfg):
     text = message.content.strip()
     data, features = settings(gid)
 
+    # Keep the dedicated AIConfig row authoritative as a fallback. This also
+    # makes old dashboard configurations continue working after upgrades.
+    if not ai_cfg:
+        try:
+            with SessionLocal() as db:
+                ai_cfg = db.get(__import__("database.models", fromlist=["AIConfig"]).AIConfig, gid)
+        except Exception:
+            log.exception("FRIDAY AIConfig fallback lookup failed for guild %s", gid)
+
     # AI Chat has a durable ServerConfig JSON copy as well as the AIConfig
     # row. Prefer the JSON copy when present so the bot always sees exactly
     # what the website saved.
