@@ -107,6 +107,15 @@ class InventoryItem(Base):
     quantity: Mapped[int]=mapped_column(Integer,default=1)
     __table_args__=(UniqueConstraint("user_id","item_id",name="uq_inventory_user_item"),)
 
+
+class ShopCartItem(Base):
+    __tablename__="shop_cart_items"
+    id: Mapped[int]=mapped_column(Integer,primary_key=True,autoincrement=True)
+    user_id: Mapped[int]=mapped_column(BigInteger,index=True)
+    item_id: Mapped[int]=mapped_column(ForeignKey("shop_items.id"))
+    quantity: Mapped[int]=mapped_column(Integer,default=1)
+    __table_args__=(UniqueConstraint("user_id","item_id",name="uq_shop_cart_user_item"),)
+
 class Warning(Base):
     __tablename__="warnings"
     id: Mapped[int]=mapped_column(Integer,primary_key=True,autoincrement=True)
