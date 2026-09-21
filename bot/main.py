@@ -6,6 +6,7 @@ from discord.ext import commands, tasks
 from shared.config import DISCORD_TOKEN, LOG_LEVEL, OWNER_ID
 from database.core import init_db, SessionLocal
 from database.models import *
+from bot.services.ai_service import handle_message, moderation_suggestion, welcome_assistant
 
 logging.basicConfig(level=getattr(logging, LOG_LEVEL.upper(), logging.INFO), format="%(asctime)s | %(levelname)s | %(name)s | %(message)s")
 log=logging.getLogger("woodsclub")
@@ -46,6 +47,14 @@ class WoodsBot(commands.Bot):
                 e=discord.Embed(title=e_data.get("title","Welcome to WoodsClub"),description=e_data.get("description") or desc,color=discord.Color.from_str(e_data.get("color","#8b5cf6")))
                 if e_data.get("thumbnail"): e.set_thumbnail(url=e_data["thumbnail"])
                 e.set_footer(text=e_data.get("footer","WoodsClub • Made by Himanshu")); await ch.send(embed=e)
+        try:
+            ai_welcome = await welcome_assistant(member)
+            if ai_welcome:
+                ai_channel, ai_text = ai_welcome
+                if ai_text:
+                    await ai_channel.send(ai_text)
+        except Exception:
+            log.exception("FRIDAY welcome assistant failed in guild %s", member.guild.id)
 
     async def on_member_remove(self,member):
         with SessionLocal() as db: c=db.get(ServerConfig,member.guild.id)
@@ -68,6 +77,19 @@ class WoodsBot(commands.Bot):
                     p=db.get(LevelProfile,(message.guild.id,message.author.id))
                     if not p: p=LevelProfile(guild_id=message.guild.id,user_id=message.author.id); db.add(p)
                     p.xp += int(cd.get("xp_per_message",10)); p.messages += 1; p.level=max(p.level,p.xp//100); db.commit()
+        try:
+            with SessionLocal() as db:
+                ai_cfg = db.get(AIConfig, message.guild.id) if message.guild else None
+            answer = await handle_message(message, ai_cfg)
+            if answer:
+                await message.channel.send(answer, reference=message, mention_author=False)
+            suggestion = await moderation_suggestion(message)
+            if suggestion:
+                mod_channel, mod_text = suggestion
+                if mod_text:
+                    await mod_channel.send("🤖 **FRIDAY Moderation Suggestion**\n" + mod_text)
+        except Exception:
+            log.exception("FRIDAY AI message handler failed")
         await self.process_commands(message)
 
     @tasks.loop(seconds=30)
