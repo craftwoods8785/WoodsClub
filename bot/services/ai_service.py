@@ -46,7 +46,11 @@ def settings(gid):
     try:
         with SessionLocal() as db:
             config = db.get(ServerConfig, int(gid))
-            data = (config.custom_data or {}).get("friday_ai", {}) if config else {}
+            custom = (config.custom_data or {}) if config else {}
+            data = custom.get("friday_ai", {}).copy()
+            # Ticket AI is configured from the Tickets page, outside the
+            # general FRIDAY settings, so expose that section to this service.
+            data["tickets"] = custom.get("tickets", {})
             return data, data.get("features", {})
     except Exception:
         log.exception("FRIDAY settings lookup failed for guild %s", gid)
