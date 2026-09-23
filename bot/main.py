@@ -977,7 +977,16 @@ class TicketPanel(discord.ui.View):
         )
         embed.add_field(name="Ticket", value=f"#{ticket_id}", inline=True)
         embed.add_field(name="Opened by", value=interaction.user.mention, inline=True)
-        embed.set_footer(text="WoodsClub • Support")
+        ticket_footer = "WoodsClub • Made by Himanshu • discord.gg/mXhtdxzkJ8"
+        try:
+            ticket_settings = (config.custom_data or {}).get("tickets", {})
+            footer_owner = ticket_settings.get("footer_owner")
+            custom_footer = ticket_settings.get("footer", "")
+            if footer_owner and custom_footer and _ticket_is_premium(int(footer_owner)):
+                ticket_footer = custom_footer
+        except Exception:
+            log.exception("Ticket footer lookup failed")
+        embed.set_footer(text=ticket_footer)
         await channel.send(content=interaction.user.mention, embed=embed, view=TicketControls())
         await interaction.followup.send(f"🎫 Your ticket has been created: {channel.mention}", ephemeral=True)
 
