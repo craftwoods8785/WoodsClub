@@ -299,6 +299,8 @@ def feature(gid, feature):
     g = user_guild(gid)
     if not g: abort(403)
     if feature not in SECTION_FIELDS: abort(404)
+    channels, ch_err = guild_channels(gid)
+    roles, role_err = guild_roles(gid)
     with SessionLocal() as db:
         c = db.get(ServerConfig, gid) or ServerConfig(guild_id=gid)
         sec = db.get(SecurityConfig, gid) or SecurityConfig(guild_id=gid)
@@ -447,7 +449,6 @@ def feature(gid, feature):
             db.add(c); db.add(sec); db.commit()
             audit(gid,current_user()["id"],f"server.{feature}.update","Website configuration")
             flash("Saved to WoodsClub.","success")
-        channels, ch_err = guild_channels(gid); roles, role_err = guild_roles(gid)
         data={"custom_data":c.custom_data or {}}
         ai_config = db.get(AIConfig, gid) if feature == "ai" else None
         friday_ai = (c.custom_data or {}).get("friday_ai", {}) if feature == "ai" else {}
