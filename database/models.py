@@ -167,6 +167,7 @@ class CustomCommand(Base):
     __tablename__="custom_commands"
     id: Mapped[int]=mapped_column(Integer,primary_key=True,autoincrement=True)
     guild_id: Mapped[int]=mapped_column(BigInteger,index=True)
+    created_by: Mapped[int|None]=mapped_column(BigInteger,index=True,nullable=True)
     trigger: Mapped[str]=mapped_column(String(100))
     response: Mapped[str]=mapped_column(Text)
     enabled: Mapped[bool]=mapped_column(Boolean,default=True)
