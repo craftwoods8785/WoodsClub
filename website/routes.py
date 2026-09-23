@@ -421,11 +421,27 @@ def manage(gid,feature):
         if request.method=="POST":
             if request.form.get("csrf") != csrf_token(): abort(400)
             if feature=="custom-commands":
+                # Custom Commands are Premium-only. Ownership is stored on each
+                # command so expiry can disable only this user's commands.
+                if not is_premium(current_user()["id"]):
+                    flash("Custom Commands are a Premium-only feature.", "error")
+                    return redirect(url_for("main.manage", gid=gid, feature=feature))
+
                 trig=request.form.get("trigger","").strip().lower().lstrip("!"); resp=request.form.get("response","").strip()
                 if trig and resp:
                     existing=db.query(CustomCommand).filter_by(guild_id=gid,trigger=trig).first()
-                    if existing: existing.response=resp; existing.enabled="enabled" in request.form
-                    else: db.add(CustomCommand(guild_id=gid,trigger=trig,response=resp))
+                    if existing:
+                        existing.response=resp
+                        existing.enabled="enabled" in request.form
+                        existing.created_by=int(current_user()["id"])
+                    else:
+                        db.add(CustomCommand(
+                            guild_id=gid,
+                            created_by=int(current_user()["id"]),
+                            trigger=trig,
+                            response=resp,
+                            enabled=True,
+                        ))
             elif feature=="suggestions":
                 row=db.get(Suggestion,int(request.form["id"]));
                 if row: row.status=request.form.get("status","pending")
