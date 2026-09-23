@@ -98,6 +98,29 @@ def _migrate_legacy_schema():
                 "UPDATE player_progress SET messages = 0 WHERE messages IS NULL"
             ))
 
+    # custom_commands gained creator ownership so Premium expiry can disable
+    # only the commands created by the expired Premium user.
+    if "custom_commands" in inspector.get_table_names():
+        columns = {column["name"] for column in inspector.get_columns("custom_commands")}
+
+        if "created_by" not in columns:
+            with engine.begin() as connection:
+                if engine.dialect.name == "postgresql":
+                    connection.execute(text(
+                        "ALTER TABLE custom_commands ADD COLUMN created_by BIGINT"
+                    ))
+                else:
+                    connection.execute(text(
+                        "ALTER TABLE custom_commands ADD COLUMN created_by INTEGER"
+                    ))
+
+        # Legacy commands have no known Premium owner. Keep them disabled
+        # until a Premium user saves them again.
+        with engine.begin() as connection:
+            connection.execute(text(
+                "UPDATE custom_commands SET enabled = FALSE WHERE created_by IS NULL"
+            ))
+
     # server_configs gained embed JSON fields after the original database
     # schema was created. Existing rows must receive usable empty objects.
     if "server_configs" in inspector.get_table_names():
