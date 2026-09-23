@@ -327,6 +327,45 @@ def feature(gid, feature):
 
                 ticket_data = (c.custom_data or {}).copy()
                 ticket_settings = ticket_data.get("tickets", {}).copy()
+                panel_channel = request.form.get("ticket_channel", "").strip()
+                if panel_channel.isdigit():
+                    ticket_settings["panel_channel"] = int(panel_channel)
+                elif "ticket_channel" in request.form:
+                    ticket_settings["panel_channel"] = None
+
+                if request.form.get("ticket_action") == "send_ticket":
+                    target_id = ticket_settings.get("panel_channel")
+                    target = next((ch for ch in (channels if 'channels' in locals() else []) if int(ch.get("id", 0)) == int(target_id or 0)), None)
+                    if not target or int(target.get("type", -1)) not in (0, 5):
+                        flash("Select a valid ticket channel first.", "error")
+                    else:
+                        panel_title = c.ticket_title or "Support Ticket"
+                        panel_description = c.ticket_description or "Press the button below to open a private support ticket."
+                        footer_text = "WoodsClub • Made by Himanshu • discord.gg/mXhtdxzkJ8"
+                        payload = {
+                            "embeds": [{
+                                "title": panel_title[:256],
+                                "description": panel_description[:4096],
+                                "color": 0x8B5CF6,
+                                "footer": {"text": footer_text},
+                            }],
+                            "components": [{
+                                "type": 1,
+                                "components": [{
+                                    "type": 2,
+                                    "style": 1,
+                                    "label": "Open Ticket",
+                                    "emoji": {"name": "🎫"},
+                                    "custom_id": "woodsclub:ticket:open",
+                                }],
+                            }],
+                        }
+                        sent, err = bot_request(f"/channels/{int(target_id)}/messages", method="POST", json=payload)
+                        if err:
+                            flash(f"Ticket panel could not be sent: {err}", "error")
+                        else:
+                            flash(f"Ticket panel sent to #{target.get('name', 'selected channel')}.", "success")
+
                 if prem:
                     support_role = request.form.get("support_role", "").strip()
                     transcript = request.form.get("transcript", "").strip()
