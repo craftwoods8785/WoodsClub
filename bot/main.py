@@ -52,6 +52,7 @@ class WoodsBot(commands.Bot):
         self.add_view(TicketControls())
         await self.tree.sync()
         self.reminder_loop.start()
+        self.custom_command_premium_loop.start()
 
     async def on_ready(self):
         log.info("WoodsClub online as %s | %d guilds", self.user, len(self.guilds))
@@ -150,8 +151,23 @@ class WoodsBot(commands.Bot):
             with SessionLocal() as db:
                 custom=db.query(CustomCommand).filter_by(guild_id=message.guild.id,trigger=(message.content[1:].split()[0].lower() if message.content.startswith("!") and len(message.content)>1 else ""),enabled=True).first() if message.content.startswith("!") else None
                 if custom:
-                    response=custom.response.replace("{user}",message.author.mention).replace("{server}",message.guild.name)
-                    db.add(AnalyticsEvent(guild_id=message.guild.id,user_id=message.author.id,event="custom_command")); db.commit(); await message.channel.send(response)
+                    # Enforce Premium at execution time too, so an expired
+                    # command can never respond while the expiry loop catches up.
+                    creator=db.get(PremiumUser, custom.created_by) if custom.created_by else None
+                    creator_active=False
+                    if creator and creator.expires_at:
+                        expires_at=creator.expires_at
+                        if expires_at.tzinfo is None:
+                            expires_at=expires_at.replace(tzinfo=timezone.utc)
+                        else:
+                            expires_at=expires_at.astimezone(timezone.utc)
+                        creator_active=expires_at > datetime.now(timezone.utc)
+                    if not creator_active:
+                        custom.enabled=False
+                        db.commit()
+                    else:
+                        response=custom.response.replace("{user}",message.author.mention).replace("{server}",message.guild.name)
+                        db.add(AnalyticsEvent(guild_id=message.guild.id,user_id=message.author.id,event="custom_command")); db.commit(); await message.channel.send(response)
                 cfg=db.get(ServerConfig,message.guild.id); cd=(cfg.custom_data or {}) if cfg else {}
                 if cd.get("xp_enabled",True):
                     p=db.get(LevelProfile,(message.guild.id,message.author.id))
@@ -176,6 +192,36 @@ class WoodsBot(commands.Bot):
                 getattr(message.author, "id", None),
             )
         await self.process_commands(message)
+
+    @tasks.loop(seconds=60)
+    async def custom_command_premium_loop(self):
+        # Premium is user-based. When a creator expires, disable every custom
+        # command that creator added, across every server.
+        now=datetime.now(timezone.utc)
+        with SessionLocal() as db:
+            expired_ids=[]
+            for row in db.query(PremiumUser).all():
+                expires_at=row.expires_at
+                if not expires_at:
+                    expired_ids.append(row.user_id)
+                    continue
+                if expires_at.tzinfo is None:
+                    expires_at=expires_at.replace(tzinfo=timezone.utc)
+                else:
+                    expires_at=expires_at.astimezone(timezone.utc)
+                if expires_at <= now:
+                    expired_ids.append(row.user_id)
+
+            if expired_ids:
+                db.query(CustomCommand).filter(
+                    CustomCommand.created_by.in_(expired_ids),
+                    CustomCommand.enabled == True,
+                ).update({CustomCommand.enabled: False}, synchronize_session=False)
+                db.commit()
+
+    @custom_command_premium_loop.before_loop
+    async def before_custom_command_premium_loop(self):
+        await self.wait_until_ready()
 
     @tasks.loop(seconds=30)
     async def reminder_loop(self):
