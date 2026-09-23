@@ -78,7 +78,7 @@ def bot_request(path, method="GET", **kwargs):
 def guild_channels(gid):
     data, err = bot_request(f"/guilds/{gid}/channels")
     if err: return [], err
-    return [x for x in data if x.get("type") in (0, 5, 10, 11, 12, 13)], None
+    return [x for x in data if x.get("type") in (0, 4, 5, 10, 11, 12, 13)], None
 
 
 def guild_roles(gid):
