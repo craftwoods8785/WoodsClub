@@ -320,7 +320,25 @@ def feature(gid, feature):
             elif feature == "security":
                 sec.invite_filter="invite_filter" in request.form; sec.raid_protection="raid_protection" in request.form; sec.mention_limit=max(1,int(request.form.get("mention_limit","5"))); sec.verification_level=request.form.get("verification_level","standard"); c.security_level=request.form.get("security_level","standard")
             elif feature == "tickets":
-                c.ticket_enabled="enabled" in request.form; c.ticket_category=int(request.form["category"]) if request.form.get("category","").isdigit() else c.ticket_category; c.ticket_support_role=int(request.form["support_role"]) if request.form.get("support_role","").isdigit() else c.ticket_support_role; c.ticket_transcript_channel=int(request.form["transcript"]) if request.form.get("transcript","").isdigit() else c.ticket_transcript_channel; c.ticket_title=request.form.get("title",c.ticket_title); c.ticket_description=request.form.get("description",c.ticket_description)
+                c.ticket_enabled = "enabled" in request.form
+                c.ticket_category = int(request.form["category"]) if request.form.get("category","").isdigit() else c.ticket_category
+                c.ticket_title = request.form.get("title", c.ticket_title)
+                c.ticket_description = request.form.get("description", c.ticket_description)
+
+                ticket_data = (c.custom_data or {}).copy()
+                ticket_settings = ticket_data.get("tickets", {}).copy()
+                if prem:
+                    support_role = request.form.get("support_role", "").strip()
+                    transcript = request.form.get("transcript", "").strip()
+                    c.ticket_support_role = int(support_role) if support_role.isdigit() else None
+                    c.ticket_transcript_channel = int(transcript) if transcript.isdigit() else None
+                    footer = request.form.get("footer", "").strip()[:300]
+                    ticket_settings["footer"] = footer
+                    ticket_settings["footer_owner"] = int(current_user()["id"]) if footer else None
+                    ticket_settings["ai_enabled"] = "ticket_ai_enabled" in request.form
+                    ticket_settings["ai_owner"] = int(current_user()["id"])
+                ticket_data["tickets"] = ticket_settings
+                c.custom_data = ticket_data
             elif feature == "suggestions": c.suggestion_channel=int(request.form["channel"]) if request.form.get("channel","").isdigit() else c.suggestion_channel
             elif feature == "announcements": c.announcement_channel=int(request.form["channel"]) if request.form.get("channel","").isdigit() else c.announcement_channel
             elif feature == "levels": c.custom_data={**(c.custom_data or {}),"xp_enabled":"enabled" in request.form,"xp_per_message":max(1,int(request.form.get("xp_per_message","10")))}
