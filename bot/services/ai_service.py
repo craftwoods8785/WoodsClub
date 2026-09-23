@@ -263,11 +263,12 @@ async def handle_message(message, ai_cfg):
                 tokens=700,
             )
 
-    item = features.get("ticket", {})
-    # Ticket Assistant follows the actual open ticket channel. Its optional
-    # website channel selector is intentionally ignored so tickets created
-    # dynamically under different channels are still assisted.
-    if allowed(data, item, ai_cfg):
+    ticket_settings = data.get("tickets", {})
+    ticket_ai = {
+        "enabled": bool(ticket_settings.get("ai_enabled")),
+        "configured_by": ticket_settings.get("ai_owner"),
+    }
+    if ticket_ai["enabled"] and ticket_ai["configured_by"] and premium(ticket_ai["configured_by"]):
         try:
             with SessionLocal() as db:
                 ticket = db.query(Ticket).filter_by(
