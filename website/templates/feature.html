@@ -130,7 +130,7 @@
       <select name="transcript">
         <option value="">No transcript channel</option>
         {% for ch in channels if ch.type in [0,5,10,11,12] %}
-        <option value="{{ch.id}}" {% if config.ticket_transcript_channel==ch.id %}selected{% endif %}># {{ch.name}}</option>
+        <option value="{{ch.id}}" {% if ticket_settings.get('transcript_channel')|string == ch.id|string %}selected{% endif %}># {{ch.name}}</option>
         {% endfor %}
       </select>
     </label>
