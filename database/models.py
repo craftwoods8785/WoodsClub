@@ -131,8 +131,11 @@ class Ticket(Base):
     guild_id: Mapped[int]=mapped_column(BigInteger,index=True)
     channel_id: Mapped[int]=mapped_column(BigInteger,unique=True)
     user_id: Mapped[int]=mapped_column(BigInteger)
+    ticket_type_id: Mapped[str|None]=mapped_column(String(100),nullable=True)
     claimed_by: Mapped[int|None]=mapped_column(BigInteger,nullable=True)
     status: Mapped[str]=mapped_column(String(20),default="open")
+    call_enabled: Mapped[bool]=mapped_column(Boolean,default=False)
+    call_requested_at: Mapped[datetime|None]=mapped_column(DateTime(timezone=True),nullable=True)
     created_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=now)
     closed_at: Mapped[datetime|None]=mapped_column(DateTime(timezone=True),nullable=True)
 
