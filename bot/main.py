@@ -991,6 +991,45 @@ class TicketPanel(discord.ui.View):
         await interaction.followup.send(f"🎫 Your ticket has been created: {channel.mention}", ephemeral=True)
 
 
+def _get_open_ticket(db, interaction):
+    """Resolve an open WoodsClub ticket for the current Discord channel.
+
+    The guild+channel pair is authoritative. The recovery path handles ticket
+    channels created by an older bot process before the database row was saved.
+    """
+    if not interaction.guild or not interaction.channel:
+        return None
+    ticket = db.query(Ticket).filter_by(
+        guild_id=interaction.guild.id,
+        channel_id=interaction.channel.id,
+    ).first()
+    if ticket and ticket.status == "open":
+        return ticket
+    if ticket:
+        return None
+
+    # Recover only channels that look like WoodsClub ticket channels and are
+    # inside the currently configured ticket category.
+    config = db.get(ServerConfig, interaction.guild.id)
+    configured_category = getattr(config, "ticket_category", None) if config else None
+    parent_id = getattr(interaction.channel, "category_id", None)
+    if not interaction.channel.name.startswith("ticket-"):
+        return None
+    if configured_category and parent_id != configured_category:
+        return None
+
+    recovered = Ticket(
+        guild_id=interaction.guild.id,
+        channel_id=interaction.channel.id,
+        user_id=interaction.guild.owner_id or 0,
+        status="open",
+    )
+    db.add(recovered)
+    db.commit()
+    log.warning("Recovered missing WoodsClub ticket DB row for channel %s in guild %s", interaction.channel.id, interaction.guild.id)
+    return recovered
+
+
 class TicketControls(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=None)
@@ -1000,7 +1039,7 @@ class TicketControls(discord.ui.View):
         if not interaction.guild:
             return
         with SessionLocal() as db:
-            ticket = db.query(Ticket).filter_by(channel_id=interaction.channel.id, status="open").first()
+            ticket = _get_open_ticket(db, interaction)
             if not ticket:
                 return await interaction.response.send_message("This is not an open WoodsClub ticket.", ephemeral=True)
             config = db.get(ServerConfig, interaction.guild.id)
