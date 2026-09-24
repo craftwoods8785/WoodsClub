@@ -364,7 +364,6 @@ def feature(gid, feature):
                 c.ticket_description = description[:4096]
 
                 ticket_settings["dropdown_enabled"] = "dropdown_enabled" in request.form
-                ticket_settings["call_enabled"] = "call_enabled" in request.form
                 ticket_settings["header"] = ticket_settings.get("header", c.ticket_title)
                 ticket_settings["color"] = ticket_settings.get("color", "#8B5CF6")
                 ticket_settings["button_text"] = ticket_settings.get("button_text", "Open Ticket")
