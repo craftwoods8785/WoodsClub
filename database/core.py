@@ -121,6 +121,21 @@ def _migrate_legacy_schema():
                 "UPDATE custom_commands SET enabled = FALSE WHERE created_by IS NULL"
             ))
 
+    # tickets gained multi-type and call-button fields. Existing rows remain valid.
+    if "tickets" in inspector.get_table_names():
+        columns = {column["name"] for column in inspector.get_columns("tickets")}
+        additions = [
+            ("ticket_type_id", "VARCHAR(100)" if engine.dialect.name == "postgresql" else "VARCHAR(100)"),
+            ("call_enabled", "BOOLEAN NOT NULL DEFAULT FALSE" if engine.dialect.name == "postgresql" else "BOOLEAN DEFAULT 0"),
+            ("call_requested_at", "TIMESTAMP WITH TIME ZONE" if engine.dialect.name == "postgresql" else "DATETIME"),
+        ]
+        for column_name, column_sql in additions:
+            if column_name not in columns:
+                with engine.begin() as connection:
+                    connection.execute(text(
+                        f"ALTER TABLE tickets ADD COLUMN {column_name} {column_sql}"
+                    ))
+
     # server_configs gained embed JSON fields after the original database
     # schema was created. Existing rows must receive usable empty objects.
     if "server_configs" in inspector.get_table_names():
