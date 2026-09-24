@@ -445,21 +445,31 @@ def feature(gid, feature):
                     button_text = (request.form.get("ticket_button_text", "Open Ticket") or "Open Ticket").strip()
                     ticket_settings["button_text"] = button_text[:80] or "Open Ticket"
 
+                    # Support roles use explicit checkbox values. This avoids the browser
+                    # multi-select behaviour that was causing selections to appear
+                    # selected before Save and then disappear after the page reload.
                     support_roles = []
-                    for value in request.form.getlist("support_roles"):
-                        if not str(value).isdigit():
-                            continue
-                        rid = int(value)
-                        if any(int(role.get("id", 0)) == rid for role in roles):
-                            support_roles.append(rid)
-                    # Keep the existing legacy support role if no new multi-select
-                    # was submitted, otherwise use the selected list.
-                    if "support_roles" in request.form:
+                    if "support_roles_present" in request.form:
+                        for value in request.form.getlist("support_role"):
+                            if not str(value).isdigit():
+                                continue
+                            rid = int(value)
+                            if any(int(role.get("id", 0)) == rid for role in roles):
+                                if rid not in support_roles:
+                                    support_roles.append(rid)
                         ticket_settings["support_roles"] = support_roles[:10]
-                    elif c.ticket_support_role:
-                        ticket_settings["support_roles"] = [int(c.ticket_support_role)]
+                    else:
+                        # Backward compatibility with older saved configurations.
+                        legacy_roles = ticket_settings.get("support_roles") or []
+                        if not legacy_roles and c.ticket_support_role:
+                            legacy_roles = [int(c.ticket_support_role)]
+                        ticket_settings["support_roles"] = [int(x) for x in legacy_roles if str(x).isdigit()][:10]
 
-                    transcript = _valid_id(request.form.get("transcript"), {0, 5, 10, 11, 12})
+                    # Transcript channel is saved as the canonical value in both
+                    # ServerConfig and custom_data. An empty selection explicitly
+                    # clears it; a valid selected channel is preserved on reload.
+                    transcript_value = request.form.get("transcript", "")
+                    transcript = _valid_id(transcript_value, {0, 5, 10, 11, 12}) if transcript_value else None
                     c.ticket_transcript_channel = transcript
                     ticket_settings["transcript_channel"] = transcript
                     c.ticket_support_role = (ticket_settings.get("support_roles") or [None])[0]
