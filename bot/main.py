@@ -1038,21 +1038,22 @@ class TicketControls(discord.ui.View):
     async def claim(self, interaction: discord.Interaction, button: discord.ui.Button):
         if not interaction.guild:
             return
+        await interaction.response.defer(ephemeral=True)
         with SessionLocal() as db:
             ticket = _get_open_ticket(db, interaction)
             if not ticket:
-                return await interaction.response.send_message("This is not an open WoodsClub ticket.", ephemeral=True)
+                return await interaction.followup.send("This is not an open WoodsClub ticket.", ephemeral=True)
             config = db.get(ServerConfig, interaction.guild.id)
             support_role_id = config.ticket_support_role if config else None
             member = interaction.user if isinstance(interaction.user, discord.Member) else None
             allowed = bool(member and (member.guild_permissions.manage_guild or member.guild_permissions.administrator or (support_role_id and any(r.id == support_role_id for r in member.roles))))
             if not allowed:
-                return await interaction.response.send_message("You need the configured support role or Manage Server permission.", ephemeral=True)
+                return await interaction.followup.send("You need the configured support role or Manage Server permission.", ephemeral=True)
             if not _ticket_is_premium(interaction.user.id):
-                return await interaction.response.send_message("🔒 Ticket claiming is a Premium feature.", ephemeral=True)
+                return await interaction.followup.send("🔒 Ticket claiming is a Premium feature.", ephemeral=True)
             ticket.claimed_by = interaction.user.id
             db.commit()
-        await interaction.response.send_message(f"🙋 Ticket claimed by {interaction.user.mention}.", ephemeral=False)
+        await interaction.followup.send(f"🙋 Ticket claimed by {interaction.user.mention}.", ephemeral=False)
 
     @discord.ui.button(label="Unclaim", emoji="↩️", style=discord.ButtonStyle.secondary, custom_id="woodsclub:ticket:unclaim")
     async def unclaim(self, interaction: discord.Interaction, button: discord.ui.Button):
@@ -1063,10 +1064,10 @@ class TicketControls(discord.ui.View):
             if not ticket:
                 return await interaction.response.send_message("This is not an open WoodsClub ticket.", ephemeral=True)
             if ticket.claimed_by != interaction.user.id and not (isinstance(interaction.user, discord.Member) and (interaction.user.guild_permissions.manage_guild or interaction.user.guild_permissions.administrator)):
-                return await interaction.response.send_message("Only the claimer or server staff can unclaim this ticket.", ephemeral=True)
+                return await interaction.followup.send("Only the claimer or server staff can unclaim this ticket.", ephemeral=True)
             ticket.claimed_by = None
             db.commit()
-        await interaction.response.send_message("↩️ Ticket is unclaimed.", ephemeral=False)
+        await interaction.followup.send("↩️ Ticket is unclaimed.", ephemeral=False)
 
     @discord.ui.button(label="Close", emoji="🔒", style=discord.ButtonStyle.danger, custom_id="woodsclub:ticket:close")
     async def close(self, interaction: discord.Interaction, button: discord.ui.Button):
@@ -1079,7 +1080,7 @@ class TicketControls(discord.ui.View):
             member = interaction.user if isinstance(interaction.user, discord.Member) else None
             allowed = bool(member and (member.guild_permissions.manage_guild or member.guild_permissions.administrator or member.id == ticket.user_id or (ticket.claimed_by and member.id == ticket.claimed_by)))
             if not allowed:
-                return await interaction.response.send_message("Only the ticket owner, claimer, or server staff can close this ticket.", ephemeral=True)
+                return await interaction.followup.send("Only the ticket owner, claimer, or server staff can close this ticket.", ephemeral=True)
 
             config = db.get(ServerConfig, interaction.guild.id)
             premium = _ticket_is_premium(ticket.user_id) or _ticket_is_premium(interaction.user.id)
@@ -1105,7 +1106,7 @@ class TicketControls(discord.ui.View):
             except Exception:
                 log.exception("Ticket transcript failed for ticket %s", ticket.id)
 
-        await interaction.response.send_message("🔒 Ticket closed. This channel will be archived shortly.")
+        await interaction.followup.send("🔒 Ticket closed. This channel will be archived shortly.")
         try:
             await interaction.channel.edit(name=f"closed-{interaction.channel.name.replace('ticket-', '')}"[:90], reason="WoodsClub ticket closed")
             await interaction.channel.set_permissions(interaction.guild.default_role, view_channel=False)
