@@ -126,6 +126,7 @@ def _migrate_legacy_schema():
         columns = {column["name"] for column in inspector.get_columns("tickets")}
         additions = [
             ("ticket_type_id", "VARCHAR(100)" if engine.dialect.name == "postgresql" else "VARCHAR(100)"),
+            ("ticket_message_id", "BIGINT" if engine.dialect.name == "postgresql" else "INTEGER"),
             ("call_enabled", "BOOLEAN NOT NULL DEFAULT FALSE" if engine.dialect.name == "postgresql" else "BOOLEAN DEFAULT 0"),
             ("call_requested_at", "TIMESTAMP WITH TIME ZONE" if engine.dialect.name == "postgresql" else "DATETIME"),
         ]
