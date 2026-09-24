@@ -422,12 +422,15 @@ def feature(gid, feature):
                         "call_enabled": bool(ticket_settings.get("call_enabled", False)),
                     }]
 
-                # Free tier hard limit. Premium has no dashboard-side ticket count
-                # limit; Discord itself requires pagination because a string select
-                # supports at most 25 options per menu.
-                if not prem and len(definitions) > 3:
-                    definitions = definitions[:3]
-                    flash("Free plan supports up to 3 ticket types. Premium unlocks unlimited ticket types.", "error")
+                # Free users can edit only the first three active ticket types.
+                # Keep any previously configured Premium-only types stored after
+                # those three so renewal restores them automatically.
+                if not prem:
+                    premium_preserved = existing_defs[3:] if len(existing_defs) > 3 else []
+                    if len(definitions) > 3:
+                        definitions = definitions[:3]
+                        flash("Free plan supports up to 3 active ticket types. Premium unlocks unlimited ticket types.", "error")
+                    definitions = definitions + premium_preserved
 
                 ticket_settings["definitions"] = definitions
                 ticket_settings["call_enabled"] = "call_enabled" in request.form
