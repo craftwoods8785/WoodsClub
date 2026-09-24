@@ -50,9 +50,11 @@ class WoodsBot(commands.Bot):
         init_db()
         self.add_view(TicketPanel())
         self.add_view(TicketControls())
+        self.add_dynamic_items(TicketSelectDynamic, TicketPageDynamic)
         await self.tree.sync()
         self.reminder_loop.start()
         self.custom_command_premium_loop.start()
+        ticket_call_loop.start()
 
     async def on_ready(self):
         log.info("WoodsClub online as %s | %d guilds", self.user, len(self.guilds))
@@ -907,18 +909,355 @@ async def giveaway(interaction,prize:str,minutes:int,winners:int=1):
 
 
 
+DEFAULT_TICKET_FOOTER = "WoodsClub • Made by Himanshu • discord.gg/mXhtdxzkJ8"
+TICKET_PREMIUM_URL = "https://woodsclub.onrender.com/premium"
+
+
 def _ticket_is_premium(user_id):
+    try:
+        with SessionLocal() as db:
+            row = db.get(PremiumUser, int(user_id))
+            if not row or not row.expires_at:
+                return False
+            expires_at = row.expires_at
+            if expires_at.tzinfo is None:
+                expires_at = expires_at.replace(tzinfo=timezone.utc)
+            else:
+                expires_at = expires_at.astimezone(timezone.utc)
+            return expires_at > datetime.now(timezone.utc)
+    except Exception:
+        log.exception("Ticket Premium lookup failed for user %s", user_id)
+        return False
+
+
+def _ticket_runtime(config):
+    """Return the effective ticket configuration.
+
+    Premium configuration is retained in the database after expiry, but only
+    free capabilities are used until the same manager becomes Premium again.
+    This makes renewal automatic without requiring the user to reconfigure.
+    """
+    data = (config.custom_data or {}).get("tickets", {}) if config else {}
+    manager_id = data.get("manager_id") or data.get("footer_owner") or data.get("ai_owner")
+    premium = bool(manager_id and _ticket_is_premium(int(manager_id)))
+
+    definitions = data.get("definitions", [])
+    if not isinstance(definitions, list):
+        definitions = []
+
+    if not definitions:
+        definitions = [{
+            "id": "legacy",
+            "name": config.ticket_title or "Support",
+            "message": config.ticket_description or "Please describe your issue.",
+            "emoji": "🎫",
+            "category_id": config.ticket_category,
+            "panel_channel": data.get("panel_channel"),
+            "call_enabled": bool(data.get("call_enabled", False)),
+        }]
+
+    active_definitions = definitions if premium else definitions[:3]
+    support_roles = []
+    if premium:
+        raw_roles = data.get("support_roles", [])
+        if isinstance(raw_roles, list):
+            support_roles = [int(x) for x in raw_roles if str(x).isdigit()][:10]
+        if not support_roles and getattr(config, "ticket_support_role", None):
+            support_roles = [int(config.ticket_support_role)]
+
+    footer = data.get("footer") if premium and data.get("footer") else DEFAULT_TICKET_FOOTER
+    header = data.get("header") if premium and data.get("header") else (config.ticket_title or "Support Ticket")
+    color = data.get("color") if premium else "#8B5CF6"
+    button_text = data.get("button_text") if premium else "Open Ticket"
+
+    try:
+        color_int = int(str(color).lstrip("#"), 16)
+    except (TypeError, ValueError):
+        color_int = 0x8B5CF6
+
+    return {
+        "premium": premium,
+        "manager_id": int(manager_id) if str(manager_id or "").isdigit() else None,
+        "definitions": active_definitions,
+        "all_definitions": definitions,
+        "support_roles": support_roles,
+        "footer": str(footer)[:2048],
+        "header": str(header)[:256],
+        "description": (config.ticket_description or "Select a support option below.")[:4096],
+        "color": color_int,
+        "button_text": str(button_text or "Open Ticket")[:80],
+        "dropdown_enabled": bool(data.get("dropdown_enabled", True)),
+        "ai_enabled": bool(premium and data.get("ai_enabled")),
+        "claim_enabled": bool(premium and data.get("claim_enabled")),
+        "transcript_channel": int(data.get("transcript_channel")) if str(data.get("transcript_channel") or "").isdigit() else (int(config.ticket_transcript_channel) if premium and config.ticket_transcript_channel else None),
+    }
+
+
+def _ticket_emoji(value):
+    value = str(value or "🎫").strip()
+    match = re.fullmatch(r"<(a?):([A-Za-z0-9_]+):(\d+)>", value)
+    if match:
+        try:
+            return discord.PartialEmoji(name=match.group(2), id=int(match.group(3)), animated=bool(match.group(1)))
+        except Exception:
+            return None
+    return value[:100] or "🎫"
+
+
+def _ticket_select_option(definition):
+    emoji = _ticket_emoji(definition.get("emoji", "🎫"))
+    return discord.SelectOption(
+        label=str(definition.get("name") or "Support")[:100],
+        value=str(definition.get("id") or "legacy")[:100],
+        description=("Open " + str(definition.get("name") or "Support"))[:100],
+        emoji=emoji,
+    )
+
+
+def _ticket_panel_view(guild_id, page=0):
+    """Build a restart-safe dynamic ticket panel view for a bot-created panel."""
     with SessionLocal() as db:
-        row = db.get(PremiumUser, int(user_id))
-        if not row or not row.expires_at:
-            return False
-        expires_at = row.expires_at
-        if expires_at.tzinfo is None:
-            expires_at = expires_at.replace(tzinfo=timezone.utc)
-        return expires_at.astimezone(timezone.utc) > datetime.now(timezone.utc)
+        config = db.get(ServerConfig, int(guild_id))
+        if not config or not config.ticket_enabled:
+            return None
+        runtime = _ticket_runtime(config)
+
+    definitions = runtime["definitions"]
+    if not definitions:
+        return None
+
+    page_size = 25
+    page = max(0, min(int(page), max(0, (len(definitions) - 1) // page_size)))
+    start_index = page * page_size
+    page_defs = definitions[start_index:start_index + page_size]
+
+    view = discord.ui.View(timeout=None)
+    if runtime["dropdown_enabled"]:
+        view.add_item(TicketSelectDynamic(int(guild_id), page, [_ticket_select_option(d) for d in page_defs]))
+    else:
+        view.add_item(discord.ui.Button(
+            label=runtime["button_text"],
+            emoji="🎫",
+            style=discord.ButtonStyle.primary,
+            custom_id="woodsclub:ticket:open",
+        ))
+
+    if len(definitions) > page_size:
+        view.add_item(TicketPageDynamic(int(guild_id), page, "prev", disabled=page <= 0))
+        view.add_item(TicketPageDynamic(int(guild_id), page, "next", disabled=(page + 1) * page_size >= len(definitions)))
+    return view
+
+
+def _ticket_panel_embed(config):
+    runtime = _ticket_runtime(config)
+    return discord.Embed(
+        title=runtime["header"],
+        description=runtime["description"],
+        color=runtime["color"],
+    ).set_footer(text=runtime["footer"])
+
+
+async def _create_ticket_from_type(interaction, type_id):
+    if not interaction.guild:
+        return await interaction.followup.send("Tickets are only available inside a server.", ephemeral=True)
+
+    guild = interaction.guild
+    user = interaction.user
+
+    with SessionLocal() as db:
+        config = db.get(ServerConfig, guild.id)
+        if not config or not config.ticket_enabled:
+            return await interaction.followup.send("Tickets are currently disabled for this server.", ephemeral=True)
+
+        runtime = _ticket_runtime(config)
+        selected = next((d for d in runtime["definitions"] if str(d.get("id")) == str(type_id)), None)
+
+        if selected is None:
+            all_defs = runtime["all_definitions"]
+            if any(str(d.get("id")) == str(type_id) for d in all_defs) and not runtime["premium"]:
+                return await interaction.followup.send(
+                    "🔒 This ticket type is a Premium feature. Purchase Premium to activate it again.",
+                    ephemeral=True,
+                )
+            return await interaction.followup.send("That ticket type is no longer available. Please use the latest ticket panel.", ephemeral=True)
+
+        existing = db.query(Ticket).filter_by(
+            guild_id=guild.id,
+            user_id=user.id,
+            status="open",
+        ).first()
+        if existing:
+            channel = guild.get_channel(existing.channel_id)
+            return await interaction.followup.send(
+                f"You already have an open ticket: {channel.mention if channel else f'ticket #{existing.id}'}",
+                ephemeral=True,
+            )
+
+        category_id = selected.get("category_id") or config.ticket_category
+        panel_category = guild.get_channel(int(category_id)) if str(category_id or "").isdigit() else None
+        category = panel_category if isinstance(panel_category, discord.CategoryChannel) else None
+
+        support_role_ids = runtime["support_roles"]
+        support_roles = [guild.get_role(rid) for rid in support_role_ids]
+        support_roles = [role for role in support_roles if role is not None]
+
+        overwrites = {
+            guild.default_role: discord.PermissionOverwrite(view_channel=False),
+            user: discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True),
+        }
+        me = guild.me
+        if me:
+            overwrites[me] = discord.PermissionOverwrite(
+                view_channel=True,
+                send_messages=True,
+                read_message_history=True,
+                manage_channels=True,
+                manage_messages=True,
+            )
+        for role in support_roles:
+            overwrites[role] = discord.PermissionOverwrite(
+                view_channel=True,
+                send_messages=True,
+                read_message_history=True,
+            )
+
+        safe_type = re.sub(r"[^a-z0-9-]+", "-", str(selected.get("name") or "support").lower()).strip("-")[:18] or "support"
+        safe_user = re.sub(r"[^a-z0-9-]+", "-", user.display_name.lower()).strip("-")[:18] or "user"
+        channel_name = f"ticket-{safe_type}-{safe_user}"[:100]
+        call_enabled = bool(selected.get("call_enabled"))
+
+    try:
+        channel = await guild.create_text_channel(
+            name=channel_name,
+            category=category,
+            overwrites=overwrites,
+            topic=f"WoodsClub ticket | owner:{user.id} | type:{str(selected.get('id'))[:80]}",
+            reason=f"WoodsClub ticket opened by {user}",
+        )
+    except discord.Forbidden:
+        return await interaction.followup.send(
+            "❌ I cannot create the ticket channel. Give WoodsClub **Manage Channels** and ensure the selected category is accessible to the bot.",
+            ephemeral=True,
+        )
+    except discord.HTTPException as exc:
+        log.exception("Ticket channel creation failed")
+        return await interaction.followup.send(f"❌ Discord could not create the ticket channel: {exc}", ephemeral=True)
+
+    try:
+        with SessionLocal() as db:
+            ticket = Ticket(
+                guild_id=guild.id,
+                channel_id=channel.id,
+                user_id=user.id,
+                ticket_type_id=str(selected.get("id"))[:100],
+                status="open",
+                call_enabled=call_enabled,
+            )
+            db.add(ticket)
+            db.commit()
+            ticket_id = ticket.id
+
+        embed = discord.Embed(
+            title=str(selected.get("name") or runtime["header"])[:256],
+            description=str(selected.get("message") or "Please describe your issue.")[:4096],
+            color=runtime["color"],
+        )
+        embed.add_field(name="Ticket", value=f"#{ticket_id}", inline=True)
+        embed.add_field(name="Opened by", value=user.mention, inline=True)
+        embed.set_footer(text=runtime["footer"])
+
+        controls = TicketControls(
+            claim_enabled=runtime["claim_enabled"],
+            call_available=False,
+        )
+        sent_message = await channel.send(
+            content=user.mention,
+            embed=embed,
+            view=controls,
+            allowed_mentions=discord.AllowedMentions(users=True, roles=False, everyone=False),
+        )
+
+        with SessionLocal() as db:
+            fresh = db.get(Ticket, ticket_id)
+            if fresh:
+                fresh.ticket_message_id = sent_message.id
+                db.commit()
+
+        await interaction.followup.send(f"🎫 **{selected.get('name', 'Ticket')}** created: {channel.mention}", ephemeral=True)
+    except Exception:
+        log.exception("Ticket finalization failed; cleaning up channel %s", getattr(channel, "id", None))
+        try:
+            await channel.delete(reason="WoodsClub ticket setup failed")
+        except discord.HTTPException:
+            pass
+        return await interaction.followup.send("❌ The ticket could not be finalized. No broken ticket was left behind.", ephemeral=True)
+
+
+class TicketSelectDynamic(discord.ui.DynamicItem[discord.ui.Select], template=r"woodsclub:ticket:select:(?P<guild>\d+):(?P<page>\d+)"):
+    def __init__(self, guild_id, page, options=None):
+        self.guild_id = int(guild_id)
+        self.page = int(page)
+        select = discord.ui.Select(
+            custom_id=f"woodsclub:ticket:select:{self.guild_id}:{self.page}",
+            placeholder="Select the ticket you want to open",
+            min_values=1,
+            max_values=1,
+            options=options or [],
+        )
+        super().__init__(select)
+
+    @classmethod
+    async def from_custom_id(cls, interaction, item, match):
+        return cls(int(match.group("guild")), int(match.group("page")))
+
+    async def callback(self, interaction):
+        if not interaction.guild or interaction.guild.id != self.guild_id:
+            return
+        await interaction.response.defer(ephemeral=True)
+        values = (interaction.data or {}).get("values") or []
+        if not values:
+            return await interaction.followup.send("Please select a ticket type.", ephemeral=True)
+        await _create_ticket_from_type(interaction, values[0])
+
+
+class TicketPageDynamic(discord.ui.DynamicItem[discord.ui.Button], template=r"woodsclub:ticket:page:(?P<guild>\d+):(?P<page>\d+):(?P<direction>prev|next)"):
+    def __init__(self, guild_id, page, direction, disabled=False):
+        self.guild_id = int(guild_id)
+        self.page = int(page)
+        self.direction = direction
+        label = "Previous" if direction == "prev" else "Next"
+        button = discord.ui.Button(
+            label=label,
+            style=discord.ButtonStyle.secondary,
+            custom_id=f"woodsclub:ticket:page:{self.guild_id}:{self.page}:{direction}",
+            disabled=disabled,
+        )
+        super().__init__(button)
+
+    @classmethod
+    async def from_custom_id(cls, interaction, item, match):
+        return cls(int(match.group("guild")), int(match.group("page")), match.group("direction"))
+
+    async def callback(self, interaction):
+        if not interaction.guild or interaction.guild.id != self.guild_id:
+            return
+        await interaction.response.defer()
+        new_page = self.page + (1 if self.direction == "next" else -1)
+        view = _ticket_panel_view(self.guild_id, new_page)
+        if not view:
+            return await interaction.followup.send("Ticket panel configuration is no longer available.", ephemeral=True)
+        try:
+            await interaction.edit_original_response(view=view)
+        except discord.HTTPException:
+            await interaction.followup.send("The ticket panel could not be updated. Please use the latest panel.", ephemeral=True)
 
 
 class TicketPanel(discord.ui.View):
+    """Legacy Open Ticket button view kept for old panels.
+
+    New panels use the dropdown. Old panels remain functional and open the
+    first configured ticket type or show a dropdown when multiple types exist.
+    """
     def __init__(self):
         super().__init__(timeout=None)
 
@@ -926,76 +1265,26 @@ class TicketPanel(discord.ui.View):
     async def open_ticket(self, interaction: discord.Interaction, button: discord.ui.Button):
         if not interaction.guild:
             return await interaction.response.send_message("Tickets are only available inside a server.", ephemeral=True)
-
         await interaction.response.defer(ephemeral=True)
         with SessionLocal() as db:
             config = db.get(ServerConfig, interaction.guild.id)
             if not config or not config.ticket_enabled:
                 return await interaction.followup.send("Tickets are currently disabled for this server.", ephemeral=True)
-
-            existing = db.query(Ticket).filter_by(
-                guild_id=interaction.guild.id,
-                user_id=interaction.user.id,
-                status="open",
-            ).first()
-            if existing:
-                channel = interaction.guild.get_channel(existing.channel_id)
-                return await interaction.followup.send(
-                    f"You already have an open ticket: {channel.mention if channel else 'ticket #' + str(existing.id)}",
-                    ephemeral=True,
-                )
-
-            category = interaction.guild.get_channel(config.ticket_category) if config.ticket_category else None
-            overwrites = {
-                interaction.guild.default_role: discord.PermissionOverwrite(view_channel=False),
-                interaction.user: discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True),
-            }
-            me = interaction.guild.me
-            if me:
-                overwrites[me] = discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True, manage_channels=True)
-
-            support_role = interaction.guild.get_role(config.ticket_support_role) if config.ticket_support_role else None
-            if support_role:
-                overwrites[support_role] = discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True)
-
-            safe_name = re.sub(r"[^a-z0-9-]+", "-", interaction.user.display_name.lower()).strip("-")[:24] or "user"
-            channel = await interaction.guild.create_text_channel(
-                name=f"ticket-{safe_name}",
-                category=category if isinstance(category, discord.CategoryChannel) else None,
-                overwrites=overwrites,
-                reason=f"WoodsClub ticket opened by {interaction.user}",
-            )
-            ticket = Ticket(guild_id=interaction.guild.id, channel_id=channel.id, user_id=interaction.user.id, status="open")
-            db.add(ticket)
-            db.commit()
-            ticket_id = ticket.id
-
-        embed = discord.Embed(
-            title=config.ticket_title or "Support Ticket",
-            description=(config.ticket_description or "A member of the support team will be with you shortly."),
-            color=0x8B5CF6,
-        )
-        embed.add_field(name="Ticket", value=f"#{ticket_id}", inline=True)
-        embed.add_field(name="Opened by", value=interaction.user.mention, inline=True)
-        ticket_footer = "WoodsClub • Made by Himanshu • discord.gg/mXhtdxzkJ8"
-        try:
-            ticket_settings = (config.custom_data or {}).get("tickets", {})
-            footer_owner = ticket_settings.get("footer_owner")
-            custom_footer = ticket_settings.get("footer", "")
-            if footer_owner and custom_footer and _ticket_is_premium(int(footer_owner)):
-                ticket_footer = custom_footer
-        except Exception:
-            log.exception("Ticket footer lookup failed")
-        embed.set_footer(text=ticket_footer)
-        await channel.send(content=interaction.user.mention, embed=embed, view=TicketControls())
-        await interaction.followup.send(f"🎫 Your ticket has been created: {channel.mention}", ephemeral=True)
+            runtime = _ticket_runtime(config)
+        if not runtime["definitions"]:
+            return await interaction.followup.send("No ticket types are configured.", ephemeral=True)
+        if len(runtime["definitions"]) == 1:
+            return await _create_ticket_from_type(interaction, runtime["definitions"][0].get("id"))
+        view = _ticket_panel_view(interaction.guild.id, 0)
+        await interaction.followup.send("Select the ticket type you want to open:", view=view, ephemeral=True)
 
 
 def _get_open_ticket(db, interaction):
-    """Resolve an open WoodsClub ticket for the current Discord channel.
+    """Find an open ticket by guild+channel.
 
-    The guild+channel pair is authoritative. The recovery path handles ticket
-    channels created by an older bot process before the database row was saved.
+    If an older deployment created a channel but failed before saving the row,
+    recover only when the channel's permission overwrite/topic identifies the
+    owner. Never guess the guild owner as the ticket owner.
     """
     if not interaction.guild or not interaction.channel:
         return None
@@ -1007,21 +1296,33 @@ def _get_open_ticket(db, interaction):
         return ticket
     if ticket:
         return None
+    if not interaction.channel.name.startswith("ticket-"):
+        return None
 
-    # Recover only channels that look like WoodsClub ticket channels and are
-    # inside the currently configured ticket category.
+    owner_id = None
+    topic = getattr(interaction.channel, "topic", "") or ""
+    match = re.search(r"owner:(\d+)", topic)
+    if match:
+        owner_id = int(match.group(1))
+    if not owner_id:
+        for target, overwrite in interaction.channel.overwrites.items():
+            if isinstance(target, discord.Member) and target.id != getattr(bot.user, "id", None):
+                if overwrite.view_channel is True:
+                    owner_id = target.id
+                    break
+    if not owner_id:
+        return None
+
     config = db.get(ServerConfig, interaction.guild.id)
     configured_category = getattr(config, "ticket_category", None) if config else None
     parent_id = getattr(interaction.channel, "category_id", None)
-    if not interaction.channel.name.startswith("ticket-"):
-        return None
     if configured_category and parent_id != configured_category:
         return None
 
     recovered = Ticket(
         guild_id=interaction.guild.id,
         channel_id=interaction.channel.id,
-        user_id=interaction.guild.owner_id or 0,
+        user_id=owner_id,
         status="open",
     )
     db.add(recovered)
@@ -1031,66 +1332,100 @@ def _get_open_ticket(db, interaction):
 
 
 class TicketControls(discord.ui.View):
-    def __init__(self):
+    def __init__(self, claim_enabled=True, call_available=False):
         super().__init__(timeout=None)
+        self.claim_enabled = bool(claim_enabled)
+        self.call_available = bool(call_available)
+        for child in self.children:
+            if getattr(child, "custom_id", None) in {"woodsclub:ticket:claim", "woodsclub:ticket:unclaim"}:
+                child.disabled = not self.claim_enabled
+            if getattr(child, "custom_id", None) == "woodsclub:ticket:call":
+                child.disabled = not self.call_available
 
-    @discord.ui.button(label="Claim", emoji="🙋", style=discord.ButtonStyle.success, custom_id="woodsclub:ticket:claim")
+    @discord.ui.button(label="Claim", emoji="🙋", style=discord.ButtonStyle.success, custom_id="woodsclub:ticket:claim", row=0)
     async def claim(self, interaction: discord.Interaction, button: discord.ui.Button):
         if not interaction.guild:
             return
-        await interaction.response.defer(ephemeral=True)
+        await interaction.response.defer()
         with SessionLocal() as db:
             ticket = _get_open_ticket(db, interaction)
             if not ticket:
                 return await interaction.followup.send("This is not an open WoodsClub ticket.", ephemeral=True)
             config = db.get(ServerConfig, interaction.guild.id)
-            support_role_id = config.ticket_support_role if config else None
+            runtime = _ticket_runtime(config)
+            if not runtime["claim_enabled"]:
+                return await interaction.followup.send("🔒 Ticket Claim is a Premium feature and is currently inactive.", ephemeral=True)
             member = interaction.user if isinstance(interaction.user, discord.Member) else None
-            allowed = bool(member and (member.guild_permissions.manage_guild or member.guild_permissions.administrator or (support_role_id and any(r.id == support_role_id for r in member.roles))))
+            support_ids = set(runtime["support_roles"])
+            allowed = bool(
+                member and (
+                    member.guild_permissions.manage_guild
+                    or member.guild_permissions.administrator
+                    or any(role.id in support_ids for role in member.roles)
+                )
+            )
             if not allowed:
-                return await interaction.followup.send("You need the configured support role or Manage Server permission.", ephemeral=True)
-            if not _ticket_is_premium(interaction.user.id):
-                return await interaction.followup.send("🔒 Ticket claiming is a Premium feature.", ephemeral=True)
+                return await interaction.followup.send("You need a configured support role or Manage Server permission.", ephemeral=True)
+            if not runtime["premium"]:
+                return await interaction.followup.send("🔒 Purchase Premium to reactivate ticket claiming.", ephemeral=True)
+            if ticket.claimed_by:
+                return await interaction.followup.send(f"This ticket is already claimed by <@{ticket.claimed_by}>.", ephemeral=True)
             ticket.claimed_by = interaction.user.id
             db.commit()
         await interaction.followup.send(f"🙋 Ticket claimed by {interaction.user.mention}.", ephemeral=False)
 
-    @discord.ui.button(label="Unclaim", emoji="↩️", style=discord.ButtonStyle.secondary, custom_id="woodsclub:ticket:unclaim")
+    @discord.ui.button(label="Unclaim", emoji="↩️", style=discord.ButtonStyle.secondary, custom_id="woodsclub:ticket:unclaim", row=0)
     async def unclaim(self, interaction: discord.Interaction, button: discord.ui.Button):
         if not interaction.guild:
             return
+        await interaction.response.defer()
         with SessionLocal() as db:
-            ticket = db.query(Ticket).filter_by(channel_id=interaction.channel.id, status="open").first()
+            ticket = _get_open_ticket(db, interaction)
             if not ticket:
-                return await interaction.response.send_message("This is not an open WoodsClub ticket.", ephemeral=True)
-            if ticket.claimed_by != interaction.user.id and not (isinstance(interaction.user, discord.Member) and (interaction.user.guild_permissions.manage_guild or interaction.user.guild_permissions.administrator)):
+                return await interaction.followup.send("This is not an open WoodsClub ticket.", ephemeral=True)
+            config = db.get(ServerConfig, interaction.guild.id)
+            runtime = _ticket_runtime(config)
+            if not runtime["claim_enabled"] or not runtime["premium"]:
+                return await interaction.followup.send("🔒 Purchase Premium to reactivate Claim / Unclaim.", ephemeral=True)
+            member = interaction.user if isinstance(interaction.user, discord.Member) else None
+            if ticket.claimed_by != interaction.user.id and not (
+                isinstance(member, discord.Member) and
+                (member.guild_permissions.manage_guild or member.guild_permissions.administrator)
+            ):
                 return await interaction.followup.send("Only the claimer or server staff can unclaim this ticket.", ephemeral=True)
             ticket.claimed_by = None
             db.commit()
         await interaction.followup.send("↩️ Ticket is unclaimed.", ephemeral=False)
 
-    @discord.ui.button(label="Close", emoji="🔒", style=discord.ButtonStyle.danger, custom_id="woodsclub:ticket:close")
+    @discord.ui.button(label="Close", emoji="🔒", style=discord.ButtonStyle.danger, custom_id="woodsclub:ticket:close", row=0)
     async def close(self, interaction: discord.Interaction, button: discord.ui.Button):
         if not interaction.guild:
             return
+        await interaction.response.defer()
         with SessionLocal() as db:
-            ticket = db.query(Ticket).filter_by(channel_id=interaction.channel.id, status="open").first()
+            ticket = _get_open_ticket(db, interaction)
             if not ticket:
-                return await interaction.response.send_message("This is not an open WoodsClub ticket.", ephemeral=True)
+                return await interaction.followup.send("This is not an open WoodsClub ticket.", ephemeral=True)
             member = interaction.user if isinstance(interaction.user, discord.Member) else None
-            allowed = bool(member and (member.guild_permissions.manage_guild or member.guild_permissions.administrator or member.id == ticket.user_id or (ticket.claimed_by and member.id == ticket.claimed_by)))
+            allowed = bool(
+                member and (
+                    member.guild_permissions.manage_guild
+                    or member.guild_permissions.administrator
+                    or member.id == ticket.user_id
+                    or (ticket.claimed_by and member.id == ticket.claimed_by)
+                )
+            )
             if not allowed:
                 return await interaction.followup.send("Only the ticket owner, claimer, or server staff can close this ticket.", ephemeral=True)
 
             config = db.get(ServerConfig, interaction.guild.id)
-            premium = _ticket_is_premium(ticket.user_id) or _ticket_is_premium(interaction.user.id)
-            transcript_channel_id = config.ticket_transcript_channel if config else None
+            runtime = _ticket_runtime(config)
+            transcript_channel_id = runtime["transcript_channel"] if runtime["premium"] else None
             ticket.status = "closed"
             ticket.closed_at = datetime.now(timezone.utc)
             db.commit()
 
-        transcript = None
-        if premium and transcript_channel_id:
+        if transcript_channel_id:
             try:
                 lines = []
                 async for msg in interaction.channel.history(limit=500, oldest_first=True):
@@ -1102,36 +1437,136 @@ class TicketControls(discord.ui.View):
                     await target.send(
                         f"📄 Transcript for ticket #{ticket.id} closed by {interaction.user.mention}.",
                         file=discord.File(io.BytesIO(transcript), filename=f"ticket-{ticket.id}.txt"),
+                        allowed_mentions=discord.AllowedMentions(users=True, roles=False, everyone=False),
                     )
             except Exception:
                 log.exception("Ticket transcript failed for ticket %s", ticket.id)
 
         await interaction.followup.send("🔒 Ticket closed. This channel will be archived shortly.")
         try:
-            await interaction.channel.edit(name=f"closed-{interaction.channel.name.replace('ticket-', '')}"[:90], reason="WoodsClub ticket closed")
+            await interaction.channel.edit(
+                name=f"closed-{interaction.channel.name.replace('ticket-', '')}"[:100],
+                reason="WoodsClub ticket closed",
+            )
             await interaction.channel.set_permissions(interaction.guild.default_role, view_channel=False)
             await asyncio.sleep(3)
             await interaction.channel.delete(reason="WoodsClub ticket closed")
         except discord.HTTPException:
             pass
 
+    @discord.ui.button(label="Call Support", emoji="📞", style=discord.ButtonStyle.primary, custom_id="woodsclub:ticket:call", row=1)
+    async def call_support(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if not interaction.guild:
+            return
+        await interaction.response.defer(ephemeral=True)
+        with SessionLocal() as db:
+            ticket = _get_open_ticket(db, interaction)
+            if not ticket:
+                return await interaction.followup.send("This is not an open WoodsClub ticket.", ephemeral=True)
+            if not ticket.call_enabled:
+                return await interaction.followup.send("The Call Support feature is not enabled for this ticket.", ephemeral=True)
+            if ticket.claimed_by:
+                return await interaction.followup.send("A staff member has already claimed this ticket. Please continue here.", ephemeral=True)
+            if datetime.now(timezone.utc) - ticket.created_at < timedelta(hours=2):
+                remaining = timedelta(hours=2) - (datetime.now(timezone.utc) - ticket.created_at)
+                return await interaction.followup.send(f"📞 Call Support becomes available in about {max(1, int(remaining.total_seconds() // 60))} minutes.", ephemeral=True)
+            if ticket.call_requested_at:
+                return await interaction.followup.send("📞 Support has already been notified for this ticket.", ephemeral=True)
+            config = db.get(ServerConfig, interaction.guild.id)
+            runtime = _ticket_runtime(config)
+            role_ids = runtime["support_roles"] if runtime["premium"] else []
+            ticket.call_requested_at = datetime.now(timezone.utc)
+            db.commit()
+
+        if role_ids:
+            mentions = " ".join(f"<@&{rid}>" for rid in role_ids)
+            await interaction.channel.send(
+                f"📞 **Support requested by {interaction.user.mention}**\n{mentions}",
+                allowed_mentions=discord.AllowedMentions(roles=role_ids, users=[interaction.user.id], everyone=False),
+            )
+        else:
+            await interaction.channel.send(
+                f"📞 **Support requested by {interaction.user.mention}**\nNo support role is configured. Please ask server staff to check the ticket.",
+                allowed_mentions=discord.AllowedMentions(users=[interaction.user.id], roles=False, everyone=False),
+            )
+
+        await interaction.followup.send("📞 Support has been notified.", ephemeral=True)
+
+
+@tasks.loop(minutes=1)
+async def ticket_call_loop():
+    now = datetime.now(timezone.utc)
+    with SessionLocal() as db:
+        rows = db.query(Ticket).filter(
+            Ticket.status == "open",
+            Ticket.call_enabled == True,
+            Ticket.call_requested_at.is_(None),
+            Ticket.created_at <= now - timedelta(hours=2),
+        ).limit(100).all()
+        work = [(row.id, row.guild_id, row.channel_id, row.ticket_message_id) for row in rows]
+
+    for ticket_id, guild_id, channel_id, message_id in work:
+        guild = bot.get_guild(guild_id)
+        channel = guild.get_channel(channel_id) if guild else None
+        if not channel:
+            continue
+        try:
+            with SessionLocal() as db:
+                fresh = db.get(Ticket, ticket_id)
+                config = db.get(ServerConfig, guild_id) if fresh else None
+                if not fresh or fresh.status != "open" or fresh.claimed_by or not config:
+                    continue
+                runtime = _ticket_runtime(config)
+                message_id = fresh.ticket_message_id
+                if not message_id:
+                    continue
+                fresh.call_requested_at = None
+                db.commit()
+
+            message = await channel.fetch_message(message_id)
+            await message.edit(view=TicketControls(
+                claim_enabled=runtime["claim_enabled"],
+                call_available=True,
+            ))
+        except (discord.NotFound, discord.Forbidden):
+            log.warning("Could not enable Call Support button for ticket %s; message/channel unavailable.", ticket_id)
+        except Exception:
+            log.exception("Ticket call-button scheduler failed for ticket %s", ticket_id)
+
+
+@ticket_call_loop.before_loop
+async def before_ticket_call_loop():
+    await bot.wait_until_ready()
+
 
 @bot.tree.command(name="ticket-panel", description="Post the configured WoodsClub ticket panel")
 @guild_only()
 async def ticket_panel(interaction):
-    if not isinstance(interaction.user, discord.Member) or not (interaction.user.guild_permissions.manage_guild or interaction.user.guild_permissions.administrator):
+    if not isinstance(interaction.user, discord.Member) or not (
+        interaction.user.guild_permissions.manage_guild or interaction.user.guild_permissions.administrator
+    ):
         return await interaction.response.send_message("You need Manage Server or Administrator permission.", ephemeral=True)
+
+    await interaction.response.defer(ephemeral=True)
     with SessionLocal() as db:
         config = db.get(ServerConfig, interaction.guild.id)
         if not config or not config.ticket_enabled:
-            return await interaction.response.send_message("Enable Tickets from the WoodsClub dashboard first.", ephemeral=True)
-        title = config.ticket_title or "Support Ticket"
-        description = config.ticket_description or "Press the button below to open a private support ticket."
-    embed = discord.Embed(title=title, description=description, color=0x8B5CF6)
-    embed.set_footer(text="WoodsClub • Support")
-    await interaction.channel.send(embed=embed, view=TicketPanel())
-    await interaction.response.send_message("🎫 Ticket panel posted.", ephemeral=True)
+            return await interaction.followup.send("Enable Tickets from the WoodsClub dashboard first.", ephemeral=True)
+        embed = _ticket_panel_embed(config)
+        runtime = _ticket_runtime(config)
+        view = _ticket_panel_view(interaction.guild.id, 0)
 
+    if not view:
+        return await interaction.followup.send("No ticket types are configured.", ephemeral=True)
+    try:
+        await interaction.channel.send(
+            embed=embed,
+            view=view,
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
+        await interaction.followup.send("🎫 Ticket panel posted.", ephemeral=True)
+    except discord.HTTPException as exc:
+        await interaction.followup.send(f"❌ Could not post the ticket panel: {exc}", ephemeral=True)
 
 
 @bot.tree.command(name="remind", description="Create a personal WoodsClub reminder")
