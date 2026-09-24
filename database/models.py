@@ -132,6 +132,7 @@ class Ticket(Base):
     channel_id: Mapped[int]=mapped_column(BigInteger,unique=True)
     user_id: Mapped[int]=mapped_column(BigInteger)
     ticket_type_id: Mapped[str|None]=mapped_column(String(100),nullable=True)
+    ticket_message_id: Mapped[int|None]=mapped_column(BigInteger,nullable=True)
     claimed_by: Mapped[int|None]=mapped_column(BigInteger,nullable=True)
     status: Mapped[str]=mapped_column(String(20),default="open")
     call_enabled: Mapped[bool]=mapped_column(Boolean,default=False)
