@@ -187,6 +187,8 @@
     cards.forEach((card, index) => {
       const eyebrow = card.querySelector(".eyebrow");
       if (eyebrow) eyebrow.textContent = "TICKET " + (index + 1);
+      const call = card.querySelector('input[name="ticket_call_enabled"]');
+      if (call) call.value = String(index);
     });
     const locked = {{ "true" if (not premium_user and ticket_defs|length >= 3) else "false" }};
     add.disabled = locked || cards.length >= {% if premium_user %}1000000{% else %}3{% endif %};
