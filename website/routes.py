@@ -2,6 +2,7 @@ from functools import wraps
 from datetime import datetime, timezone, timedelta
 from urllib.parse import urlencode
 import secrets
+import re
 import requests
 from flask import Blueprint, render_template, redirect, url_for, session, request, abort, jsonify, flash
 from shared.config import *
@@ -322,64 +323,251 @@ def feature(gid, feature):
             elif feature == "security":
                 sec.invite_filter="invite_filter" in request.form; sec.raid_protection="raid_protection" in request.form; sec.mention_limit=max(1,int(request.form.get("mention_limit","5"))); sec.verification_level=request.form.get("verification_level","standard"); c.security_level=request.form.get("security_level","standard")
             elif feature == "tickets":
+                # Ticket configuration is stored in ServerConfig.custom_data so the
+                # website and Android bot always read the same durable configuration.
                 c.ticket_enabled = "enabled" in request.form
-                c.ticket_category = int(request.form["category"]) if request.form.get("category","").isdigit() else c.ticket_category
-                c.ticket_title = request.form.get("title", c.ticket_title)
-                c.ticket_description = request.form.get("description", c.ticket_description)
 
                 ticket_data = (c.custom_data or {}).copy()
                 ticket_settings = ticket_data.get("tickets", {}).copy()
-                panel_channel = request.form.get("ticket_channel", "").strip()
-                if panel_channel.isdigit():
-                    ticket_settings["panel_channel"] = int(panel_channel)
-                elif "ticket_channel" in request.form:
+                manager_id = int(ticket_settings.get("manager_id") or ticket_settings.get("footer_owner") or current_user()["id"])
+                ticket_settings["manager_id"] = manager_id
+
+                def _ticket_words(value):
+                    return len(re.findall(r"\\S+", (value or "").strip()))
+
+                def _valid_id(value, allowed_types=None):
+                    if not str(value or "").isdigit():
+                        return None
+                    iv = int(value)
+                    if allowed_types is None:
+                        return iv
+                    match = next((ch for ch in channels if int(ch.get("id", 0)) == iv), None)
+                    if not match or int(match.get("type", -1)) not in allowed_types:
+                        return None
+                    return iv
+
+                # Global/free settings.
+                global_category = _valid_id(request.form.get("category"), {4})
+                if global_category is not None:
+                    c.ticket_category = global_category
+                panel_channel = _valid_id(request.form.get("ticket_channel"), {0, 5})
+                if panel_channel is not None:
+                    ticket_settings["panel_channel"] = panel_channel
+                elif "ticket_channel" in request.form and not request.form.get("ticket_channel"):
                     ticket_settings["panel_channel"] = None
 
-                if request.form.get("ticket_action") == "send_ticket":
-                    target_id = ticket_settings.get("panel_channel")
-                    target = next((ch for ch in (channels if 'channels' in locals() else []) if int(ch.get("id", 0)) == int(target_id or 0)), None)
-                    if not target or int(target.get("type", -1)) not in (0, 5):
-                        flash("Select a valid ticket channel first.", "error")
-                    else:
-                        panel_title = c.ticket_title or "Support Ticket"
-                        panel_description = c.ticket_description or "Press the button below to open a private support ticket."
-                        footer_text = "WoodsClub • Made by Himanshu • discord.gg/mXhtdxzkJ8"
-                        payload = {
-                            "embeds": [{
-                                "title": panel_title[:256],
-                                "description": panel_description[:4096],
-                                "color": 0x8B5CF6,
-                                "footer": {"text": footer_text},
-                            }],
-                            "components": [{
-                                "type": 1,
-                                "components": [{
-                                    "type": 2,
-                                    "style": 1,
-                                    "label": "Open Ticket",
-                                    "emoji": {"name": "🎫"},
-                                    "custom_id": "woodsclub:ticket:open",
-                                }],
-                            }],
-                        }
-                        sent, err = bot_request(f"/channels/{int(target_id)}/messages", method="POST", json=payload)
-                        if err:
-                            flash(f"Ticket panel could not be sent: {err}", "error")
-                        else:
-                            flash(f"Ticket panel sent to #{target.get('name', 'selected channel')}.", "success")
+                c.ticket_title = (request.form.get("title", c.ticket_title) or "Support Ticket").strip()[:256]
+                description = (request.form.get("description", c.ticket_description) or "Select a support option below.").strip()
+                if not prem and _ticket_words(description) > 50:
+                    flash("Free Ticket message is limited to 50 words.", "error")
+                    description = " ".join(description.split()[:50])
+                c.ticket_description = description[:4096]
+
+                ticket_settings["dropdown_enabled"] = "dropdown_enabled" in request.form
+                ticket_settings["call_enabled"] = "call_enabled" in request.form
+                ticket_settings["header"] = ticket_settings.get("header", c.ticket_title)
+                ticket_settings["color"] = ticket_settings.get("color", "#8B5CF6")
+                ticket_settings["button_text"] = ticket_settings.get("button_text", "Open Ticket")
+
+                # Read all ticket cards from repeated form fields. Flask's
+                # MultiDict preserves repeated values through getlist().
+                ids = request.form.getlist("ticket_id")
+                names = request.form.getlist("ticket_name")
+                messages = request.form.getlist("ticket_message")
+                emojis = request.form.getlist("ticket_emoji")
+                categories = request.form.getlist("ticket_category")
+                ticket_channels = request.form.getlist("ticket_panel_channel")
+                call_flags = request.form.getlist("ticket_call_enabled")
+
+                existing_defs = ticket_settings.get("definitions", [])
+                if not isinstance(existing_defs, list):
+                    existing_defs = []
+
+                definitions = []
+                count = max(len(names), len(ids), len(messages), len(emojis), len(categories), len(ticket_channels))
+                for i in range(count):
+                    old = existing_defs[i] if i < len(existing_defs) and isinstance(existing_defs[i], dict) else {}
+                    type_id = (ids[i] if i < len(ids) else "").strip() or old.get("id") or secrets.token_hex(6)
+                    name = (names[i] if i < len(names) else old.get("name") or f"Support {i+1}").strip()[:100]
+                    message_text = (messages[i] if i < len(messages) else old.get("message") or "Please describe your issue and a member of the support team will help you.").strip()
+                    emoji = (emojis[i] if i < len(emojis) else old.get("emoji") or "🎫").strip()[:100]
+                    category_value = categories[i] if i < len(categories) else str(old.get("category_id") or c.ticket_category or "")
+                    panel_value = ticket_channels[i] if i < len(ticket_channels) else str(old.get("panel_channel") or ticket_settings.get("panel_channel") or "")
+                    category_id = _valid_id(category_value, {4}) or c.ticket_category
+                    per_panel = _valid_id(panel_value, {0, 5}) or ticket_settings.get("panel_channel")
+                    if not name:
+                        name = f"Support {i+1}"
+                    if not prem and _ticket_words(message_text) > 50:
+                        flash(f"Free ticket '{name}' was trimmed to 50 words.", "error")
+                        message_text = " ".join(message_text.split()[:50])
+                    message_text = message_text[:4096]
+                    definitions.append({
+                        "id": str(type_id)[:100],
+                        "name": name,
+                        "message": message_text,
+                        "emoji": emoji,
+                        "category_id": int(category_id) if category_id else None,
+                        "panel_channel": int(per_panel) if per_panel else None,
+                        "call_enabled": (str(i) in call_flags) if call_flags else bool(old.get("call_enabled", False)),
+                    })
+
+                # A brand-new/legacy configuration always has at least one ticket.
+                if not definitions:
+                    definitions = [{
+                        "id": secrets.token_hex(6),
+                        "name": c.ticket_title or "Support",
+                        "message": c.ticket_description or "Please describe your issue.",
+                        "emoji": "🎫",
+                        "category_id": int(c.ticket_category) if c.ticket_category else None,
+                        "panel_channel": ticket_settings.get("panel_channel"),
+                        "call_enabled": bool(ticket_settings.get("call_enabled", False)),
+                    }]
+
+                # Free tier hard limit. Premium has no dashboard-side ticket count
+                # limit; Discord itself requires pagination because a string select
+                # supports at most 25 options per menu.
+                if not prem and len(definitions) > 3:
+                    definitions = definitions[:3]
+                    flash("Free plan supports up to 3 ticket types. Premium unlocks unlimited ticket types.", "error")
+
+                ticket_settings["definitions"] = definitions
+                ticket_settings["call_enabled"] = "call_enabled" in request.form
 
                 if prem:
-                    support_role = request.form.get("support_role", "").strip()
-                    transcript = request.form.get("transcript", "").strip()
-                    c.ticket_support_role = int(support_role) if support_role.isdigit() else None
-                    c.ticket_transcript_channel = int(transcript) if transcript.isdigit() else None
-                    footer = request.form.get("footer", "").strip()[:300]
+                    header = (request.form.get("ticket_header", c.ticket_title) or c.ticket_title).strip()
+                    ticket_settings["header"] = header[:256]
+                    color = (request.form.get("ticket_color", "#8B5CF6") or "#8B5CF6").strip()
+                    if not re.fullmatch(r"#?[0-9a-fA-F]{6}", color):
+                        color = "#8B5CF6"
+                    ticket_settings["color"] = "#" + color.lstrip("#").upper()
+                    button_text = (request.form.get("ticket_button_text", "Open Ticket") or "Open Ticket").strip()
+                    ticket_settings["button_text"] = button_text[:80] or "Open Ticket"
+
+                    support_roles = []
+                    for value in request.form.getlist("support_roles"):
+                        if not str(value).isdigit():
+                            continue
+                        rid = int(value)
+                        if any(int(role.get("id", 0)) == rid for role in roles):
+                            support_roles.append(rid)
+                    # Keep the existing legacy support role if no new multi-select
+                    # was submitted, otherwise use the selected list.
+                    if "support_roles" in request.form:
+                        ticket_settings["support_roles"] = support_roles[:10]
+                    elif c.ticket_support_role:
+                        ticket_settings["support_roles"] = [int(c.ticket_support_role)]
+
+                    transcript = _valid_id(request.form.get("transcript"), {0, 5, 10, 11, 12})
+                    c.ticket_transcript_channel = transcript
+                    ticket_settings["transcript_channel"] = transcript
+                    c.ticket_support_role = (ticket_settings.get("support_roles") or [None])[0]
+
+                    footer = (request.form.get("footer", "") or "").strip()[:2048]
                     ticket_settings["footer"] = footer
                     ticket_settings["footer_owner"] = int(current_user()["id"]) if footer else None
                     ticket_settings["ai_enabled"] = "ticket_ai_enabled" in request.form
                     ticket_settings["ai_owner"] = int(current_user()["id"])
+                    ticket_settings["claim_enabled"] = "ticket_claim_enabled" in request.form
+                # Premium-only values are deliberately NOT overwritten by free users.
+                # They remain stored but are ignored by the bot while Premium is inactive.
+
                 ticket_data["tickets"] = ticket_settings
                 c.custom_data = ticket_data
+
+                # "Send ticket" posts the same combined panel to every configured
+                # panel channel. If all ticket types use one channel, only one panel
+                # is sent. This preserves the per-ticket channel choice without
+                # splitting a combined dropdown into unrelated panels.
+                if request.form.get("ticket_action") == "send_ticket":
+                    definitions_for_panel = definitions if prem else definitions[:3]
+                    unique_channels = []
+                    for d in definitions_for_panel:
+                        cid = d.get("panel_channel") or ticket_settings.get("panel_channel")
+                        if cid and int(cid) not in unique_channels:
+                            unique_channels.append(int(cid))
+                    if not unique_channels and ticket_settings.get("panel_channel"):
+                        unique_channels = [int(ticket_settings["panel_channel"])]
+
+                    if not unique_channels:
+                        flash("Select a valid ticket channel before sending the panel.", "error")
+                    else:
+                        effective_defs = definitions_for_panel
+                        # When Premium has expired, expose a clear upgrade option if
+                        # there are stored Premium-only definitions beyond the free 3.
+                        locked_extra = (not prem and len(ticket_settings.get("definitions", [])) > 3)
+                        panel_title = ticket_settings.get("header") if prem else (c.ticket_title or "Support Ticket")
+                        panel_description = c.ticket_description or "Select a support option below."
+                        footer_text = (ticket_settings.get("footer") if prem and ticket_settings.get("footer") else None) or "WoodsClub • Made by Himanshu • discord.gg/mXhtdxzkJ8"
+                        color_text = ticket_settings.get("color", "#8B5CF6") if prem else "#8B5CF6"
+                        try:
+                            color_int = int(str(color_text).lstrip("#"), 16)
+                        except ValueError:
+                            color_int = 0x8B5CF6
+
+                        def emoji_payload(value):
+                            m = re.fullmatch(r"<(a?):([A-Za-z0-9_]+):(\\d+)>", value or "")
+                            if m:
+                                return {"name": m.group(2), "id": m.group(3), "animated": bool(m.group(1))}
+                            return {"name": (value or "🎫")[:100]}
+
+                        page_size = 25
+                        for target_id in unique_channels:
+                            target = next((ch for ch in channels if int(ch.get("id", 0)) == target_id and int(ch.get("type", -1)) in (0, 5)), None)
+                            if not target:
+                                continue
+                            options = []
+                            for d in effective_defs[:page_size]:
+                                options.append({
+                                    "label": d["name"][:100],
+                                    "value": d["id"][:100],
+                                    "description": "Open " + d["name"][:90],
+                                    "emoji": emoji_payload(d.get("emoji", "🎫")),
+                                })
+                            if locked_extra and len(options) < 25:
+                                options.append({
+                                    "label": "Premium Ticket Types",
+                                    "value": "__premium__",
+                                    "description": "🔒 Purchase Premium to activate additional ticket types.",
+                                    "emoji": {"name": "🔒"},
+                                })
+
+                            components = []
+                            if ticket_settings.get("dropdown_enabled", True):
+                                components.append({"type": 1, "components": [{
+                                    "type": 3,
+                                    "custom_id": f"woodsclub:ticket:select:{gid}:0",
+                                    "placeholder": "Select the ticket you want to open",
+                                    "min_values": 1,
+                                    "max_values": 1,
+                                    "options": options,
+                                }]})
+                            else:
+                                components.append({"type": 1, "components": [{
+                                    "type": 2,
+                                    "style": 1,
+                                    "label": (ticket_settings.get("button_text") if prem else "Open Ticket")[:80],
+                                    "emoji": {"name": "🎫"},
+                                    "custom_id": "woodsclub:ticket:open",
+                                }]})
+                            if len(effective_defs) > 25:
+                                components.append({"type": 1, "components": [
+                                    {"type": 2, "style": 2, "label": "Previous", "custom_id": f"woodsclub:ticket:page:{gid}:0:prev", "disabled": True},
+                                    {"type": 2, "style": 2, "label": "Next", "custom_id": f"woodsclub:ticket:page:{gid}:0:next"},
+                                ]})
+                            payload = {
+                                "embeds": [{
+                                    "title": str(panel_title)[:256],
+                                    "description": str(panel_description)[:4096],
+                                    "color": color_int,
+                                    "footer": {"text": footer_text[:2048]},
+                                }],
+                                "components": components,
+                            }
+                            sent, err = bot_request(f"/channels/{target_id}/messages", method="POST", json=payload)
+                            if err:
+                                flash(f"Ticket panel could not be sent to #{target.get('name', 'selected channel')}: {err}", "error")
+                            else:
+                                flash(f"Ticket panel sent to #{target.get('name', 'selected channel')}.", "success")
             elif feature == "suggestions": c.suggestion_channel=int(request.form["channel"]) if request.form.get("channel","").isdigit() else c.suggestion_channel
             elif feature == "announcements": c.announcement_channel=int(request.form["channel"]) if request.form.get("channel","").isdigit() else c.announcement_channel
             elif feature == "levels": c.custom_data={**(c.custom_data or {}),"xp_enabled":"enabled" in request.form,"xp_per_message":max(1,int(request.form.get("xp_per_message","10")))}
