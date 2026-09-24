@@ -1334,6 +1334,76 @@ def _get_open_ticket(db, interaction):
     return recovered
 
 
+
+
+async def _set_ticket_visibility(channel, guild, owner_id, support_role_ids, claimer_id=None):
+    """Apply ticket visibility for the current claim state."""
+    if not channel or not guild:
+        return
+
+    await channel.set_permissions(
+        guild.default_role,
+        view_channel=False,
+        send_messages=False,
+        read_message_history=False,
+        reason="WoodsClub ticket visibility",
+    )
+
+    owner = guild.get_member(int(owner_id)) if owner_id else None
+    if owner:
+        await channel.set_permissions(
+            owner,
+            view_channel=True,
+            send_messages=True,
+            read_message_history=True,
+            reason="WoodsClub ticket owner access",
+        )
+
+    me = guild.me
+    if me:
+        await channel.set_permissions(
+            me,
+            view_channel=True,
+            send_messages=True,
+            read_message_history=True,
+            manage_channels=True,
+            manage_messages=True,
+            reason="WoodsClub bot ticket access",
+        )
+
+    claimed = bool(claimer_id)
+    for role_id in support_role_ids or []:
+        role = guild.get_role(int(role_id))
+        if not role:
+            continue
+        if claimed:
+            await channel.set_permissions(
+                role,
+                view_channel=False,
+                send_messages=False,
+                read_message_history=False,
+                reason="WoodsClub ticket claimed",
+            )
+        else:
+            await channel.set_permissions(
+                role,
+                view_channel=True,
+                send_messages=True,
+                read_message_history=True,
+                reason="WoodsClub ticket unclaimed",
+            )
+
+    if claimed:
+        claimer = guild.get_member(int(claimer_id))
+        if claimer:
+            await channel.set_permissions(
+                claimer,
+                view_channel=True,
+                send_messages=True,
+                read_message_history=True,
+                reason="WoodsClub ticket claimer access",
+            )
+
 class TicketControls(discord.ui.View):
     def __init__(self, claim_enabled=True, call_available=False):
         super().__init__(timeout=None)
@@ -1373,9 +1443,35 @@ class TicketControls(discord.ui.View):
                 return await interaction.followup.send("🔒 Purchase Premium to reactivate ticket claiming.", ephemeral=True)
             if ticket.claimed_by:
                 return await interaction.followup.send(f"This ticket is already claimed by <@{ticket.claimed_by}>.", ephemeral=True)
+            owner_id = ticket.user_id
+            support_role_ids = list(runtime["support_roles"])
             ticket.claimed_by = interaction.user.id
             db.commit()
-        await interaction.followup.send(f"🙋 Ticket claimed by {interaction.user.mention}.", ephemeral=False)
+
+        try:
+            await _set_ticket_visibility(
+                interaction.channel,
+                interaction.guild,
+                owner_id,
+                support_role_ids,
+                claimer_id=interaction.user.id,
+            )
+        except (discord.Forbidden, discord.HTTPException):
+            log.exception("Failed to apply claimed-ticket permissions for ticket %s", ticket.id)
+            with SessionLocal() as db:
+                fresh = db.get(Ticket, ticket.id)
+                if fresh and fresh.claimed_by == interaction.user.id:
+                    fresh.claimed_by = None
+                    db.commit()
+            return await interaction.followup.send(
+                "❌ I could not update the ticket permissions, so the ticket was left unclaimed.",
+                ephemeral=True,
+            )
+
+        await interaction.followup.send(
+            f"🙋 Ticket claimed by {interaction.user.mention}. Support access is temporarily restricted to the claimer.",
+            ephemeral=False,
+        )
 
     @discord.ui.button(label="Unclaim", emoji="↩️", style=discord.ButtonStyle.secondary, custom_id="woodsclub:ticket:unclaim", row=0)
     async def unclaim(self, interaction: discord.Interaction, button: discord.ui.Button):
@@ -1396,9 +1492,39 @@ class TicketControls(discord.ui.View):
                 (member.guild_permissions.manage_guild or member.guild_permissions.administrator)
             ):
                 return await interaction.followup.send("Only the claimer or server staff can unclaim this ticket.", ephemeral=True)
+            previous_claimer_id = ticket.claimed_by
+            owner_id = ticket.user_id
+            support_role_ids = list(runtime["support_roles"])
             ticket.claimed_by = None
             db.commit()
-        await interaction.followup.send("↩️ Ticket is unclaimed.", ephemeral=False)
+
+        try:
+            await _set_ticket_visibility(
+                interaction.channel,
+                interaction.guild,
+                owner_id,
+                support_role_ids,
+                claimer_id=None,
+            )
+            if previous_claimer_id and previous_claimer_id != owner_id:
+                previous_claimer = interaction.guild.get_member(int(previous_claimer_id))
+                if previous_claimer:
+                    await interaction.channel.set_permissions(
+                        previous_claimer,
+                        overwrite=None,
+                        reason="WoodsClub ticket unclaimed",
+                    )
+        except (discord.Forbidden, discord.HTTPException):
+            log.exception("Failed to restore unclaimed-ticket permissions for ticket %s", ticket.id)
+            return await interaction.followup.send(
+                "⚠️ The ticket was unclaimed, but Discord did not allow me to fully restore support-role visibility.",
+                ephemeral=True,
+            )
+
+        await interaction.followup.send(
+            "↩️ Ticket is unclaimed. All configured support members can see the ticket again.",
+            ephemeral=False,
+        )
 
     @discord.ui.button(label="Close", emoji="🔒", style=discord.ButtonStyle.danger, custom_id="woodsclub:ticket:close", row=0)
     async def close(self, interaction: discord.Interaction, button: discord.ui.Button):
