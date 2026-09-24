@@ -111,13 +111,18 @@
 
   <div class="settings-card" style="margin-top:14px">
     <div class="card-title"><div><span class="eyebrow">STAFF WORKFLOW</span><h3>🛡️ Support roles</h3><small>Select up to 10 roles.</small></div></div>
-    <select name="support_roles" multiple size="6">
-      {% set selected_roles=ticket_settings.get('support_roles',[]) %}
-      {% for role in roles %}
-      <option value="{{role.id}}" {% if role.id in selected_roles %}selected{% endif %}>@{{role.name}}</option>
+    {% set selected_roles=ticket_settings.get('support_roles',[]) %}
+    {% set selected_role_ids=selected_roles|map('string')|list %}
+    <input type="hidden" name="support_roles_present" value="1">
+    <div class="ticket-role-picker" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;margin-top:10px">
+      {% for role in roles if role.name != '@everyone' %}
+      <label class="role-picker-option" style="display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid rgba(255,255,255,.12);border-radius:10px;cursor:pointer;background:rgba(255,255,255,.03)">
+        <input type="checkbox" name="support_role" value="{{role.id}}" {% if role.id|string in selected_role_ids %}checked{% endif %}>
+        <span>@{{role.name}}</span>
+      </label>
       {% endfor %}
-    </select>
-    <small>These roles receive private-ticket access and are mentioned by the Call Support button after the 2-hour no-claim window.</small>
+    </div>
+    <small>Select the roles you want to give ticket access. Selected roles stay checked after Save. Maximum 10 roles.</small>
   </div>
 
   <div class="two">
@@ -214,7 +219,10 @@
   refresh();
 })();
 </script>
-{% elif feature in ['suggestions','announcements','polls'] %}<div class="settings-card"><div class="card-title"><div><span class="eyebrow">COMMUNITY</span><h2>{{title}}</h2></div></div><label>Channel<select name="channel"><option value="">Select a channel</option>{% for c in channels %}<option value="{{c.id}}"># {{c.name}}</option>{% endfor %}</select></label><div class="info-grid"><div><b>Website first</b><span>Configure here; bot reads the shared database.</span></div><div><b>Discord native</b><span>Actions happen inside your community.</span></div></div></div>{% elif feature=='levels' %}<div class="settings-card"><div class="card-title"><div><span class="eyebrow">PROGRESSION</span><h2>Levels & XP</h2></div></div><label class="switch-line"><input type="checkbox" name="enabled" checked><span>Enable XP tracking</span></label><label>XP per message<input type="number" min="1" max="1000" name="xp_per_message" value="{{(config.custom_data or {}).get('xp_per_message',10)}}"></label><p class="muted">XP is stored per server; the Global Economy and Global Shop remain user-based.</p></div>{% elif feature=='roles' %}<div class="settings-card"><div class="card-title"><div><span class="eyebrow">DISCORD INVENTORY</span><h2>Roles</h2></div><span class="badge">{{roles|length}} roles</span></div><div class="role-list">{% for role in roles %}<div class="role-row"><i style="--role: #{{'%06x'%role.color}}"></i><div><b>{{role.name}}</b><small>Position {{role.position}} • ID {{role.id}}</small></div></div>{% else %}<div class="empty">No roles returned. Ensure the bot is in this server and can view roles.</div>{% endfor %}</div></div>{% elif feature=='ai' %}
+<style>
+.ticket-role-picker .role-picker-option:has(input:checked){border-color:rgba(139,92,246,.75);background:rgba(139,92,246,.14)}
+.ticket-role-picker input{accent-color:#8b5cf6}
+</style>{% elif feature in ['suggestions','announcements','polls'] %}<div class="settings-card"><div class="card-title"><div><span class="eyebrow">COMMUNITY</span><h2>{{title}}</h2></div></div><label>Channel<select name="channel"><option value="">Select a channel</option>{% for c in channels %}<option value="{{c.id}}"># {{c.name}}</option>{% endfor %}</select></label><div class="info-grid"><div><b>Website first</b><span>Configure here; bot reads the shared database.</span></div><div><b>Discord native</b><span>Actions happen inside your community.</span></div></div></div>{% elif feature=='levels' %}<div class="settings-card"><div class="card-title"><div><span class="eyebrow">PROGRESSION</span><h2>Levels & XP</h2></div></div><label class="switch-line"><input type="checkbox" name="enabled" checked><span>Enable XP tracking</span></label><label>XP per message<input type="number" min="1" max="1000" name="xp_per_message" value="{{(config.custom_data or {}).get('xp_per_message',10)}}"></label><p class="muted">XP is stored per server; the Global Economy and Global Shop remain user-based.</p></div>{% elif feature=='roles' %}<div class="settings-card"><div class="card-title"><div><span class="eyebrow">DISCORD INVENTORY</span><h2>Roles</h2></div><span class="badge">{{roles|length}} roles</span></div><div class="role-list">{% for role in roles %}<div class="role-row"><i style="--role: #{{'%06x'%role.color}}"></i><div><b>{{role.name}}</b><small>Position {{role.position}} • ID {{role.id}}</small></div></div>{% else %}<div class="empty">No roles returned. Ensure the bot is in this server and can view roles.</div>{% endfor %}</div></div>{% elif feature=='ai' %}
 {% if not premium_user %}
 <div class="settings-card">
   <div class="card-title"><div><span class="eyebrow">PREMIUM FEATURE</span><h2>🤖 FRIDAY AI</h2></div><span class="badge gold">🔒 PREMIUM ONLY</span></div>
