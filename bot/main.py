@@ -1247,7 +1247,10 @@ class TicketPageDynamic(discord.ui.DynamicItem[discord.ui.Button], template=r"wo
         if not view:
             return await interaction.followup.send("Ticket panel configuration is no longer available.", ephemeral=True)
         try:
-            await interaction.edit_original_response(view=view)
+            if interaction.message:
+                await interaction.message.edit(view=view)
+            else:
+                await interaction.edit_original_response(view=view)
         except discord.HTTPException:
             await interaction.followup.send("The ticket panel could not be updated. Please use the latest panel.", ephemeral=True)
 
