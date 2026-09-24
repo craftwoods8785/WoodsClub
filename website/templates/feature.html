@@ -75,7 +75,7 @@
           </label>
         </div>
         <label class="switch-line">
-          <input type="checkbox" name="ticket_call_enabled" value="on" {% if t.get('call_enabled') %}checked{% endif %}>
+          <input type="checkbox" name="ticket_call_enabled" value="{{loop.index0}}" {% if t.get('call_enabled') %}checked{% endif %}>
           <span>📞 Enable Call Support button</span>
         </label>
         <small>After 2 hours without a claim, the member can press Call Support. Premium support roles are mentioned when configured; free tickets keep the feature active but have no configured support-role list.</small>
@@ -171,7 +171,7 @@
       <label>Panel channel<select name="ticket_panel_channel"><option value="">Use global fallback</option>{% for ch in channels if ch.type in [0,5] %}<option value="{{ch.id}}"># {{ch.name}}</option>{% endfor %}</select></label>
       <label>Ticket category<select name="ticket_category"><option value="">Use global category</option>{% for ch in channels if ch.type==4 %}<option value="{{ch.id}}">📁 {{ch.name}}</option>{% endfor %}</select></label>
     </div>
-    <label class="switch-line"><input type="checkbox" name="ticket_call_enabled" value="on"><span>📞 Enable Call Support button</span></label>
+    <label class="switch-line"><input type="checkbox" name="ticket_call_enabled" value="NEW"><span>📞 Enable Call Support button</span></label>
   </div>
 </template>
 
