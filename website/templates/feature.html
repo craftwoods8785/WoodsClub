@@ -1,33 +1,217 @@
 {% extends 'base.html' %}{% block title %}{{title}} — {{guild.name}}{% endblock %}{% block content %}<div class="feature-page"><div class="page-head"><a class="crumb" href="{{url_for('main.server',gid=guild.id)}}">← {{guild.name}}</a><div class="eyebrow">SERVER MODULE</div><h1>{{title}}</h1><p>Configure this system from the WoodsClub website. Changes are stored in the shared database for the bot.</p></div>{% if feature in ['welcome','leave'] and premium_user %}<div class="premium-banner"><span>✦ PREMIUM EMBED STUDIO</span><small>You have access to advanced embed customization.</small></div>{% elif feature in ['welcome','leave'] %}<div class="premium-banner locked"><span>✦ PREMIUM EMBED STUDIO</span><small>Basic settings are available. Premium unlocks full embed editing.</small><a href="{{url_for('main.premium')}}">View Premium →</a></div>{% endif %}
-<form method="post" class="settings-shell"><input type="hidden" name="csrf" value="{{csrf}}">{% if feature=='welcome' %}<div class="settings-card"><div class="card-title"><div><span class="eyebrow">MEMBER EXPERIENCE</span><h2>Welcome messages</h2></div><label class="switch"><input type="checkbox" name="enabled" {% if config.welcome_enabled %}checked{% endif %}><span></span></label></div><label>Welcome channel<select name="channel"><option value="">Select a channel</option>{% for c in channels %}<option value="{{c.id}}" {% if config.welcome_channel==c.id %}selected{% endif %}># {{c.name}}</option>{% endfor %}</select></label><label>Message<textarea name="message">{{config.welcome_message}}</textarea><small>{mention}, {user}, {server}</small></label></div>{% if premium_user %}{% set e=config.welcome_embed or {} %}<div class="settings-card"><div class="card-title"><div><span class="eyebrow">PREMIUM</span><h2>Embed Studio</h2></div><span class="badge gold">UNLOCKED</span></div><div class="two"><label>Title<input name="title" value="{{e.get('title','Welcome to WoodsClub')}}"></label><label>Accent color<input type="text" name="color" value="{{e.get('color','#8b5cf6')}}"></label></div><label>Description<textarea name="embed_description">{{e.get('description','')}}</textarea></label><div class="two"><label>Footer<input name="footer" value="{{e.get('footer',footer)}}"></label><label>Thumbnail URL<input name="thumbnail" value="{{e.get('thumbnail','')}}"></label></div></div>{% endif %}{% elif feature=='leave' %}<div class="settings-card"><div class="card-title"><div><span class="eyebrow">MEMBER EXPERIENCE</span><h2>Leave messages</h2></div><label class="switch"><input type="checkbox" name="enabled" {% if config.leave_enabled %}checked{% endif %}><span></span></label></div><label>Leave channel<select name="channel"><option value="">Select a channel</option>{% for c in channels %}<option value="{{c.id}}" {% if config.leave_channel==c.id %}selected{% endif %}># {{c.name}}</option>{% endfor %}</select></label><label>Message<textarea name="message">{{config.leave_message}}</textarea></label></div>{% if premium_user %}{% set e=config.leave_embed or {} %}<div class="settings-card"><div class="card-title"><div><span class="eyebrow">PREMIUM</span><h2>Leave Embed Studio</h2></div><span class="badge gold">UNLOCKED</span></div><div class="two"><label>Title<input name="title" value="{{e.get('title','Member left')}}"></label><label>Color<input name="color" value="{{e.get('color','#f43f5e')}}"></label></div><label>Description<textarea name="embed_description">{{e.get('description','')}}</textarea></label><label>Footer<input name="footer" value="{{e.get('footer',footer)}}"></label></div>{% endif %}{% elif feature=='moderation' %}<div class="settings-card"><div class="card-title"><div><span class="eyebrow">STAFF WORKFLOW</span><h2>Moderation</h2></div></div><label>Moderation log channel<select name="log_channel"><option value="">No channel</option>{% for c in channels %}<option value="{{c.id}}" {% if (config.custom_data or {}).get('mod_log_channel')|string==c.id|string %}selected{% endif %}># {{c.name}}</option>{% endfor %}</select></label><label class="switch-line"><input type="checkbox" name="warn_dm" {% if (config.custom_data or {}).get('warn_dm') %}checked{% endif %}><span>DM users when warned</span></label><div class="info-grid"><div><b>Warnings</b><span>Bot command: /warn</span></div><div><b>Timeouts</b><span>Discord moderation</span></div><div><b>Ban / Kick</b><span>Permission checked</span></div></div></div>{% elif feature=='automod' %}<div class="settings-card"><div class="card-title"><div><span class="eyebrow">PROTECTION</span><h2>AutoMod</h2></div></div><label class="switch-line"><input type="checkbox" name="enabled" {% if config.automod_enabled %}checked{% endif %}><span>Enable AutoMod</span></label><label class="switch-line"><input type="checkbox" name="anti_spam" {% if config.anti_spam %}checked{% endif %}><span>Anti-spam</span></label><label class="switch-line"><input type="checkbox" name="anti_links" {% if config.anti_links %}checked{% endif %}><span>Anti-link protection</span></label></div>{% elif feature=='security' %}<div class="settings-card"><div class="card-title"><div><span class="eyebrow">DEFENSE GRID</span><h2>Security</h2></div></div><div class="two"><label>Security level<select name="security_level"><option {% if config.security_level=='standard' %}selected{% endif %}>standard</option><option {% if config.security_level=='strict' %}selected{% endif %}>strict</option></select></label><label>Verification<select name="verification_level"><option>standard</option><option>high</option><option>maximum</option></select></label></div><label class="switch-line"><input type="checkbox" name="raid_protection" {% if security.raid_protection %}checked{% endif %}><span>Raid protection</span></label><label class="switch-line"><input type="checkbox" name="invite_filter" {% if security.invite_filter %}checked{% endif %}><span>Invite filter</span></label><label>Mention limit<input type="number" min="1" name="mention_limit" value="{{security.mention_limit}}"></label></div>{% elif feature=='tickets' %}<div class="settings-card"><div class="card-title"><div><span class="eyebrow">SUPPORT</span><h2>Ticket system</h2></div><label class="switch"><input type="checkbox" name="enabled" {% if config.ticket_enabled %}checked{% endif %}><span></span></label></div>
-<div class="two"><label>Category<select name="category"><option value="">Select category</option>{% for c in channels if c.type==4 %}<option value="{{c.id}}" {% if config.ticket_category==c.id %}selected{% endif %}>📁 {{c.name}}</option>{% endfor %}</select><small>Tickets will be created inside this Discord category.</small></label>
-{% if premium_user %}<label>Support role<select name="support_role"><option value="">No support role</option>{% for role in roles %}<option value="{{role.id}}" {% if config.ticket_support_role==role.id %}selected{% endif %}>@{{role.name}}</option>{% endfor %}</select><small>Premium-only: this role can access tickets.</small></label>{% else %}<label>Support role<div class="locked-field">🔒 PREMIUM ONLY</div><small>Premium is required to configure a support role.</small></label>{% endif %}</div>
-{% if premium_user %}<label>Transcript channel<select name="transcript"><option value="">No transcript channel</option>{% for c in channels if c.type in [0,5,10,11,12] %}<option value="{{c.id}}" {% if config.ticket_transcript_channel==c.id %}selected{% endif %}># {{c.name}}</option>{% endfor %}</select><small>Premium-only: closed-ticket transcripts are sent here.</small></label>{% else %}<label>Transcript channel<div class="locked-field">🔒 PREMIUM ONLY</div><small>Premium is required to configure transcripts.</small></label>{% endif %}
-<label>Panel title<input name="title" value="{{config.ticket_title}}"></label><label>Panel description<textarea name="description">{{config.ticket_description}}</textarea></label>
+<form method="post" class="settings-shell"><input type="hidden" name="csrf" value="{{csrf}}">{% if feature=='welcome' %}<div class="settings-card"><div class="card-title"><div><span class="eyebrow">MEMBER EXPERIENCE</span><h2>Welcome messages</h2></div><label class="switch"><input type="checkbox" name="enabled" {% if config.welcome_enabled %}checked{% endif %}><span></span></label></div><label>Welcome channel<select name="channel"><option value="">Select a channel</option>{% for c in channels %}<option value="{{c.id}}" {% if config.welcome_channel==c.id %}selected{% endif %}># {{c.name}}</option>{% endfor %}</select></label><label>Message<textarea name="message">{{config.welcome_message}}</textarea><small>{mention}, {user}, {server}</small></label></div>{% if premium_user %}{% set e=config.welcome_embed or {} %}<div class="settings-card"><div class="card-title"><div><span class="eyebrow">PREMIUM</span><h2>Embed Studio</h2></div><span class="badge gold">UNLOCKED</span></div><div class="two"><label>Title<input name="title" value="{{e.get('title','Welcome to WoodsClub')}}"></label><label>Accent color<input type="text" name="color" value="{{e.get('color','#8b5cf6')}}"></label></div><label>Description<textarea name="embed_description">{{e.get('description','')}}</textarea></label><div class="two"><label>Footer<input name="footer" value="{{e.get('footer',footer)}}"></label><label>Thumbnail URL<input name="thumbnail" value="{{e.get('thumbnail','')}}"></label></div></div>{% endif %}{% elif feature=='leave' %}<div class="settings-card"><div class="card-title"><div><span class="eyebrow">MEMBER EXPERIENCE</span><h2>Leave messages</h2></div><label class="switch"><input type="checkbox" name="enabled" {% if config.leave_enabled %}checked{% endif %}><span></span></label></div><label>Leave channel<select name="channel"><option value="">Select a channel</option>{% for c in channels %}<option value="{{c.id}}" {% if config.leave_channel==c.id %}selected{% endif %}># {{c.name}}</option>{% endfor %}</select></label><label>Message<textarea name="message">{{config.leave_message}}</textarea></label></div>{% if premium_user %}{% set e=config.leave_embed or {} %}<div class="settings-card"><div class="card-title"><div><span class="eyebrow">PREMIUM</span><h2>Leave Embed Studio</h2></div><span class="badge gold">UNLOCKED</span></div><div class="two"><label>Title<input name="title" value="{{e.get('title','Member left')}}"></label><label>Color<input name="color" value="{{e.get('color','#f43f5e')}}"></label></div><label>Description<textarea name="embed_description">{{e.get('description','')}}</textarea></label><label>Footer<input name="footer" value="{{e.get('footer',footer)}}"></label></div>{% endif %}{% elif feature=='moderation' %}<div class="settings-card"><div class="card-title"><div><span class="eyebrow">STAFF WORKFLOW</span><h2>Moderation</h2></div></div><label>Moderation log channel<select name="log_channel"><option value="">No channel</option>{% for c in channels %}<option value="{{c.id}}" {% if (config.custom_data or {}).get('mod_log_channel')|string==c.id|string %}selected{% endif %}># {{c.name}}</option>{% endfor %}</select></label><label class="switch-line"><input type="checkbox" name="warn_dm" {% if (config.custom_data or {}).get('warn_dm') %}checked{% endif %}><span>DM users when warned</span></label><div class="info-grid"><div><b>Warnings</b><span>Bot command: /warn</span></div><div><b>Timeouts</b><span>Discord moderation</span></div><div><b>Ban / Kick</b><span>Permission checked</span></div></div></div>{% elif feature=='automod' %}<div class="settings-card"><div class="card-title"><div><span class="eyebrow">PROTECTION</span><h2>AutoMod</h2></div></div><label class="switch-line"><input type="checkbox" name="enabled" {% if config.automod_enabled %}checked{% endif %}><span>Enable AutoMod</span></label><label class="switch-line"><input type="checkbox" name="anti_spam" {% if config.anti_spam %}checked{% endif %}><span>Anti-spam</span></label><label class="switch-line"><input type="checkbox" name="anti_links" {% if config.anti_links %}checked{% endif %}><span>Anti-link protection</span></label></div>{% elif feature=='security' %}<div class="settings-card"><div class="card-title"><div><span class="eyebrow">DEFENSE GRID</span><h2>Security</h2></div></div><div class="two"><label>Security level<select name="security_level"><option {% if config.security_level=='standard' %}selected{% endif %}>standard</option><option {% if config.security_level=='strict' %}selected{% endif %}>strict</option></select></label><label>Verification<select name="verification_level"><option>standard</option><option>high</option><option>maximum</option></select></label></div><label class="switch-line"><input type="checkbox" name="raid_protection" {% if security.raid_protection %}checked{% endif %}><span>Raid protection</span></label><label class="switch-line"><input type="checkbox" name="invite_filter" {% if security.invite_filter %}checked{% endif %}><span>Invite filter</span></label><label>Mention limit<input type="number" min="1" name="mention_limit" value="{{security.mention_limit}}"></label></div>{% elif feature=='tickets' %}
 {% set ticket_settings=(config.custom_data or {}).get('tickets',{}) %}
-{% if premium_user %}<div class="settings-card" style="margin-top:14px"><div class="card-title"><div><span class="eyebrow">PREMIUM</span><h3>Ticket footer</h3></div><span class="badge gold">UNLOCKED</span></div><label>Custom footer<input name="footer" maxlength="300" value="{{ticket_settings.get('footer','')}}" placeholder="{{footer}}"></label><small>Default: {{footer}} • discord.gg/mXhtdxzkJ8. When Premium expires, the footer automatically returns to the WoodsClub default.</small></div>
-<div class="settings-card" style="margin-top:14px"><div class="card-title"><div><span class="eyebrow">PREMIUM AI</span><h3>🤖 Ticket AI Helper</h3></div><label class="switch"><input type="checkbox" name="ticket_ai_enabled" {% if ticket_settings.get('ai_enabled') %}checked{% endif %}><span></span></label></div><p>AI can assist members inside open tickets. It is Premium-only and automatically stops when the configuring user's Premium expires.</p></div>{% else %}<div class="settings-card locked" style="margin-top:14px"><div class="card-title"><div><span class="eyebrow">PREMIUM FEATURES</span><h3>🔒 Support role • Transcripts • Custom footer • Ticket AI</h3></div><span class="badge gold">PREMIUM ONLY</span></div><p>Upgrade to configure these ticket features.</p><a class="btn primary" href="{{url_for('main.premium')}}">Unlock Premium →</a></div>{% endif %}
-
-<div class="settings-card" style="margin-top:14px">
+{% set ticket_defs=ticket_settings.get('definitions',[]) %}
+<div class="settings-card">
   <div class="card-title">
-    <div><span class="eyebrow">TICKET PANEL</span><h3>📨 Select ticket channel</h3></div>
+    <div><span class="eyebrow">SUPPORT</span><h2>Ticket system</h2><small>Free and Premium ticket types share the same database with the Discord bot.</small></div>
+    <label class="switch"><input type="checkbox" name="enabled" {% if config.ticket_enabled %}checked{% endif %}><span></span></label>
   </div>
-  <label>Select ticket channel
-    <select name="ticket_channel">
-      <option value="">Select channel</option>
-      {% set ticket_settings=(config.custom_data or {}).get('tickets',{}) %}
-      {% for c in channels if c.type in [0,5] %}
-      <option value="{{c.id}}" {% if ticket_settings.get('panel_channel')|string == c.id|string %}selected{% endif %}># {{c.name}}</option>
+
+  <div class="two">
+    <label>Ticket panel message
+      <textarea name="description" {% if not premium_user %}maxlength="1000"{% endif %}>{{config.ticket_description}}</textarea>
+      {% if not premium_user %}<small>Free: maximum 50 words.</small>{% else %}<small>Premium: long message supported within Discord's message/embed limits.</small>{% endif %}
+    </label>
+    <label>Panel channel
+      <select name="ticket_channel">
+        <option value="">Use each ticket type's channel</option>
+        {% for ch in channels if ch.type in [0,5] %}
+        <option value="{{ch.id}}" {% if ticket_settings.get('panel_channel')|string == ch.id|string %}selected{% endif %}># {{ch.name}}</option>
+        {% endfor %}
+      </select>
+      <small>Fallback channel for ticket types that do not have their own panel channel.</small>
+    </label>
+  </div>
+
+  <label class="switch-line">
+    <input type="checkbox" name="dropdown_enabled" {% if ticket_settings.get('dropdown_enabled',true) %}checked{% endif %}>
+    <span>Enable ticket dropdown</span>
+  </label>
+
+  <div class="settings-card" style="margin-top:14px">
+    <div class="card-title">
+      <div><span class="eyebrow">TICKET TYPES</span><h3>🎫 Configure ticket types</h3><small>Each type gets its own Discord name, message, emoji, panel channel and category.</small></div>
+      <span class="badge">{{ticket_defs|length}} configured</span>
+    </div>
+
+    <div id="ticket-list">
+      {% for t in ticket_defs %}
+      <div class="settings-card ticket-card" style="margin-top:12px">
+        <div class="card-title">
+          <div><span class="eyebrow">TICKET {{loop.index}}</span><h3>{{t.get('name','Support')}}</h3></div>
+          <button type="button" class="btn danger remove-ticket">Remove</button>
+        </div>
+        <input type="hidden" name="ticket_id" value="{{t.get('id','')}}">
+        <div class="two">
+          <label>Ticket name
+            <input name="ticket_name" maxlength="100" value="{{t.get('name','Support')}}">
+            <small>This is shown in the Discord dropdown.</small>
+          </label>
+          <label>Emoji
+            <input name="ticket_emoji" maxlength="100" value="{{t.get('emoji','🎫')}}" placeholder="🎫 or <:name:id>">
+          </label>
+        </div>
+        <label>Ticket create message
+          <textarea name="ticket_message" {% if not premium_user %}maxlength="1000"{% endif %}>{{t.get('message','Please describe your issue and a member of the support team will help you.')}}</textarea>
+          {% if not premium_user %}<small>Free: maximum 50 words.</small>{% else %}<small>Premium: long messages supported within Discord's limits.</small>{% endif %}
+        </label>
+        <div class="two">
+          <label>Panel channel
+            <select name="ticket_panel_channel">
+              <option value="">Use global fallback</option>
+              {% for ch in channels if ch.type in [0,5] %}
+              <option value="{{ch.id}}" {% if t.get('panel_channel')|string == ch.id|string %}selected{% endif %}># {{ch.name}}</option>
+              {% endfor %}
+            </select>
+          </label>
+          <label>Ticket category
+            <select name="ticket_category">
+              <option value="">Use global category</option>
+              {% for ch in channels if ch.type==4 %}
+              <option value="{{ch.id}}" {% if t.get('category_id')|string == ch.id|string %}selected{% endif %}>📁 {{ch.name}}</option>
+              {% endfor %}
+            </select>
+          </label>
+        </div>
+        <label class="switch-line">
+          <input type="checkbox" name="ticket_call_enabled" value="on" {% if t.get('call_enabled') %}checked{% endif %}>
+          <span>📞 Enable Call Support button</span>
+        </label>
+        <small>After 2 hours without a claim, the member can press Call Support. Premium support roles are mentioned when configured; free tickets keep the feature active but have no configured support-role list.</small>
+      </div>
+      {% endfor %}
+    </div>
+
+    {% if not premium_user and ticket_defs|length >= 3 %}
+    <div class="locked-field" style="margin-top:12px">🔒 FREE LIMIT REACHED — up to 3 ticket types</div>
+    {% endif %}
+    <button type="button" id="add-ticket" class="btn secondary" style="margin-top:12px" {% if not premium_user and ticket_defs|length >= 3 %}disabled{% endif %}>＋ Add ticket</button>
+    {% if not premium_user %}
+    <div class="settings-card locked" style="margin-top:14px">
+      <div class="card-title"><div><span class="eyebrow">PREMIUM</span><h3>🔒 Unlimited ticket types</h3></div><span class="badge gold">PREMIUM ONLY</span></div>
+      <p>Free allows 3 ticket types. Premium removes the dashboard limit and combines all configured types into the dropdown with automatic pagination.</p>
+      <a class="btn primary" href="{{url_for('main.premium')}}">Unlock Premium →</a>
+    </div>
+    {% endif %}
+  </div>
+
+  {% if premium_user %}
+  <div class="settings-card" style="margin-top:14px">
+    <div class="card-title"><div><span class="eyebrow">PREMIUM PANEL STUDIO</span><h3>✨ Premium appearance</h3></div><span class="badge gold">UNLOCKED</span></div>
+    <div class="two">
+      <label>Header / title<input name="ticket_header" maxlength="256" value="{{ticket_settings.get('header',config.ticket_title)}}"></label>
+      <label>Embed colour<input name="ticket_color" value="{{ticket_settings.get('color','#8B5CF6')}}" placeholder="#8B5CF6"></label>
+    </div>
+    <label>Create ticket button text<input name="ticket_button_text" maxlength="80" value="{{ticket_settings.get('button_text','Open Ticket')}}"></label>
+    <label>Footer<input name="footer" maxlength="2048" value="{{ticket_settings.get('footer','')}}" placeholder="{{footer}}"></label>
+    <small>Premium can edit the footer. If Premium expires, the Discord footer automatically returns to: WoodsClub • Made by Himanshu • discord.gg/mXhtdxzkJ8.</small>
+  </div>
+
+  <div class="settings-card" style="margin-top:14px">
+    <div class="card-title"><div><span class="eyebrow">STAFF WORKFLOW</span><h3>🛡️ Support roles</h3><small>Select up to 10 roles.</small></div></div>
+    <select name="support_roles" multiple size="6">
+      {% set selected_roles=ticket_settings.get('support_roles',[]) %}
+      {% for role in roles %}
+      <option value="{{role.id}}" {% if role.id in selected_roles %}selected{% endif %}>@{{role.name}}</option>
       {% endfor %}
     </select>
-    <small>This is the channel where the WoodsClub ticket panel message will be sent.</small>
-  </label>
-  <div class="savebar" style="margin-top:12px;padding:0;border:0">
-    <span>Save the channel, then use Send ticket to post the panel there.</span>
-    <button class="btn primary" type="submit" name="ticket_action" value="send_ticket">🎫 Send ticket</button>
+    <small>These roles receive private-ticket access and are mentioned by the Call Support button after the 2-hour no-claim window.</small>
+  </div>
+
+  <div class="two">
+    <label>Transcript channel
+      <select name="transcript">
+        <option value="">No transcript channel</option>
+        {% for ch in channels if ch.type in [0,5,10,11,12] %}
+        <option value="{{ch.id}}" {% if config.ticket_transcript_channel==ch.id %}selected{% endif %}># {{ch.name}}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <div class="settings-card">
+      <label class="switch-line"><input type="checkbox" name="ticket_ai_enabled" {% if ticket_settings.get('ai_enabled') %}checked{% endif %}><span>🤖 Enable Ticket AI Helper</span></label>
+      <label class="switch-line"><input type="checkbox" name="ticket_claim_enabled" {% if ticket_settings.get('claim_enabled') %}checked{% endif %}><span>🙋 Enable Claim / Unclaim system</span></label>
+    </div>
+  </div>
+  {% else %}
+  <div class="settings-card locked" style="margin-top:14px">
+    <div class="card-title"><div><span class="eyebrow">PREMIUM FEATURES</span><h3>🔒 Premium Ticket Studio</h3></div><span class="badge gold">PREMIUM ONLY</span></div>
+    <p>Premium unlocks unlimited ticket types, custom header/footer/colour, custom create-button text, up to 10 support roles, transcripts, Ticket AI Helper and Claim / Unclaim.</p>
+    <div class="info-grid">
+      <div><b>Locked</b><span>Support roles • Transcript • AI • Claim/Unclaim • Header • Footer • Colour • Button text • Unlimited tickets</span></div>
+      <div><b>Automatic expiry</b><span>When Premium ends, these settings stop taking effect. Your free ticket system continues running.</span></div>
+    </div>
+    <a class="btn primary" href="{{url_for('main.premium')}}">Unlock Premium →</a>
+  </div>
+  {% endif %}
+
+  <div class="settings-card" style="margin-top:14px">
+    <div class="card-title"><div><span class="eyebrow">PUBLISH</span><h3>📨 Send ticket panel</h3></div></div>
+    <p>The bot will publish the current combined ticket dropdown to every unique configured panel channel. Discord string-select menus support 25 options per page; Premium ticket lists are automatically paginated.</p>
+    <button class="btn primary" type="submit" name="ticket_action" value="send_ticket">🎫 Save & Send Ticket Panel</button>
   </div>
 </div>
-</div>{% elif feature in ['suggestions','announcements','polls'] %}<div class="settings-card"><div class="card-title"><div><span class="eyebrow">COMMUNITY</span><h2>{{title}}</h2></div></div><label>Channel<select name="channel"><option value="">Select a channel</option>{% for c in channels %}<option value="{{c.id}}"># {{c.name}}</option>{% endfor %}</select></label><div class="info-grid"><div><b>Website first</b><span>Configure here; bot reads the shared database.</span></div><div><b>Discord native</b><span>Actions happen inside your community.</span></div></div></div>{% elif feature=='levels' %}<div class="settings-card"><div class="card-title"><div><span class="eyebrow">PROGRESSION</span><h2>Levels & XP</h2></div></div><label class="switch-line"><input type="checkbox" name="enabled" checked><span>Enable XP tracking</span></label><label>XP per message<input type="number" min="1" max="1000" name="xp_per_message" value="{{(config.custom_data or {}).get('xp_per_message',10)}}"></label><p class="muted">XP is stored per server; the Global Economy and Global Shop remain user-based.</p></div>{% elif feature=='roles' %}<div class="settings-card"><div class="card-title"><div><span class="eyebrow">DISCORD INVENTORY</span><h2>Roles</h2></div><span class="badge">{{roles|length}} roles</span></div><div class="role-list">{% for role in roles %}<div class="role-row"><i style="--role: #{{'%06x'%role.color}}"></i><div><b>{{role.name}}</b><small>Position {{role.position}} • ID {{role.id}}</small></div></div>{% else %}<div class="empty">No roles returned. Ensure the bot is in this server and can view roles.</div>{% endfor %}</div></div>{% elif feature=='ai' %}
+
+<template id="ticket-template">
+  <div class="settings-card ticket-card" style="margin-top:12px">
+    <div class="card-title">
+      <div><span class="eyebrow">NEW TICKET</span><h3>New Ticket</h3></div>
+      <button type="button" class="btn danger remove-ticket">Remove</button>
+    </div>
+    <input type="hidden" name="ticket_id" value="">
+    <div class="two">
+      <label>Ticket name<input name="ticket_name" maxlength="100" value="" placeholder="Billing Support"></label>
+      <label>Emoji<input name="ticket_emoji" maxlength="100" value="🎫" placeholder="🎫 or <:name:id>"></label>
+    </div>
+    <label>Ticket create message
+      <textarea name="ticket_message" {% if not premium_user %}maxlength="1000"{% endif %} placeholder="Tell us what you need help with..."></textarea>
+      {% if not premium_user %}<small>Free: maximum 50 words.</small>{% endif %}
+    </label>
+    <div class="two">
+      <label>Panel channel<select name="ticket_panel_channel"><option value="">Use global fallback</option>{% for ch in channels if ch.type in [0,5] %}<option value="{{ch.id}}"># {{ch.name}}</option>{% endfor %}</select></label>
+      <label>Ticket category<select name="ticket_category"><option value="">Use global category</option>{% for ch in channels if ch.type==4 %}<option value="{{ch.id}}">📁 {{ch.name}}</option>{% endfor %}</select></label>
+    </div>
+    <label class="switch-line"><input type="checkbox" name="ticket_call_enabled" value="on"><span>📞 Enable Call Support button</span></label>
+  </div>
+</template>
+
+<script>
+(function () {
+  const list = document.getElementById("ticket-list");
+  const add = document.getElementById("add-ticket");
+  const template = document.getElementById("ticket-template");
+  if (!list || !add || !template) return;
+
+  function refresh() {
+    const cards = list.querySelectorAll(".ticket-card");
+    cards.forEach((card, index) => {
+      const eyebrow = card.querySelector(".eyebrow");
+      if (eyebrow) eyebrow.textContent = "TICKET " + (index + 1);
+    });
+    const locked = {{ "true" if (not premium_user and ticket_defs|length >= 3) else "false" }};
+    add.disabled = locked || cards.length >= {% if premium_user %}1000000{% else %}3{% endif %};
+  }
+
+  list.addEventListener("click", function (event) {
+    const btn = event.target.closest(".remove-ticket");
+    if (!btn) return;
+    const cards = list.querySelectorAll(".ticket-card");
+    if (cards.length <= 1) return;
+    btn.closest(".ticket-card").remove();
+    refresh();
+  });
+
+  add.addEventListener("click", function () {
+    if (add.disabled) return;
+    const fragment = template.content.cloneNode(true);
+    list.appendChild(fragment);
+    refresh();
+  });
+
+  refresh();
+})();
+</script>
+{% elif feature in ['suggestions','announcements','polls'] %}<div class="settings-card"><div class="card-title"><div><span class="eyebrow">COMMUNITY</span><h2>{{title}}</h2></div></div><label>Channel<select name="channel"><option value="">Select a channel</option>{% for c in channels %}<option value="{{c.id}}"># {{c.name}}</option>{% endfor %}</select></label><div class="info-grid"><div><b>Website first</b><span>Configure here; bot reads the shared database.</span></div><div><b>Discord native</b><span>Actions happen inside your community.</span></div></div></div>{% elif feature=='levels' %}<div class="settings-card"><div class="card-title"><div><span class="eyebrow">PROGRESSION</span><h2>Levels & XP</h2></div></div><label class="switch-line"><input type="checkbox" name="enabled" checked><span>Enable XP tracking</span></label><label>XP per message<input type="number" min="1" max="1000" name="xp_per_message" value="{{(config.custom_data or {}).get('xp_per_message',10)}}"></label><p class="muted">XP is stored per server; the Global Economy and Global Shop remain user-based.</p></div>{% elif feature=='roles' %}<div class="settings-card"><div class="card-title"><div><span class="eyebrow">DISCORD INVENTORY</span><h2>Roles</h2></div><span class="badge">{{roles|length}} roles</span></div><div class="role-list">{% for role in roles %}<div class="role-row"><i style="--role: #{{'%06x'%role.color}}"></i><div><b>{{role.name}}</b><small>Position {{role.position}} • ID {{role.id}}</small></div></div>{% else %}<div class="empty">No roles returned. Ensure the bot is in this server and can view roles.</div>{% endfor %}</div></div>{% elif feature=='ai' %}
 {% if not premium_user %}
 <div class="settings-card">
   <div class="card-title"><div><span class="eyebrow">PREMIUM FEATURE</span><h2>🤖 FRIDAY AI</h2></div><span class="badge gold">🔒 PREMIUM ONLY</span></div>
