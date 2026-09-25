@@ -319,6 +319,26 @@ def support():
                 guild_id=guild_id,
             ))
             db.commit()
+
+        # Optional live notification to the official WoodsClub support channel.
+        if SUPPORT_CHANNEL_ID and DISCORD_TOKEN:
+            bot_request(
+                f"/channels/{SUPPORT_CHANNEL_ID}/messages",
+                method="POST",
+                json={
+                    "embeds": [{
+                        "title": f"🛡️ New WoodsClub {request_type.replace('-', ' ').title()}",
+                        "description": message[:4000],
+                        "color": 0x8B5CF6,
+                        "fields": [
+                            {"name": "Subject", "value": subject[:1024], "inline": False},
+                            {"name": "User", "value": f"{u.get('username', 'Discord User')} ({u['id']})", "inline": True},
+                            {"name": "Server", "value": str(guild_id or "Not provided"), "inline": True},
+                        ],
+                        "footer": {"text": "WoodsClub Support • Made by Himanshu"},
+                    }]
+                },
+            )
         flash("Your request has been sent to the WoodsClub team.", "success")
         return redirect(url_for("main.support"))
     return render_template("support.html", **base_context())
