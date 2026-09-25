@@ -1,0 +1,25 @@
+{% extends 'base.html' %}
+{% block title %}Support Center — WoodsClub{% endblock %}
+{% block content %}
+<section class="page-head support-head"><div class="eyebrow">WOODSCLUB SUPPORT CENTER</div><h1>We’re here when your community <em>needs us.</em></h1><p>Report a bug, request help, report an issue, or suggest the next WoodsClub feature.</p></section>
+<section class="support-layout">
+  <form class="settings-card support-form" method="post">
+    <input type="hidden" name="csrf" value="{{csrf}}">
+    <div class="card-title"><div><span class="eyebrow">NEW REQUEST</span><h2>Contact WoodsClub</h2></div><span class="badge">SECURE</span></div>
+    <div class="support-types">
+      {% for value,label,icon in [('support','Support','◉'),('bug','Bug Report','⚠'),('report','Report','⚑'),('feature','Feature Request','✦')] %}
+      <label><input type="radio" name="request_type" value="{{value}}" {% if loop.first %}checked{% endif %}><span>{{icon}} {{label}}</span></label>
+      {% endfor %}
+    </div>
+    <label>Subject<input name="subject" maxlength="200" required placeholder="What can we help with?"></label>
+    <label>Server ID <small>(optional)</small><input name="guild_id" inputmode="numeric" placeholder="Discord server ID"></label>
+    <label>Details<textarea name="message" rows="9" maxlength="5000" required placeholder="Tell us what happened, what you expected, and any useful steps to reproduce it."></textarea></label>
+    <button class="btn primary">Send Request ↗</button>
+  </form>
+  <aside class="support-side">
+    <div class="support-card"><span>📚</span><h3>Documentation</h3><p>Find setup guides and feature explanations before opening a request.</p><a href="{{url_for('main.docs')}}">Browse Docs →</a></div>
+    <div class="support-card"><span>◉</span><h3>System Status</h3><p>Check Discord bot, database, website and FRIDAY AI availability.</p><a href="{{url_for('main.status')}}">View Status →</a></div>
+    <div class="support-card"><span>💬</span><h3>Community</h3><p>Join the official WoodsClub community for announcements and help.</p><a href="https://discord.gg/mXhtdxzkJ8" target="_blank" rel="noopener">Join Discord →</a></div>
+  </aside>
+</section>
+{% endblock %}
