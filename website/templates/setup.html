@@ -1,0 +1,15 @@
+{% extends 'base.html' %}
+{% block title %}Quick Setup — WoodsClub{% endblock %}
+{% block content %}
+<section class="setup-hero">
+  <div class="eyebrow">WOODSCLUB QUICK START</div><h1>Set up your server in <em>minutes.</em></h1>
+  <p>A guided launch path for new servers. Everything is saved to the same WoodsClub database used by the bot.</p>
+  <div class="hero-actions"><a class="btn primary" href="{{url_for('main.login')}}">Sign in & Start ↗</a><a class="btn glass" href="{{url_for('main.docs',section='getting-started')}}">Read the Guide</a></div>
+</section>
+<section class="section compact"><div class="setup-grid">
+{% for n,title,text,icon in [('01','Connect Discord','Sign in with Discord and choose the community you want to manage.','◉'),('02','Choose Core Channels','Pick where welcome messages, tickets and moderation logs should live.','⌖'),('03','Configure Your Experience','Customize messages, ticket types, security and community systems.','✦'),('04','Publish & Test','Publish your ticket panel, run /help and verify everything before inviting members.','✓')] %}
+<article class="setup-card"><span>{{icon}}</span><small>{{n}}</small><h2>{{title}}</h2><p>{{text}}</p></article>
+{% endfor %}
+</div></section>
+<section class="section compact"><div class="showcase-card"><div><div class="eyebrow">ALREADY INSTALLED?</div><h2>Run <code>/setup</code> in Discord.</h2><p>The bot can send the same polished onboarding card directly into your server.</p></div><a class="btn primary" href="{{url_for('main.docs',section='getting-started')}}">View Documentation</a></div></section>
+{% endblock %}
