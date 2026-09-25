@@ -14,7 +14,7 @@ from database.models import *
 def login_required(view):
     @wraps(view)
     def wrapped(*args, **kwargs):
-        if not session.get("user"):
+        if not session.get("discord_user"):
             return redirect(url_for("main.login"))
         return view(*args, **kwargs)
     return wrapped
