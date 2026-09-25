@@ -1,4 +1,4 @@
-import asyncio, io, logging, random, re
+import asyncio, io, logging, random, re, os
 from collections import defaultdict, deque
 from datetime import datetime, timezone, timedelta
 import discord
@@ -12,6 +12,42 @@ from bot.services.ai_service import handle_message, moderation_suggestion, welco
 logging.basicConfig(level=getattr(logging, LOG_LEVEL.upper(), logging.INFO), format="%(asctime)s | %(levelname)s | %(name)s | %(message)s")
 log=logging.getLogger("woodsclub")
 PHASE1_XP_COOLDOWN=60
+WOODSCLUB_WEB = "https://woodsclub.onrender.com"
+WOODSCLUB_DOCS = WOODSCLUB_WEB + "/docs"
+WOODSCLUB_SUPPORT = WOODSCLUB_WEB + "/support"
+WOODSCLUB_STATUS = WOODSCLUB_WEB + "/status"
+WOODSCLUB_SETUP = WOODSCLUB_WEB + "/setup"
+WOODSCLUB_VERSION = os.getenv("WOODSCLUB_VERSION", "Release")
+
+
+def setup_embed(guild):
+    e = discord.Embed(
+        title="🌲 Welcome to WoodsClub",
+        description=(
+            f"**{guild.name}** is now connected to WoodsClub.\n\n"
+            "Open the dashboard, choose your channels, configure your systems, "
+            "and launch your community.\n\n"
+            "✨ **Website-first control**\n"
+            "🛡️ Moderation • 🎫 Tickets • 💰 Economy • 🤖 FRIDAY AI • 📊 Analytics"
+        ),
+        color=0x8B5CF6,
+    )
+    e.add_field(name="🚀 Quick Start", value="1. Open Dashboard\n2. Select this server\n3. Configure your core modules\n4. Test with /help and /ping", inline=False)
+    e.add_field(name="📚 Need Help?", value="Use the documentation or open the WoodsClub Support Center.", inline=False)
+    e.set_footer(text="WoodsClub • Made by Himanshu")
+    return e
+
+
+class SetupView(discord.ui.View):
+    def __init__(self):
+        super().__init__(timeout=None)
+        self.add_item(discord.ui.Button(label="Open Dashboard", style=discord.ButtonStyle.link, url=WOODSCLUB_SETUP, emoji="🚀"))
+        self.add_item(discord.ui.Button(label="Documentation", style=discord.ButtonStyle.link, url=WOODSCLUB_DOCS, emoji="📚"))
+        self.add_item(discord.ui.Button(label="Support", style=discord.ButtonStyle.link, url=WOODSCLUB_SUPPORT, emoji="🛡️"))
+        self.add_item(discord.ui.Button(label="System Status", style=discord.ButtonStyle.link, url=WOODSCLUB_STATUS, emoji="◉"))
+
+
+
 _phase1_last={}
 _spam_tracker=defaultdict(deque)
 ACHIEVEMENT_DEFS=[("first_steps","First Steps","Send your first WoodsClub message.",25,100),("woods_explorer","Woods Explorer","Reach 100 global XP.",50,250),("woods_member","Woods Member","Send 7 messages.",75,500),("active_member","Active Member","Send 100 messages.",150,1000),("community_builder","Community Builder","Reach 500 XP.",250,1500),("woods_warrior","Woods Warrior","Reach level 10.",500,2500),("woods_legend","Woods Legend","Reach level 25.",1000,5000),("forest_master","Forest Master","Reach 10,000 XP.",2500,10000)]
