@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% block title %}System Status — WoodsClub{% endblock %}
+{% block title %}System Status — WoodsClub<script>setTimeout(function(){location.reload()},30000);</script>{% endblock %}
 {% block content %}
 <section class="status-hero"><div class="eyebrow">WOODSCLUB SYSTEM STATUS</div><h1>Everything <em>at a glance.</em></h1><div class="status-overall {{overall}}"><i></i>{{overall|upper}}</div><p>Live service health from the WoodsClub website and bot heartbeat.</p></section>
 <section class="section compact"><div class="status-grid">{% for s in services %}<article class="status-card {{'up' if s.ok else 'down'}}"><div><span class="status-light"></span><h3>{{s.name}}</h3></div><strong>{{'Operational' if s.ok else 'Attention'}}</strong><p>{{s.detail}}</p></article>{% endfor %}</div></section>
