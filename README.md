@@ -1,19 +1,98 @@
-# WoodsClub — Luxury Discord Community Platform
+# 🌲 WoodsClub — Discord Bot + Web Command Center
 
-WoodsClub is a Discord bot + Flask control center built around one shared database.
+WoodsClub is a luxury Discord community platform combining a powerful Discord bot with a website-first management dashboard and one shared database.
 
-## Product rules
-- Server configuration is website-first. Owners/admins configure WoodsClub systems from the dashboard.
-- The economy is **global and user-based**, never reset per server.
-- The Global Shop is **owner-only**. Only `OWNER_ID` can add, edit or remove items.
-- Premium is **user-based**. Premium unlocks advanced Welcome/Leave Embed Studio controls.
-- Global Leaderboard is separate from per-server XP Leaderboards.
-- AI and Music are intentionally excluded.
+## ✨ Product experience
 
-## Dashboard modules
-Welcome, Leave, Moderation, AutoMod, Security, Tickets, Suggestions, Polls, Announcements, Global Economy, Global Shop, Levels & XP, Global/Server Leaderboards, Giveaways, Custom Commands, Roles, Events, Birthdays, Reminders, Analytics and Audit Log.
+- 🌐 Premium cinematic web dashboard
+- 🤖 Powerful Discord bot with 50+ commands and growing
+- 🎫 Advanced Ticket Studio
+- 🛡️ Moderation, AutoMod and security
+- 🤖 FRIDAY AI for Premium users
+- 💰 Global economy, shop and inventory
+- 🏆 Global + server progression and leaderboards
+- ⚡ Premium Custom Commands
+- 👋 Welcome & Leave systems
+- 🎁 Giveaways, polls and suggestions
+- 📊 Analytics and audit history
+- 📚 Public documentation
+- 🚀 Guided first-time setup
+- 🛡️ Support / bug report / report / feature request center
+- 📡 Public live system status
+- 💎 Dedicated Premium experience
 
-## Local setup
+## 🔗 Public pages
+
+- Website: https://woodsclub.onrender.com
+- Documentation: https://woodsclub.onrender.com/docs
+- Quick Setup: https://woodsclub.onrender.com/setup
+- System Status: https://woodsclub.onrender.com/status
+- Support Center: https://woodsclub.onrender.com/support
+- Official Discord: https://discord.gg/mXhtdxzkJ8
+
+## 🧭 First-time setup
+
+When WoodsClub joins a new server, it automatically sends a polished onboarding card with links to the dashboard, documentation, support center and system status.
+
+Existing servers can run:
+
+```
+/setup
+```
+
+The website also provides a guided Quick Setup page.
+
+## 📚 Documentation
+
+The public documentation covers:
+
+- Getting Started
+- Ticket System
+- FRIDAY AI
+- Premium
+- Commands
+- Troubleshooting
+
+## 🛡️ Support Center
+
+Logged-in users can submit:
+
+- Support requests
+- Bug reports
+- Reports
+- Feature requests
+
+Requests are stored in PostgreSQL and can be managed from the owner Support Inbox. Optionally, configure `SUPPORT_CHANNEL_ID` to post new requests into the official Discord support channel.
+
+## 📡 Status monitoring
+
+The bot writes a heartbeat to PostgreSQL every 30 seconds. The public Status page uses that heartbeat to show:
+
+- Discord Bot
+- Website
+- Database
+- FRIDAY AI
+- Server count
+- Member count
+- Gateway latency
+- Runtime version
+
+A stale bot heartbeat is automatically shown as unavailable.
+
+## 💎 Premium
+
+Premium is user-based rather than server-based. Premium configuration is retained after expiry while Premium-only systems automatically turn off until the account is renewed.
+
+Premium includes advanced Ticket Studio controls, FRIDAY AI, advanced embeds, support workflows, transcripts and Premium Custom Commands.
+
+## 🗄️ Database
+
+The website and Android/Termux bot use the same PostgreSQL database.
+
+SQLAlchemy creates new tables automatically on startup. Existing WoodsClub databases also receive lightweight compatibility migrations for newly added columns.
+
+## 📱 Local setup
+
 ```bash
 cd /storage/emulated/0/WoodsClub
 source ~/woodsclub-venv/bin/activate
@@ -21,21 +100,34 @@ pip install -r requirements.txt
 cp .env.example .env
 ```
 
-Fill `.env` with your Discord credentials. For local OAuth:
-`DISCORD_REDIRECT_URI=http://127.0.0.1:5000/auth/callback`
+Fill in the Discord, PostgreSQL, session and optional AI/support settings.
 
-Start website:
+Start the website:
+
 ```bash
 python -m flask --app website run --host 0.0.0.0 --port 5000
 ```
 
-Start bot in another Termux session:
+Start the bot in another Termux session:
+
 ```bash
 python -m bot.main
 ```
 
-## Render
-Web start command:
-`gunicorn -b 0.0.0.0:$PORT website:app`
+## ☁️ Render
 
-Use Render's PostgreSQL connection string for `DATABASE_URL`. Do not commit `.env`.
+Web start command:
+
+```
+gunicorn -b 0.0.0.0:$PORT website:app
+```
+
+Use the Render PostgreSQL connection string for the website's `DATABASE_URL`. The bot should use the external PostgreSQL connection string when running from Termux.
+
+Never commit `.env`.
+
+---
+
+**WoodsClub**  
+Build • Connect • Grow  
+Made by Himanshu
