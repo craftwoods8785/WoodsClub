@@ -4,7 +4,7 @@ from datetime import datetime, timezone, timedelta
 import discord
 from discord import app_commands
 from discord.ext import commands, tasks
-from shared.config import DISCORD_TOKEN, LOG_LEVEL, OWNER_ID
+from shared.config import DISCORD_TOKEN, LOG_LEVEL, OWNER_ID, GROQ_API_KEY
 from database.core import init_db, SessionLocal
 from database.models import *
 from bot.services.ai_service import handle_message, moderation_suggestion, welcome_assistant
