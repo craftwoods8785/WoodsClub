@@ -278,6 +278,106 @@ SECTION_FIELDS = {
 }
 
 
+@bp.get("/docs")
+@bp.get("/docs/<section>")
+def docs(section="overview"):
+    allowed = {"overview", "getting-started", "tickets", "ai", "premium", "troubleshooting", "commands"}
+    if section not in allowed:
+        abort(404)
+    return render_template("docs.html", **base_context(doc_section=section))
+
+
+@bp.get("/setup")
+def setup():
+    return render_template("setup.html", **base_context())
+
+
+@bp.route("/support", methods=["GET", "POST"])
+@login_required
+def support():
+    if request.method == "POST":
+        if request.form.get("csrf") != csrf_token():
+            abort(400)
+        request_type = request.form.get("request_type", "support").strip().lower()
+        if request_type not in {"support", "bug", "report", "feature"}:
+            request_type = "support"
+        subject = request.form.get("subject", "").strip()[:200]
+        message = request.form.get("message", "").strip()[:5000]
+        guild_value = request.form.get("guild_id", "").strip()
+        guild_id = int(guild_value) if guild_value.isdigit() else None
+        if not subject or len(message) < 10:
+            flash("Please provide a subject and at least 10 characters of detail.", "error")
+            return redirect(url_for("main.support"))
+        u = current_user()
+        with SessionLocal() as db:
+            db.add(SupportRequest(
+                user_id=int(u["id"]),
+                username=u.get("username", "Discord User"),
+                request_type=request_type,
+                subject=subject,
+                message=message,
+                guild_id=guild_id,
+            ))
+            db.commit()
+        flash("Your request has been sent to the WoodsClub team.", "success")
+        return redirect(url_for("main.support"))
+    return render_template("support.html", **base_context())
+
+
+@bp.get("/status")
+def status():
+    now = datetime.now(timezone.utc)
+    with SessionLocal() as db:
+        try:
+            db.execute(__import__("sqlalchemy").text("SELECT 1"))
+            database_ok = True
+        except Exception:
+            database_ok = False
+        bot_row = db.query(BotStatus).order_by(BotStatus.id.asc()).first()
+    bot_age = None
+    if bot_row and bot_row.last_heartbeat:
+        heartbeat = bot_row.last_heartbeat
+        if heartbeat.tzinfo is None:
+            heartbeat = heartbeat.replace(tzinfo=timezone.utc)
+        bot_age = max(0, int((now - heartbeat).total_seconds()))
+    bot_online = bool(bot_row and bot_age is not None and bot_age <= 90)
+    services = [
+        {"name": "Discord Bot", "ok": bot_online, "detail": "Live heartbeat" if bot_online else "Heartbeat unavailable"},
+        {"name": "Website", "ok": True, "detail": "Web service responding"},
+        {"name": "Database", "ok": database_ok, "detail": "PostgreSQL connection" if database_ok else "Database connection failed"},
+        {"name": "FRIDAY AI", "ok": bool(GROQ_API_KEY), "detail": "API configured" if GROQ_API_KEY else "API key not configured"},
+    ]
+    overall = "operational" if all(x["ok"] for x in services) else ("degraded" if any(x["ok"] for x in services) else "outage")
+    return render_template("status.html", **base_context(
+        services=services, bot_row=bot_row, bot_age=bot_age, overall=overall,
+        checked_at=now
+    ))
+
+
+@bp.get("/api/status")
+def api_status():
+    now = datetime.now(timezone.utc)
+    with SessionLocal() as db:
+        try:
+            db.execute(__import__("sqlalchemy").text("SELECT 1"))
+            database_ok = True
+        except Exception:
+            database_ok = False
+        row = db.query(BotStatus).order_by(BotStatus.id.asc()).first()
+    age = None
+    if row and row.last_heartbeat:
+        heartbeat = row.last_heartbeat if row.last_heartbeat.tzinfo else row.last_heartbeat.replace(tzinfo=timezone.utc)
+        age = max(0, int((now - heartbeat).total_seconds()))
+    online = bool(row and age is not None and age <= 90)
+    return jsonify({
+        "status": "operational" if online and database_ok else "degraded",
+        "bot": {"online": online, "guilds": row.guild_count if row else 0, "members": row.member_count if row else 0, "latency_ms": row.latency_ms if row else None},
+        "database": database_ok,
+        "friday_ai": bool(GROQ_API_KEY),
+        "last_heartbeat": row.last_heartbeat.isoformat() if row and row.last_heartbeat else None,
+    })
+
+
 @bp.route("/premium")
 def premium():
     u = current_user()
@@ -724,6 +824,36 @@ def admin():
     with SessionLocal() as db:
         users=db.query(User).count(); premium=db.query(PremiumUser).count(); accounts=db.query(EconomyAccount).count(); items=db.query(ShopItem).order_by(ShopItem.name).all(); balance=sum(x.balance for x in db.query(EconomyAccount).all())
     return render_template("admin.html", **base_context(users=users,premium_count=premium,accounts=accounts,items=items,total_balance=balance))
+
+
+@bp.get("/admin/support")
+def admin_support():
+    r=require_login()
+    if r:return r
+    if int(current_user()["id"]) != OWNER_ID: abort(403)
+    with SessionLocal() as db:
+        requests_rows=db.query(SupportRequest).order_by(SupportRequest.created_at.desc()).limit(200).all()
+    return render_template("admin_support.html", **base_context(requests_rows=requests_rows))
+
+
+@bp.post("/admin/support/<int:request_id>")
+def admin_support_update(request_id):
+    r=require_login()
+    if r:return r
+    if int(current_user()["id"]) != OWNER_ID: abort(403)
+    if request.form.get("csrf") != csrf_token(): abort(400)
+    status_value=request.form.get("status","open")
+    if status_value not in {"open","in-progress","resolved","closed"}:
+        status_value="open"
+    note=request.form.get("staff_note","").strip()[:5000]
+    with SessionLocal() as db:
+        row=db.get(SupportRequest, request_id)
+        if not row: abort(404)
+        row.status=status_value
+        row.staff_note=note
+        db.commit()
+    flash("Support request updated.","success")
+    return redirect(url_for("main.admin_support"))
 
 
 @bp.post("/admin/shop")
