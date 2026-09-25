@@ -91,9 +91,14 @@ class WoodsBot(commands.Bot):
         self.reminder_loop.start()
         self.custom_command_premium_loop.start()
         ticket_call_loop.start()
+        self.heartbeat_loop.start()
 
     async def on_ready(self):
         log.info("WoodsClub online as %s | %d guilds", self.user, len(self.guilds))
+        try:
+            await self.heartbeat_loop()
+        except Exception:
+            log.exception("Initial WoodsClub heartbeat failed")
         log.info("Discord intents: message_content=%s members=%s guilds=%s", self.intents.message_content, self.intents.members, self.intents.guilds)
 
         # Discord can fire on_ready() while a reconnect is still settling.
@@ -112,6 +117,14 @@ class WoodsBot(commands.Bot):
         with SessionLocal() as db:
             db.merge(Server(id=guild.id,name=guild.name,owner_id=guild.owner_id or 0,icon=guild.icon.key if guild.icon else None))
             db.merge(ServerConfig(guild_id=guild.id)); db.merge(SecurityConfig(guild_id=guild.id)); db.commit()
+        try:
+            channel = guild.system_channel
+            if not channel or not channel.permissions_for(guild.me).send_messages:
+                channel = next((x for x in guild.text_channels if x.permissions_for(guild.me).send_messages), None)
+            if channel:
+                await channel.send(embed=setup_embed(guild), view=SetupView())
+        except Exception:
+            log.exception("Could not send WoodsClub onboarding card to guild %s", guild.id)
 
     async def on_member_join(self,member):
         with SessionLocal() as db:
@@ -259,6 +272,29 @@ class WoodsBot(commands.Bot):
 
     @custom_command_premium_loop.before_loop
     async def before_custom_command_premium_loop(self):
+        await self.wait_until_ready()
+
+
+    @tasks.loop(seconds=30)
+    async def heartbeat_loop(self):
+        try:
+            with SessionLocal() as db:
+                row = db.get(BotStatus, 1)
+                if not row:
+                    row = BotStatus(id=1)
+                    db.add(row)
+                row.status = "online"
+                row.guild_count = len(self.guilds)
+                row.member_count = sum(int(g.member_count or 0) for g in self.guilds)
+                row.latency_ms = max(0, int(round(self.latency * 1000))) if self.ws else 0
+                row.version = WOODSCLUB_VERSION
+                row.last_heartbeat = datetime.now(timezone.utc)
+                db.commit()
+        except Exception:
+            log.exception("WoodsClub heartbeat update failed")
+
+    @heartbeat_loop.before_loop
+    async def before_heartbeat_loop(self):
         await self.wait_until_ready()
 
     @tasks.loop(seconds=30)
