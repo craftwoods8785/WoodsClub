@@ -263,6 +263,7 @@ class BotStatus(Base):
     latency_ms: Mapped[int]=mapped_column(Integer,default=0)
     version: Mapped[str]=mapped_column(String(50),default="1.0.0")
     last_heartbeat: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=now)
+    friday_configured: Mapped[bool]=mapped_column(Boolean,default=False)
 
 
 class AuditLog(Base):
