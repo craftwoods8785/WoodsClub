@@ -137,6 +137,20 @@ def _migrate_legacy_schema():
                         f"ALTER TABLE tickets ADD COLUMN {column_name} {column_sql}"
                     ))
 
+    # bot_status gained a safe FRIDAY readiness flag. The API key itself is never stored.
+    if "bot_status" in inspector.get_table_names():
+        columns = {column["name"] for column in inspector.get_columns("bot_status")}
+        if "friday_configured" not in columns:
+            with engine.begin() as connection:
+                if engine.dialect.name == "postgresql":
+                    connection.execute(text(
+                        "ALTER TABLE bot_status ADD COLUMN friday_configured BOOLEAN NOT NULL DEFAULT FALSE"
+                    ))
+                else:
+                    connection.execute(text(
+                        "ALTER TABLE bot_status ADD COLUMN friday_configured BOOLEAN DEFAULT 0"
+                    ))
+
     # server_configs gained embed JSON fields after the original database
     # schema was created. Existing rows must receive usable empty objects.
     if "server_configs" in inspector.get_table_names():
