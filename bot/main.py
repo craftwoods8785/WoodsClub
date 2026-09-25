@@ -41,7 +41,7 @@ def setup_embed(guild):
 class SetupView(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=None)
-        self.add_item(discord.ui.Button(label="Open Dashboard", style=discord.ButtonStyle.link, url=WOODSCLUB_SETUP, emoji="🚀"))
+        self.add_item(discord.ui.Button(label="Quick Setup", style=discord.ButtonStyle.link, url=WOODSCLUB_SETUP, emoji="🚀"))
         self.add_item(discord.ui.Button(label="Documentation", style=discord.ButtonStyle.link, url=WOODSCLUB_DOCS, emoji="📚"))
         self.add_item(discord.ui.Button(label="Support", style=discord.ButtonStyle.link, url=WOODSCLUB_SUPPORT, emoji="🛡️"))
         self.add_item(discord.ui.Button(label="System Status", style=discord.ButtonStyle.link, url=WOODSCLUB_STATUS, emoji="◉"))
