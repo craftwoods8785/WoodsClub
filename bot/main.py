@@ -288,6 +288,7 @@ class WoodsBot(commands.Bot):
                 row.member_count = sum(int(g.member_count or 0) for g in self.guilds)
                 row.latency_ms = max(0, int(round(self.latency * 1000))) if self.ws else 0
                 row.version = WOODSCLUB_VERSION
+                row.friday_configured = bool(GROQ_API_KEY)
                 row.last_heartbeat = datetime.now(timezone.utc)
                 db.commit()
         except Exception:
