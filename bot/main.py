@@ -41,11 +41,32 @@ def setup_embed(guild):
 class SetupView(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=None)
-        self.add_item(discord.ui.Button(label="Quick Setup", style=discord.ButtonStyle.link, url=WOODSCLUB_SETUP))
-        self.add_item(discord.ui.Button(label="Documentation", style=discord.ButtonStyle.link, url=WOODSCLUB_DOCS))
-        self.add_item(discord.ui.Button(label="Support", style=discord.ButtonStyle.link, url=WOODSCLUB_SUPPORT))
-        self.add_item(discord.ui.Button(label="System Status", style=discord.ButtonStyle.link, url=WOODSCLUB_STATUS))
-
+        # Use plain link buttons intentionally. Some Discord clients/API versions
+        # reject certain Unicode symbols as button emoji payloads.
+        self.add_item(discord.ui.Button(
+            label="Quick Setup",
+            style=discord.ButtonStyle.link,
+            url=WOODSCLUB_SETUP,
+            emoji=None,
+        ))
+        self.add_item(discord.ui.Button(
+            label="Documentation",
+            style=discord.ButtonStyle.link,
+            url=WOODSCLUB_DOCS,
+            emoji=None,
+        ))
+        self.add_item(discord.ui.Button(
+            label="Support",
+            style=discord.ButtonStyle.link,
+            url=WOODSCLUB_SUPPORT,
+            emoji=None,
+        ))
+        self.add_item(discord.ui.Button(
+            label="System Status",
+            style=discord.ButtonStyle.link,
+            url=WOODSCLUB_STATUS,
+            emoji=None,
+        ))
 
 
 _phase1_last={}
