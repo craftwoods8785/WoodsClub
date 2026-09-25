@@ -365,7 +365,7 @@ def status():
         {"name": "Discord Bot", "ok": bot_online, "detail": "Live heartbeat" if bot_online else "Heartbeat unavailable"},
         {"name": "Website", "ok": True, "detail": "Web service responding"},
         {"name": "Database", "ok": database_ok, "detail": "PostgreSQL connection" if database_ok else "Database connection failed"},
-        {"name": "FRIDAY AI", "ok": bool(GROQ_API_KEY), "detail": "API configured" if GROQ_API_KEY else "API key not configured"},
+        {"name": "FRIDAY AI", "ok": bool(bot_row and bot_row.friday_configured), "detail": "Bot AI runtime ready" if bot_row and bot_row.friday_configured else "Bot AI key not configured"},
     ]
     overall = "operational" if all(x["ok"] for x in services) else ("degraded" if any(x["ok"] for x in services) else "outage")
     return render_template("status.html", **base_context(
@@ -393,7 +393,7 @@ def api_status():
         "status": "operational" if online and database_ok else "degraded",
         "bot": {"online": online, "guilds": row.guild_count if row else 0, "members": row.member_count if row else 0, "latency_ms": row.latency_ms if row else None},
         "database": database_ok,
-        "friday_ai": bool(GROQ_API_KEY),
+        "friday_ai": bool(row and row.friday_configured),
         "last_heartbeat": row.last_heartbeat.isoformat() if row and row.last_heartbeat else None,
     })
 
