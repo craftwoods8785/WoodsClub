@@ -1,0 +1,70 @@
+{% extends 'base.html' %}
+{% block title %}Docs — WoodsClub{% endblock %}
+{% block content %}
+<section class="docs-hero">
+  <div class="eyebrow">WOODSCLUB DOCUMENTATION</div>
+  <h1>Everything you need to <em>run your community.</em></h1>
+  <p>Beautiful tools, website-first configuration, and a Discord bot built to scale from a small community to a full server network.</p>
+  <div class="hero-actions"><a class="btn primary" href="{{url_for('main.login')}}">Open Dashboard ↗</a><a class="btn glass" href="{{url_for('main.support')}}">Get Support</a></div>
+</section>
+<div class="docs-shell">
+  <aside class="docs-nav">
+    {% for key,label in [('overview','Overview'),('getting-started','Getting Started'),('tickets','Ticket System'),('ai','FRIDAY AI'),('premium','Premium'),('commands','Commands'),('troubleshooting','Troubleshooting')] %}
+    <a class="{{'active' if doc_section==key else ''}}" href="{{url_for('main.docs',section=key)}}"><span>{{loop.index|string|replace('0','✦')}}</span>{{label}}</a>
+    {% endfor %}
+    <a href="{{url_for('main.status')}}"><span>◉</span>System Status</a>
+  </aside>
+  <article class="docs-content">
+  {% if doc_section=='overview' %}
+    <div class="eyebrow">01 · OVERVIEW</div><h2>Welcome to WoodsClub.</h2>
+    <p>WoodsClub is a premium Discord management platform combining a powerful bot with a cinematic web dashboard. Server configuration lives on the website while global systems remain connected to your Discord identity.</p>
+    <div class="docs-grid">
+      {% for icon,title,text in [('🎫','Tickets','Flexible support panels, claims, call support and transcripts.'),('🛡️','Moderation','Warnings, timeout, kick, ban and server protection.'),('🤖','FRIDAY AI','Premium AI assistance powered through your WoodsClub configuration.'),('💰','Global Economy','One persistent wallet, shop and inventory across servers.'),('📊','Analytics','Activity, audit and server insights from one dashboard.'),('⚡','Automation','Welcome, leave, custom commands and community systems.')] %}
+      <div class="docs-card"><b>{{icon}}</b><h3>{{title}}</h3><p>{{text}}</p></div>
+      {% endfor %}
+    </div>
+  {% elif doc_section=='getting-started' %}
+    <div class="eyebrow">02 · GETTING STARTED</div><h2>From invite to fully configured in minutes.</h2>
+    <div class="step-list">
+      {% for n,title,text in [('01','Invite WoodsClub','Add WoodsClub to your Discord server with the permissions it needs. The bot automatically creates its server record.'),('02','Open the Dashboard','Sign in with Discord and select a server where you are the Owner, Administrator or have Manage Server.'),('03','Run Quick Setup','Choose your core channels and configure Welcome, Tickets and Moderation. Save each module from the website.'),('04','Test the Bot','Use /help and /ping, then create a test ticket. Your website and bot share the same database.'),('05','Go Live','Remove test content, publish your ticket panel and let your members use the finished setup.')] %}
+      <div class="docs-step"><span>{{n}}</span><div><h3>{{title}}</h3><p>{{text}}</p></div></div>
+      {% endfor %}
+    </div>
+    <div class="callout"><strong>Tip:</strong> Existing servers can use <code>/setup</code> in Discord at any time to reopen the WoodsClub onboarding card.</div>
+  {% elif doc_section=='tickets' %}
+    <div class="eyebrow">03 · TICKET SYSTEM</div><h2>Build a support desk that feels native to Discord.</h2>
+    <p>Open <strong>Server → Tickets</strong> in the dashboard. Free servers can create up to three ticket types, customize the message and emoji, and configure the panel/category. Premium unlocks advanced branding and support workflows.</p>
+    <div class="docs-grid">
+      {% for title,text in [('Free','Up to 3 ticket types, custom names, emoji, message, panel channel, category and Call Support after the waiting period.'),('Premium','Unlimited ticket types, header/footer, color, custom button text, up to 10 support roles, transcript channel, AI helper and Claim/Unclaim.'),('Claim isolation','When a staff member claims a ticket, support-role visibility is restricted to the claimer. Unclaiming restores configured support access.'),('Premium expiry','Premium-only controls turn off automatically while retained configuration stays saved for future renewal.')] %}
+      <div class="docs-card"><div class="eyebrow">{{title}}</div><p>{{text}}</p></div>
+      {% endfor %}
+    </div>
+  {% elif doc_section=='ai' %}
+    <div class="eyebrow">04 · FRIDAY AI</div><h2>Your premium AI assistant for Discord.</h2>
+    <p>FRIDAY is configured from the website. It can support chat, FAQs, moderation suggestions, announcements, summaries, translations, code help, server statistics and ticket assistance.</p>
+    <div class="callout"><strong>Premium only:</strong> FRIDAY never exposes the Groq API key to the website. The key stays with the bot runtime.</div>
+    <h3>Configuration flow</h3><ol class="docs-ol"><li>Open your server dashboard.</li><li>Open <strong>FRIDAY AI</strong>.</li><li>Choose a channel, personality and reply mode.</li><li>Add optional custom instructions.</li><li>Save and test in Discord.</li></ol>
+  {% elif doc_section=='premium' %}
+    <div class="eyebrow gold-text">05 · PREMIUM</div><h2>One Premium account. Advanced WoodsClub everywhere.</h2>
+    <p>Premium is user-based. Your active Premium account unlocks supported features across the communities you manage instead of being tied to one server.</p>
+    <div class="docs-grid">
+      {% for title,text in [('FRIDAY AI','Advanced AI assistant and server-aware tools.'),('Ticket Studio','Unlimited types, branding, support roles, transcripts, claim workflow and AI helper.'),('Advanced Embeds','Premium Welcome and Leave Embed Studio.'),('Custom Commands','Create website-managed commands that automatically turn off when Premium expires.'),('Priority Experience','Premium-only controls are clearly surfaced in the dashboard and restored after renewal.')] %}
+      <div class="docs-card"><b>✦</b><h3>{{title}}</h3><p>{{text}}</p></div>
+      {% endfor %}
+    </div>
+    <a class="btn primary" href="{{url_for('main.premium')}}">Explore Premium ↗</a>
+  {% elif doc_section=='commands' %}
+    <div class="eyebrow">06 · COMMANDS</div><h2>Core Discord commands.</h2>
+    <div class="command-grid">{% for group,cmds in [('Core','/help · /ping · /profile · /achievements · /chest'),('Economy','/balance · /daily · /weekly · /work · /pay · /shop · /inventory · /rank · /leaderboard'),('Games','/coinflip · /dice · /slots · /highlow · /blackjack · /mines · /rob · /duel'),('Moderation','/warn · /warnings · /timeout · /untimeout · /kick · /ban · /unban · /purge'),('Community','/suggest · /poll · /giveaway · /announce · /serverinfo · /avatar · /userinfo'),('Setup','/setup · /ticket-panel')] %}<div class="command-card"><span>{{group}}</span><code>{{cmds}}</code></div>{% endfor %}</div>
+  {% else %}
+    <div class="eyebrow">07 · TROUBLESHOOTING</div><h2>Quick fixes before contacting support.</h2>
+    <div class="faq-list">
+      {% for q,a in [('Dashboard cannot see my server','Make sure the Discord account has Owner, Administrator or Manage Server permission and that WoodsClub is installed in that server.'),('Ticket roles do not work','Open the Ticket Studio, select the support roles again and save. Then republish the ticket panel.'),('Bot is not responding','Check the live Status page first. If Discord Bot is operational, verify the bot has permission to view and send messages in the target channel.'),('Premium feature disappeared','Premium features automatically turn off after expiry. Renewing Premium restores retained Premium configuration.'),('AI is unavailable','Confirm the Premium account is active and the bot runtime has its Groq API key configured.')] %}
+      <details><summary>{{q}}</summary><p>{{a}}</p></details>
+      {% endfor %}
+    </div>
+    <a class="btn glass" href="{{url_for('main.support')}}">Open Support Center</a>
+  {% endif %}
+  </article>
+</div>
+{% endblock %}
