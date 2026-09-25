@@ -315,12 +315,20 @@ bot=WoodsBot()
 def guild_only():
     return app_commands.guild_only()
 
+@bot.tree.command(name="setup",description="Open the WoodsClub setup and onboarding guide")
+@guild_only()
+async def setup_cmd(interaction):
+    await interaction.response.send_message(embed=setup_embed(interaction.guild), view=SetupView(), ephemeral=True)
+
+
 @bot.tree.command(name="help",description="Show WoodsClub features")
 async def help_cmd(interaction):
     e=discord.Embed(title="WoodsClub",description="Premium community infrastructure. Configure your server from the website.",color=0x8b5cf6)
     e.add_field(name="Community",value="/balance /daily /weekly /work /pay /shop /inventory /rank /leaderboard",inline=False)
     e.add_field(name="Moderation",value="/warn /warnings /timeout /untimeout /kick /ban /unban /purge",inline=False)
-    e.add_field(name="Management",value="Server configuration is website-first: " + ("https://woodsclub.onrender.com" if "woodsclub.onrender.com" else "your WoodsClub dashboard"),inline=False)
+    e.add_field(name="Management",value=f"Server configuration is website-first: {WOODSCLUB_WEB}\nUse /setup anytime for the onboarding card.",inline=False)
+    e.add_field(name="Resources",value=f"[📚 Documentation]({WOODSCLUB_DOCS}) • [🛡️ Support]({WOODSCLUB_SUPPORT}) • [◉ Status]({WOODSCLUB_STATUS})",inline=False)
+    e.set_footer(text="WoodsClub • Made by Himanshu")
     await interaction.response.send_message(embed=e,ephemeral=True)
 
 @bot.tree.command(name="ping",description="Check WoodsClub latency")
