@@ -34,12 +34,15 @@
             <div class="member-cell">
               <img
                 src="{{avatar_url(row.user_id, u.avatar if u else None)}}"
-                alt="{{u.username if u else 'Discord Member'}}"
+                alt="{{u.username if u else 'Unknown User'}}"
                 loading="lazy"
                 onerror="this.onerror=null;this.src='https://cdn.discordapp.com/embed/avatars/0.png?size=128';"
               >
-              <span>
-                <b>{{u.username if u else 'Discord Member'}}</b>
+              <span class="member-identity">
+                <b>{{u.username if u and u.username else 'Unknown User'}}</b>
+                {% if u and u.discord_username %}
+                  <small>@{{u.discord_username}}</small>
+                {% endif %}
               </span>
             </div>
           </td>
