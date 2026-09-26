@@ -1,4 +1,4 @@
-import asyncio, io, logging, random, re, os
+import asyncio, io, logging, random, re, os, math
 from collections import defaultdict, deque
 from datetime import datetime, timezone, timedelta
 import discord
@@ -98,6 +98,89 @@ def account(db, uid):
         row=EconomyAccount(user_id=uid,balance=0,bank=0); db.add(row); db.flush()
     return row
 
+class GiveawayView(discord.ui.View):
+    def __init__(self, giveaway_id: int):
+        super().__init__(timeout=None)
+        self.giveaway_id = int(giveaway_id)
+        button = discord.ui.Button(
+            label="Join Giveaway",
+            emoji="🎉",
+            style=discord.ButtonStyle.success,
+            custom_id=f"woodsclub:giveaway:{self.giveaway_id}:join",
+        )
+        button.callback = self.join
+        self.add_item(button)
+
+    async def join(self, interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True)
+        with SessionLocal() as db:
+            giveaway = db.get(Giveaway, self.giveaway_id)
+            if not giveaway or giveaway.status != "running":
+                return await interaction.followup.send("This giveaway is no longer active.", ephemeral=True)
+            if datetime.now(timezone.utc) >= giveaway.ends_at:
+                return await interaction.followup.send("This giveaway has already ended.", ephemeral=True)
+            existing = db.get(GiveawayEntry, (self.giveaway_id, interaction.user.id))
+            if existing:
+                return await interaction.followup.send("You are already entered in this giveaway.", ephemeral=True)
+            db.add(GiveawayEntry(giveaway_id=self.giveaway_id, user_id=interaction.user.id))
+            db.commit()
+        await interaction.followup.send("🎉 You are now entered in the giveaway!", ephemeral=True)
+
+
+@tasks.loop(seconds=30)
+async def giveaway_loop():
+    now = datetime.now(timezone.utc)
+    with SessionLocal() as db:
+        rows = db.query(Giveaway).filter(
+            Giveaway.status == "running",
+            Giveaway.ends_at <= now,
+        ).limit(50).all()
+        giveaway_data = [(row.id, row.guild_id, row.channel_id, row.message_id, row.prize, row.winners) for row in rows]
+
+    for giveaway_id, guild_id, channel_id, message_id, prize, winner_count in giveaway_data:
+        with SessionLocal() as db:
+            giveaway = db.get(Giveaway, giveaway_id)
+            if not giveaway or giveaway.status != "running" or giveaway.ends_at > now:
+                continue
+            entries = db.query(GiveawayEntry).filter_by(giveaway_id=giveaway_id).all()
+            user_ids = [int(entry.user_id) for entry in entries]
+            selected = random.sample(user_ids, min(int(winner_count), len(user_ids))) if user_ids else []
+            giveaway.status = "ended"
+            db.commit()
+
+        guild = bot.get_guild(guild_id)
+        channel = guild.get_channel(channel_id) if guild else None
+        if not channel:
+            continue
+
+        mentions = ", ".join(f"<@{uid}>" for uid in selected)
+        if selected:
+            result = f"🎉 **Giveaway ended!**
+Prize: **{prize}**
+Winner{'s' if len(selected) != 1 else ''}: {mentions}"
+        else:
+            result = f"🎉 **Giveaway ended!**
+Prize: **{prize}**
+No valid entries were received."
+
+        try:
+            message = await channel.fetch_message(message_id)
+            await message.edit(view=None)
+            await channel.send(
+                result,
+                allowed_mentions=discord.AllowedMentions(users=selected, roles=False, everyone=False),
+            )
+        except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+            log.warning("Could not publish giveaway result for giveaway %s", giveaway_id)
+        except Exception:
+            log.exception("Giveaway finalization failed for giveaway %s", giveaway_id)
+
+
+@giveaway_loop.before_loop
+async def before_giveaway_loop():
+    await bot.wait_until_ready()
+
+
 class WoodsBot(commands.Bot):
     def __init__(self):
         intents=discord.Intents.default(); intents.members=True; intents.message_content=True; intents.guilds=True
@@ -112,7 +195,18 @@ class WoodsBot(commands.Bot):
         self.reminder_loop.start()
         self.custom_command_premium_loop.start()
         ticket_call_loop.start()
+        giveaway_loop.start()
         self.heartbeat_loop.start()
+
+        # Re-register active giveaway buttons after a bot restart.
+        try:
+            with SessionLocal() as db:
+                active_giveaways = db.query(Giveaway).filter(Giveaway.status == "running").all()
+                giveaway_data = [(row.id, row.guild_id, row.channel_id, row.message_id) for row in active_giveaways]
+            for giveaway_id, guild_id, channel_id, message_id in giveaway_data:
+                self.add_view(GiveawayView(giveaway_id), message_id=message_id)
+        except Exception:
+            log.exception("Failed to restore active giveaway buttons")
 
     async def on_ready(self):
         log.info("WoodsClub online as %s | %d guilds", self.user, len(self.guilds))
@@ -307,7 +401,8 @@ class WoodsBot(commands.Bot):
                 row.status = "online"
                 row.guild_count = len(self.guilds)
                 row.member_count = sum(int(g.member_count or 0) for g in self.guilds)
-                row.latency_ms = max(0, int(round(self.latency * 1000))) if self.ws else 0
+                latency = self.latency
+                row.latency_ms = max(0, int(round(latency * 1000))) if self.ws and math.isfinite(latency) else 0
                 row.version = WOODSCLUB_VERSION
                 row.friday_configured = bool(GROQ_API_KEY)
                 row.last_heartbeat = datetime.now(timezone.utc)
@@ -340,7 +435,8 @@ def guild_only():
 @bot.tree.command(name="setup",description="Open the WoodsClub setup and onboarding guide")
 @guild_only()
 async def setup_cmd(interaction):
-    await interaction.response.send_message(embed=setup_embed(interaction.guild), view=SetupView(), ephemeral=True)
+    await interaction.response.defer(ephemeral=True)
+    await interaction.followup.send(embed=setup_embed(interaction.guild), view=SetupView(), ephemeral=True)
 
 
 @bot.tree.command(name="help",description="Show WoodsClub features")
@@ -698,27 +794,29 @@ async def money_add(interaction, user: discord.User, amount: int):
 async def money_remove(interaction, user: discord.User, amount: int):
     if not await owner_money_check(interaction): return
     if amount <= 0:
-        return await interaction.response.send_message("Amount must be greater than 0.", ephemeral=True)
+        return await interaction.followup.send("Amount must be greater than 0.", ephemeral=True)
+    await interaction.response.defer()
     with SessionLocal() as db:
+
         a=account(db,user.id)
         if a.balance < amount:
-            return await interaction.response.send_message(f"{user.mention} only has **{money(a.balance)}** in their wallet.", ephemeral=True)
+            return await interaction.followup.send(f"{user.mention} only has **{money(a.balance)}** in their wallet.", ephemeral=True)
         a.balance -= amount
         db.add(AuditLog(guild_id=interaction.guild.id if interaction.guild else None, actor_id=interaction.user.id, action="money_remove", details=f"recipient={user.id};amount={amount}"))
         db.commit(); new_balance=a.balance
-    await interaction.response.send_message(f"💸 Removed **{money(amount)}** from {user.mention}. New wallet balance: **{money(new_balance)}**")
+    await interaction.followup.send(f"💸 Removed **{money(amount)}** from {user.mention}. New wallet balance: **{money(new_balance)}**")
 
 @money_group.command(name="set", description="Set a user's global WC balance (owner only)")
 @app_commands.describe(user="User whose balance is changed", amount="New wallet balance")
 async def money_set(interaction, user: discord.User, amount: int):
     if not await owner_money_check(interaction): return
     if amount < 0:
-        return await interaction.response.send_message("Amount cannot be negative.", ephemeral=True)
+        return await interaction.followup.send("Amount cannot be negative.", ephemeral=True)
     with SessionLocal() as db:
         a=account(db,user.id); old=a.balance; a.balance=amount
         db.add(AuditLog(guild_id=interaction.guild.id if interaction.guild else None, actor_id=interaction.user.id, action="money_set", details=f"recipient={user.id};old={old};new={amount}"))
         db.commit()
-    await interaction.response.send_message(f"💰 {user.mention}'s wallet is now **{money(amount)}**.")
+    await interaction.followup.send(f"💰 {user.mention}'s wallet is now **{money(amount)}**.")
 
 def cooldown_remaining(db, uid, action, seconds):
     row=db.get(EconomyCooldown,(uid,action))
@@ -740,15 +838,20 @@ def valid_bet(amount):
     return 0 < amount <= 1_000_000
 
 async def take_bet(interaction, amount, action, cooldown):
+    # Database work can take longer than Discord's initial 3-second interaction
+    # window on a busy/mobile PostgreSQL connection. Acknowledge first, then
+    # always use followup responses.
+    if not interaction.response.is_done():
+        await interaction.response.defer(ephemeral=True)
     if not valid_bet(amount):
-        await interaction.response.send_message("Bet must be between 1 and 1,000,000 WC.", ephemeral=True); return False
+        await interaction.followup.send("Bet must be between 1 and 1,000,000 WC.", ephemeral=True); return False
     with SessionLocal() as db:
         remaining=cooldown_remaining(db,interaction.user.id,action,cooldown)
         if remaining:
-            await interaction.response.send_message(f"⏳ Try again in {cooldown_text(remaining)}.", ephemeral=True); return False
+            await interaction.followup.send(f"⏳ Try again in {cooldown_text(remaining)}.", ephemeral=True); return False
         a=account(db,interaction.user.id)
         if a.balance < amount:
-            await interaction.response.send_message(f"You only have {money(a.balance)} available.", ephemeral=True); return False
+            await interaction.followup.send(f"You only have {money(a.balance)} available.", ephemeral=True); return False
         a.balance -= amount; set_cooldown(db,interaction.user.id,action); db.commit()
     return True
 
@@ -841,19 +944,21 @@ async def mines(interaction,bet:int):
 @app_commands.describe(user="User to rob")
 async def rob(interaction,user:discord.User):
     if user.id==interaction.user.id or user.bot:
-        return await interaction.response.send_message("Choose another human user.",ephemeral=True)
+        return await interaction.followup.send("Choose another human user.",ephemeral=True)
+    await interaction.response.defer()
     with SessionLocal() as db:
+
         remaining=cooldown_remaining(db,interaction.user.id,"rob",1800)
-        if remaining:return await interaction.response.send_message(f"⏳ Try again in {cooldown_text(remaining)}.",ephemeral=True)
+        if remaining:return await interaction.followup.send(f"⏳ Try again in {cooldown_text(remaining)}.",ephemeral=True)
         target=account(db,user.id); actor=account(db,interaction.user.id); set_cooldown(db,interaction.user.id,"rob")
         if target.balance<100:
-            db.commit(); return await interaction.response.send_message("🛡️ That user has too little wallet balance to rob.")
+            db.commit(); return await interaction.followup.send("🛡️ That user has too little wallet balance to rob.")
         success=random.random()<0.45
         amount=min(target.balance,random.randint(max(50,target.balance//10),max(50,target.balance//3))) if success else 0
         if success: target.balance-=amount; actor.balance+=amount
         db.commit(); balance_now=actor.balance
-    if success: await interaction.response.send_message(f"🥷 **Rob successful!** You stole {money(amount)} from {user.mention}.\nBalance: **{money(balance_now)}**")
-    else: await interaction.response.send_message(f"🚨 **Rob failed!** You escaped empty-handed.\nBalance: **{money(balance_now)}**")
+    if success: await interaction.followup.send(f"🥷 **Rob successful!** You stole {money(amount)} from {user.mention}.\nBalance: **{money(balance_now)}**")
+    else: await interaction.followup.send(f"🚨 **Rob failed!** You escaped empty-handed.\nBalance: **{money(balance_now)}**")
 
 @bot.tree.command(name="duel",description="Challenge another user to a WC coin duel")
 @app_commands.describe(user="Opponent",bet="WC wager")
@@ -883,20 +988,20 @@ async def streak(interaction):
 @bot.tree.command(name="globalxp",description="View your global XP")
 async def globalxp(interaction):
     with SessionLocal() as db: p=db.get(PlayerProgress,interaction.user.id)
-    await interaction.response.send_message(f"🌲 Global XP: **{p.xp:,}** • Level **{p.level}** • Messages **{p.messages:,}**" if p else "You have not earned global XP yet.")
+    await interaction.followup.send(f"🌲 Global XP: **{p.xp:,}** • Level **{p.level}** • Messages **{p.messages:,}**" if p else "You have not earned global XP yet.")
 
 @bot.tree.command(name="profile",description="View your WoodsClub profile")
 async def profile(interaction):
     with SessionLocal() as db:
         p=db.get(PlayerProgress,interaction.user.id); a=account(db,interaction.user.id); count=db.query(UserAchievement).filter_by(user_id=interaction.user.id).count(); db.commit()
-    await interaction.response.send_message(f"🌲 **WoodsClub Profile**\nXP: **{p.xp if p else 0:,}** • Level: **{p.level if p else 1}**\nAchievements: **{count}**\nWallet: **{money(a.balance)}**")
+    await interaction.followup.send(f"🌲 **WoodsClub Profile**\nXP: **{p.xp if p else 0:,}** • Level: **{p.level if p else 1}**\nAchievements: **{count}**\nWallet: **{money(a.balance)}**")
 
 @bot.tree.command(name="achievements",description="View WoodsClub achievements")
 async def achievements(interaction):
     with SessionLocal() as db:
         ach=db.query(Achievement).all(); unlocked={x.achievement_id for x in db.query(UserAchievement).filter_by(user_id=interaction.user.id).all()}
     lines=[f"{'✅' if a.id in unlocked else '🔒'} **{a.name}** — {a.description}" for a in ach]
-    await interaction.response.send_message("🏆 **Achievements**\n"+"\n".join(lines[:25]),ephemeral=True)
+    await interaction.followup.send("🏆 **Achievements**\n"+"\n".join(lines[:25]),ephemeral=True)
 
 @bot.tree.command(name="chest",description="Claim your daily mystery chest")
 async def chest(interaction):
@@ -912,7 +1017,7 @@ async def chest(interaction):
 @bot.tree.command(name="global-leaderboard",description="View global WoodsClub XP rankings")
 async def global_leaderboard(interaction):
     with SessionLocal() as db: rows=db.query(PlayerProgress).order_by(PlayerProgress.xp.desc()).limit(10).all()
-    await interaction.response.send_message("🌎 **Global XP Leaderboard**\n"+"\n".join(f"**{i}.** <@{p.user_id}> — Level {p.level} • {p.xp:,} XP" for i,p in enumerate(rows,1)) if rows else "No global XP data yet.")
+    await interaction.followup.send("🌎 **Global XP Leaderboard**\n"+"\n".join(f"**{i}.** <@{p.user_id}> — Level {p.level} • {p.xp:,} XP" for i,p in enumerate(rows,1)) if rows else "No global XP data yet.")
 
 @bot.tree.command(name="serverinfo",description="Show information about this Discord server")
 @guild_only()
@@ -997,17 +1102,42 @@ async def poll(interaction,question:str,options:str):
     with SessionLocal() as db: db.add(Poll(guild_id=interaction.guild.id,channel_id=interaction.channel.id,message_id=msg.id,question=question,options=opts,votes={}));db.commit()
     await interaction.response.send_message("📊 Poll created.",ephemeral=True)
 
-@bot.tree.command(name="giveaway",description="Create a giveaway record")
+@bot.tree.command(name="giveaway",description="Create an interactive giveaway")
 @app_commands.describe(prize="Prize",minutes="Duration",winners="Winner count")
 @guild_only()
 async def giveaway(interaction,prize:str,minutes:int,winners:int=1):
-    if not isinstance(interaction.user,discord.Member) or not interaction.user.guild_permissions.manage_guild:return await interaction.response.send_message("You need Manage Server permission.",ephemeral=True)
-    if minutes<1 or winners<1:return await interaction.response.send_message("Duration and winners must be positive.",ephemeral=True)
+    if not isinstance(interaction.user,discord.Member) or not interaction.user.guild_permissions.manage_guild:
+        return await interaction.response.send_message("You need Manage Server permission.",ephemeral=True)
+    if minutes<1 or winners<1:
+        return await interaction.response.send_message("Duration and winners must be positive.",ephemeral=True)
+
+    await interaction.response.defer(ephemeral=True)
     end=datetime.now(timezone.utc)+timedelta(minutes=minutes)
-    e=discord.Embed(title="🎉 WoodsClub Giveaway",description=f"**{prize}**\nReact or follow the instructions to participate.\nEnds <t:{int(end.timestamp())}:R>\nWinners: **{winners}**",color=0xe8c98f);e.set_footer(text="WoodsClub Giveaway")
+    e=discord.Embed(
+        title="🎉 WoodsClub Giveaway",
+        description=f"**{prize}**\nClick **Join Giveaway** below to enter.\nEnds <t:{int(end.timestamp())}:R>\nWinners: **{winners}**",
+        color=0xe8c98f,
+    )
+    e.set_footer(text="WoodsClub Giveaway")
+
+    # Post first so the database can persist the real Discord message ID.
     msg=await interaction.channel.send(embed=e)
-    with SessionLocal() as db: db.add(Giveaway(guild_id=interaction.guild.id,channel_id=interaction.channel.id,message_id=msg.id,prize=prize,winners=winners,ends_at=end));db.commit()
-    await interaction.response.send_message("🎁 Giveaway created.",ephemeral=True)
+    with SessionLocal() as db:
+        row=Giveaway(
+            guild_id=interaction.guild.id,
+            channel_id=interaction.channel.id,
+            message_id=msg.id,
+            prize=prize[:200],
+            winners=winners,
+            ends_at=end,
+            status="running",
+        )
+        db.add(row)
+        db.commit()
+        giveaway_id=row.id
+
+    await msg.edit(view=GiveawayView(giveaway_id))
+    await interaction.followup.send("🎁 Giveaway created. Members can now click **Join Giveaway**.",ephemeral=True)
 
 
 
