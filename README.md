@@ -131,3 +131,31 @@ Never commit `.env`.
 **WoodsClub**  
 Build • Connect • Grow  
 Made by Himanshu
+
+
+## WoodsClub Mobile App
+
+The repository now includes a production-oriented Flutter client in `mobile_app/`.
+
+### Mobile authentication
+Discord OAuth is completed in the system browser. WoodsClub uses a short-lived one-time exchange code and then issues an opaque mobile session token; the Discord client secret and bot token are never shipped inside the app.
+
+Register this redirect in the Discord Developer Portal:
+
+`https://woodsclub.onrender.com/api/v1/mobile/auth/callback`
+
+### Mobile notifications
+The app registers its Firebase Cloud Messaging device token with the WoodsClub API. The owner panel provides separate **All**, **Premium**, and **Free** notification audiences plus an in-app Notification Center.
+
+Daily automation:
+- Premium users within the final 5 days receive a daily rotating expiry reminder.
+- Free users receive a daily rotating Premium-discovery message.
+- Automated notifications are deduplicated per user/day.
+- Owner-created notifications are persisted in PostgreSQL and can also be pushed through FCM.
+
+Create a Render Cron Job with:
+
+`python -m scripts.notification_cron`
+
+Run it once daily with the same environment variables as the website. Set `FIREBASE_SERVICE_ACCOUNT_JSON` only as a private Render environment variable.
+
