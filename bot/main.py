@@ -396,7 +396,10 @@ class WoodsBot(commands.Bot):
         if ai_welcome:
             ai_channel, ai_text = ai_welcome
             if ai_text:
-                await ai_channel.send(\n                    ai_text,\n                    allowed_mentions=discord.AllowedMentions.none(),\n                )
+                await ai_channel.send(
+                    ai_text,
+                    allowed_mentions=discord.AllowedMentions.none(),
+                )
         elif c and c.welcome_enabled and c.welcome_channel:
             ch=member.guild.get_channel(c.welcome_channel)
             if ch:
