@@ -221,10 +221,11 @@ class _FeatureState extends State<FeaturePage>{
 
 class RecordFeature extends StatelessWidget{
   final Map<String,dynamic>? data;const RecordFeature({super.key,this.data});
-  @override Widget build(BuildContext c){final list=(data?['records']as List?)?.cast<Map<String,dynamic>>()??[];final lb=(data?['leaderboard']as List?)?.cast<Map<String,dynamic>>()??[];return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-    Text(lb.isNotEmpty?'Server Leaderboard':'Records',style:const TextStyle(fontSize:28,fontWeight:FontWeight.w900)),const SizedBox(height:12),
-    if(list.isEmpty&&lb.isEmpty)glass(c,const Padding(padding:EdgeInsets.all(24),child:Text('No records yet.',style:TextStyle(color:Colors.white54)))),
+  @override Widget build(BuildContext c){final list=(data?['records']as List?)?.cast<Map<String,dynamic>>()??[];final lb=(data?['leaderboard']as List?)?.cast<Map<String,dynamic>>()??[];final roles=(data?['roles']as List?)?.cast<Map<String,dynamic>>()??[];return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    Text(lb.isNotEmpty?'Server Leaderboard':roles.isNotEmpty?'Server Roles':'Records',style:const TextStyle(fontSize:28,fontWeight:FontWeight.w900)),const SizedBox(height:12),
+    if(list.isEmpty&&lb.isEmpty&&roles.isEmpty)glass(c,const Padding(padding:EdgeInsets.all(24),child:Text('No records yet.',style:TextStyle(color:Colors.white54)))),
     for(final x in lb)recordRow(x['rank'],'${x['username']??'Unknown User'}','Level ${x['level']??0} • ${x['xp']??0} XP',x['avatar']),
+    for(final x in roles)recordRow(null,x['name']??'Role','Position ${x['position']??0}',null),
     for(final x in list)recordRow(null,(x['title']??x['trigger']??x['prize']??x['action']??'Record').toString(),(x['description']??x['response']??x['status']??x['details']??'').toString(),null)
   ]);}
   Widget recordRow(dynamic rank,String title,String sub,String? avatar)=>Padding(padding:const EdgeInsets.only(bottom:10),child:glass(context,Row(children:[if(avatar!=null)ClipRRect(borderRadius:BorderRadius.circular(25),child:Image.network(avatar,width:42,height:42,fit:BoxFit.cover)) else Container(width:42,height:42,decoration:BoxDecoration(shape:BoxShape.circle,color:purple.withOpacity(.18)),child:Center(child:Text(rank?.toString()??'•',style:const TextStyle(color:gold,fontWeight:FontWeight.w900)))),const SizedBox(width:12),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(title,style:const TextStyle(fontWeight:FontWeight.w800)),Text(sub,style:const TextStyle(color:Colors.white54,fontSize:12))]))]));}
