@@ -607,6 +607,45 @@ class WoodsBot(commands.Bot):
 
 bot=WoodsBot()
 
+async def send_interaction(interaction, *args, **kwargs):
+    """Send through the correct interaction endpoint after an optional defer."""
+    if interaction.response.is_done():
+        return await interaction.followup.send(*args, **kwargs)
+    return await interaction.response.send_message(*args, **kwargs)
+
+
+def _friendly_command_error(error):
+    original = getattr(error, "original", error)
+    name = original.__class__.__name__
+    if name in {"MissingPermissions", "MissingRole", "MissingAnyRole", "NoPrivateMessage"}:
+        return "🔒 You do not have permission to use this command here."
+    if name in {"TransformerError", "CommandSignatureMismatch"}:
+        return "⚠️ One of the command options was invalid. Please check the command arguments."
+    if name in {"NotFound", "Forbidden"}:
+        return "⚠️ Discord denied that action. Please check the bot's permissions and the target."
+    if name in {"IntegrityError", "UniqueViolation"}:
+        return "⚠️ A database consistency issue was detected. Please try the command again."
+    return "⚠️ WoodsClub could not complete that command right now. Please try again."
+
+
+@bot.tree.error
+async def woodsclub_app_command_error(interaction, error):
+    command = getattr(getattr(interaction, "command", None), "qualified_name", "unknown")
+    original = getattr(error, "original", error)
+    log.error(
+        "Application command failed command=%s guild=%s user=%s: %s",
+        command,
+        getattr(interaction.guild, "id", None),
+        getattr(interaction.user, "id", None),
+        original,
+        exc_info=(type(original), original, getattr(original, "__traceback__", None)),
+    )
+    try:
+        await send_interaction(interaction, _friendly_command_error(error), ephemeral=True)
+    except (discord.HTTPException, discord.NotFound):
+        pass
+
+
 def guild_only():
     return app_commands.guild_only()
 
@@ -877,7 +916,8 @@ async def leaderboard(interaction):
 
 async def mod_check(interaction):
     if not interaction.guild or not isinstance(interaction.user,discord.Member) or not interaction.user.guild_permissions.moderate_members:
-        await interaction.response.send_message("You need the required Discord moderation permission.",ephemeral=True); return False
+        await send_interaction(interaction,"You need the required Discord moderation permission.",ephemeral=True)
+        return False
     return True
 
 @bot.tree.command(name="warn",description="Warn a member")
@@ -951,7 +991,7 @@ def owner_only(interaction):
 
 async def owner_money_check(interaction):
     if not owner_only(interaction):
-        await interaction.response.send_message("🔒 This command is restricted to the WoodsClub owner.", ephemeral=True)
+        await send_interaction(interaction,"🔒 This command is restricted to the WoodsClub owner.", ephemeral=True)
         return False
     return True
 
