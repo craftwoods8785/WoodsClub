@@ -230,11 +230,43 @@ def dashboard():
 def global_leaderboard():
     r = require_login()
     if r: return r
+
+    # The economy table can contain users who have never logged into the
+    # website. Resolve missing Discord profiles through the bot API so the
+    # leaderboard never falls back to showing a raw Discord user ID.
     with SessionLocal() as db:
         rows = db.query(EconomyAccount).order_by(EconomyAccount.balance.desc()).limit(100).all()
         ids = [x.user_id for x in rows]
-        users = {x.id:x for x in db.query(User).filter(User.id.in_(ids)).all()} if ids else {}
-    return render_template("leaderboard.html", **base_context(title="Global Leaderboard", subtitle="One ranking across the entire WoodsClub network.", rows=rows, users=users, global_board=True, guild=None))
+        users = {x.id: x for x in db.query(User).filter(User.id.in_(ids)).all()} if ids else {}
+
+        missing_ids = [uid for uid in ids if uid not in users]
+        for uid in missing_ids:
+            profile, err = bot_request(f"/users/{uid}")
+            if not profile or err:
+                continue
+            display_name = profile.get("global_name") or profile.get("username") or "Discord Member"
+            avatar_hash = profile.get("avatar")
+            row = User(id=uid, username=display_name, avatar=avatar_hash)
+            db.add(row)
+            users[uid] = row
+
+        if missing_ids:
+            try:
+                db.commit()
+            except Exception:
+                db.rollback()
+
+    return render_template(
+        "leaderboard.html",
+        **base_context(
+            title="Global Leaderboard",
+            subtitle="One ranking across the entire WoodsClub network.",
+            rows=rows,
+            users=users,
+            global_board=True,
+            guild=None,
+        ),
+    )
 
 
 @bp.get("/global-shop")
