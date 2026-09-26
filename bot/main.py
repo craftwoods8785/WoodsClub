@@ -114,6 +114,17 @@ def account(db, uid):
         row=EconomyAccount(user_id=uid,balance=0,bank=0); db.add(row); db.flush()
     return row
 
+
+def bank_embed(title, description="", color=0x8B5CF6):
+    embed = discord.Embed(
+        title=title,
+        description=description,
+        color=color,
+        timestamp=datetime.now(timezone.utc),
+    )
+    embed.set_footer(text="WoodsClub Bank • Made by Himanshu")
+    return embed
+
 class GiveawayView(discord.ui.View):
     def __init__(self, giveaway_id: int):
         super().__init__(timeout=None)
@@ -693,7 +704,7 @@ async def setup_cmd(interaction):
 async def help_cmd(interaction):
     await interaction.response.defer()
     e=discord.Embed(title="WoodsClub",description="Premium community infrastructure. Configure your server from the website.",color=0x8b5cf6)
-    e.add_field(name="Community",value="/balance /daily /weekly /work /pay /shop /inventory /rank /leaderboard",inline=False)
+    e.add_field(name="Community",value="/balance /bank /bank history /deposit /withdraw /daily /weekly /work /pay /shop /inventory /rank /leaderboard",inline=False)
     e.add_field(name="Moderation",value="/warn /warnings /timeout /untimeout /kick /ban /unban /purge",inline=False)
     e.add_field(name="Management",value=f"Server configuration is website-first: {WOODSCLUB_WEB}\nUse /setup anytime for the onboarding card.",inline=False)
     e.add_field(name="Resources",value=f"[📚 Documentation]({WOODSCLUB_DOCS}) • [🛡️ Support]({WOODSCLUB_SUPPORT}) • [◉ Status]({WOODSCLUB_STATUS})",inline=False)
@@ -708,7 +719,128 @@ async def ping(interaction):
 @bot.tree.command(name="balance",description="View your global WoodsClub wallet")
 async def balance(interaction):
     await interaction.response.defer()
-    with SessionLocal() as db: a=account(db,interaction.user.id); db.commit(); await send_interaction(interaction,f"💰 **Global Wallet**\nWallet: **{money(a.balance)}**\nBank: **{money(a.bank)}**")
+    with SessionLocal() as db:
+        a=account(db,interaction.user.id)
+        db.commit()
+        embed=discord.Embed(
+            title="💰 WoodsClub Wallet",
+            description="Your global WoodsClub currency balance.",
+            color=0x8B5CF6,
+        )
+        embed.add_field(name="💵 Wallet",value=f"**{money(a.balance)}**",inline=True)
+        embed.add_field(name="🏦 Bank",value=f"**{money(a.bank)}**",inline=True)
+        embed.add_field(name="💎 Total",value=f"**{money(a.balance + a.bank)}**",inline=False)
+        embed.set_footer(text="WoodsClub Economy • Made by Himanshu")
+        await send_interaction(interaction,embed=embed)
+
+bank_group=app_commands.Group(name="bank",description="View your WoodsClub bank and bank history")
+
+@bank_group.command(name="history",description="View your recent bank transactions")
+async def bank_history(interaction):
+    await interaction.response.defer()
+    with SessionLocal() as db:
+        account_row=account(db,interaction.user.id)
+        rows=db.query(BankTransaction).filter_by(user_id=interaction.user.id).order_by(
+            BankTransaction.created_at.desc(),BankTransaction.id.desc()
+        ).limit(10).all()
+        db.commit()
+
+    embed=bank_embed(
+        "🏦 WoodsClub Bank History",
+        f"Current bank balance: **{money(account_row.bank)}**",
+    )
+    if not rows:
+        embed.description += "\n\nNo bank transactions yet."
+    else:
+        for row in rows:
+            if row.transaction_type=="deposit":
+                icon="📥"
+                label="Deposit"
+            else:
+                icon="📤"
+                label="Withdrawal"
+            embed.add_field(
+                name=f"{icon} {label} • {money(row.amount)}",
+                value=f"Balance after: **{money(row.balance_after)}** • <t:{int(row.created_at.timestamp())}:R>",
+                inline=False,
+            )
+    await send_interaction(interaction,embed=embed)
+
+bot.tree.add_command(bank_group)
+
+@bot.tree.command(name="deposit",description="Deposit WC from your wallet into your bank")
+@app_commands.describe(amount="Amount of WC to deposit")
+async def deposit(interaction,amount:int):
+    await interaction.response.defer()
+    if amount<=0:
+        return await send_interaction(interaction,"⚠️ The deposit amount must be greater than 0 WC.",ephemeral=True)
+
+    with SessionLocal() as db:
+        a=db.query(EconomyAccount).filter(EconomyAccount.user_id==interaction.user.id).with_for_update().first()
+        if not a:
+            a=EconomyAccount(user_id=interaction.user.id,balance=0,bank=0)
+            db.add(a)
+            db.flush()
+        if a.balance<amount:
+            return await send_interaction(
+                interaction,
+                f"⚠️ You only have **{money(a.balance)}** in your wallet. You cannot deposit **{money(amount)}**.",
+                ephemeral=True,
+            )
+        a.balance-=amount
+        a.bank+=amount
+        db.add(BankTransaction(
+            user_id=interaction.user.id,
+            transaction_type="deposit",
+            amount=amount,
+            balance_after=a.bank,
+        ))
+        db.commit()
+        wallet_now=a.balance
+        bank_now=a.bank
+
+    embed=bank_embed("📥 Deposit Successful",f"You deposited **{money(amount)}** into your WoodsClub bank.",0x22C55E)
+    embed.add_field(name="💵 Wallet",value=f"**{money(wallet_now)}**",inline=True)
+    embed.add_field(name="🏦 Bank",value=f"**{money(bank_now)}**",inline=True)
+    embed.set_footer(text="WoodsClub Bank • Made by Himanshu")
+    await send_interaction(interaction,embed=embed)
+
+@bot.tree.command(name="withdraw",description="Withdraw WC from your bank into your wallet")
+@app_commands.describe(amount="Amount of WC to withdraw")
+async def withdraw(interaction,amount:int):
+    await interaction.response.defer()
+    if amount<=0:
+        return await send_interaction(interaction,"⚠️ The withdrawal amount must be greater than 0 WC.",ephemeral=True)
+
+    with SessionLocal() as db:
+        a=db.query(EconomyAccount).filter(EconomyAccount.user_id==interaction.user.id).with_for_update().first()
+        if not a:
+            a=EconomyAccount(user_id=interaction.user.id,balance=0,bank=0)
+            db.add(a)
+            db.flush()
+        if a.bank<amount:
+            return await send_interaction(
+                interaction,
+                f"⚠️ You only have **{money(a.bank)}** in your bank. You cannot withdraw **{money(amount)}**.",
+                ephemeral=True,
+            )
+        a.bank-=amount
+        a.balance+=amount
+        db.add(BankTransaction(
+            user_id=interaction.user.id,
+            transaction_type="withdraw",
+            amount=amount,
+            balance_after=a.bank,
+        ))
+        db.commit()
+        wallet_now=a.balance
+        bank_now=a.bank
+
+    embed=bank_embed("📤 Withdrawal Successful",f"You withdrew **{money(amount)}** from your WoodsClub bank.",0x3B82F6)
+    embed.add_field(name="🏦 Bank",value=f"**{money(bank_now)}**",inline=True)
+    embed.add_field(name="💵 Wallet",value=f"**{money(wallet_now)}**",inline=True)
+    embed.set_footer(text="WoodsClub Bank • Made by Himanshu")
+    await send_interaction(interaction,embed=embed)
 
 @bot.tree.command(name="daily",description="Claim your global daily reward and build your streak")
 async def daily(interaction):
