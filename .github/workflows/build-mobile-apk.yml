@@ -27,6 +27,28 @@ jobs:
       - name: Generate Android project
         run: flutter create --platforms=android --org com.woodsclub --project-name woodsclub .
 
+      - name: Configure WoodsClub deep link
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          p = Path("android/app/src/main/AndroidManifest.xml")
+          s = p.read_text()
+          intent = '''
+              <intent-filter>
+                  <action android:name="android.intent.action.VIEW" />
+                  <category android:name="android.intent.category.DEFAULT" />
+                  <category android:name="android.intent.category.BROWSABLE" />
+                  <data android:scheme="woodsclub" android:host="auth" />
+              </intent-filter>
+          '''
+          if 'android:scheme="woodsclub"' not in s:
+              anchor = '        </activity>'
+              if anchor not in s:
+                  raise SystemExit("Main activity not found in AndroidManifest.xml")
+              s = s.replace(anchor, intent + anchor, 1)
+              p.write_text(s)
+          PY
+
       - name: Restore Firebase Android configuration
         env:
           FIREBASE_ANDROID_CONFIG_B64: ${{ secrets.FIREBASE_ANDROID_CONFIG_B64 }}
