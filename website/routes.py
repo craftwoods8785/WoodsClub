@@ -196,10 +196,24 @@ def callback():
     gs = requests.get(DISCORD_API + "/users/@me/guilds", headers=headers, timeout=15)
     if not me.ok or not gs.ok: return "Discord account information could not be loaded.", 502
     user, guilds = me.json(), gs.json()
-    uid = int(user["id"]); username = user.get("global_name") or user["username"]
-    session["discord_user"] = {"id": uid, "username": username, "avatar": user.get("avatar"), "guilds": guilds}
+    uid = int(user["id"]); username = user["username"]; display_name = user.get("global_name") or username
+    profile_fetched_at = datetime.now(timezone.utc)
+    session["discord_user"] = {"id": uid, "username": display_name, "avatar": user.get("avatar"), "guilds": guilds}
     with SessionLocal() as db:
-        db.merge(User(id=uid, username=username, avatar=user.get("avatar")))
+        row = db.get(User, uid)
+        if row:
+            row.username = display_name
+            row.discord_username = username
+            row.avatar = user.get("avatar")
+            row.profile_fetched_at = profile_fetched_at
+        else:
+            db.add(User(
+                id=uid,
+                username=display_name,
+                discord_username=username,
+                avatar=user.get("avatar"),
+                profile_fetched_at=profile_fetched_at,
+            ))
         db.commit()
     ensure_account(uid)
     return redirect(url_for("main.dashboard"))
@@ -240,35 +254,71 @@ def global_leaderboard():
     r = require_login()
     if r: return r
 
-    # EconomyAccount.user_id is kept only as the internal database key.
-    # Resolve placeholder/missing Discord profiles before rendering so the
-    # public leaderboard shows a real Discord name and avatar, never the ID.
+    # EconomyAccount.user_id remains an internal database key only.
+    # Discord identity data is cached in users so a global leaderboard does not
+    # make a Discord API request for every row on every page load.
     with SessionLocal() as db:
         rows = db.query(EconomyAccount).order_by(EconomyAccount.balance.desc()).limit(100).all()
         ids = [int(x.user_id) for x in rows]
         users = {x.id: x for x in db.query(User).filter(User.id.in_(ids)).all()} if ids else {}
+        now = datetime.now(timezone.utc)
+        refresh_after = now - timedelta(hours=24)
 
         for uid in ids:
             cached = users.get(uid)
 
-            # Refresh old placeholder records (such as "Member") or records
-            # that never received an avatar. OAuth logins keep valid profiles
-            # synchronized without forcing a Discord API request every visit.
-            if cached and cached.username and cached.username not in {"Member", "Discord Member"} and cached.avatar:
+            if cached and cached.profile_fetched_at:
+                fetched_at = cached.profile_fetched_at
+                if fetched_at.tzinfo is None:
+                    fetched_at = fetched_at.replace(tzinfo=timezone.utc)
+                needs_refresh = fetched_at < refresh_after
+            else:
+                needs_refresh = True
+
+            # Refresh old generated placeholders, missing profiles, and stale
+            # cached identities. Normal leaderboard visits reuse the DB cache.
+            placeholder = bool(
+                cached and (
+                    not cached.username
+                    or cached.username in {"Member", "Discord Member", "Unknown User"}
+                    or re.fullmatch(r"Member\\d+", cached.username or "")
+                )
+            )
+            if cached and not needs_refresh and not placeholder:
                 continue
 
             profile, err = bot_request(f"/users/{uid}")
-            if not profile or err:
-                continue
+            if profile:
+                display_name = profile.get("global_name") or profile.get("username") or "Unknown User"
+                discord_username = profile.get("username")
+                avatar_hash = profile.get("avatar")
 
-            display_name = profile.get("global_name") or profile.get("username") or "Discord Member"
-            avatar_hash = profile.get("avatar")
-
-            if cached:
-                cached.username = display_name
-                cached.avatar = avatar_hash
-            else:
-                cached = User(id=uid, username=display_name, avatar=avatar_hash)
+                if cached:
+                    cached.username = display_name
+                    cached.discord_username = discord_username
+                    cached.avatar = avatar_hash
+                    cached.profile_fetched_at = now
+                else:
+                    cached = User(
+                        id=uid,
+                        username=display_name,
+                        discord_username=discord_username,
+                        avatar=avatar_hash,
+                        profile_fetched_at=now,
+                    )
+                    db.add(cached)
+                    users[uid] = cached
+            elif cached is None:
+                # Cache an unresolved account as a safe public fallback so a
+                # deleted/unreachable Discord account cannot trigger requests
+                # on every leaderboard view.
+                cached = User(
+                    id=uid,
+                    username="Unknown User",
+                    discord_username=None,
+                    avatar=None,
+                    profile_fetched_at=now,
+                )
                 db.add(cached)
                 users[uid] = cached
 
