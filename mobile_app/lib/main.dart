@@ -97,7 +97,7 @@ class _HomeState extends State<HomePage>{
       FirebaseMessaging.instance.onTokenRefresh.listen((t)=>widget.api.registerDevice(t, '1.0.0'));
       FirebaseMessaging.onMessage.listen((message) async {
         final n=message.notification;
-        if(n!=null) await notificationsPlugin.show(n.hashCode,title:n.title,body:n.body,notificationDetails:const NotificationDetails(android:AndroidNotificationDetails('woodsclub_default','WoodsClub',importance:Importance.high,priority:Priority.high)));
+        if(n!=null) await notificationsPlugin.show(id:n.hashCode,title:n.title,body:n.body,notificationDetails:const NotificationDetails(android:AndroidNotificationDetails('woodsclub_default','WoodsClub',importance:Importance.high,priority:Priority.high)));
         await load();
       });
     } catch (_) {}
