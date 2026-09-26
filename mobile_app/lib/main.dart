@@ -113,7 +113,7 @@ class _HomeState extends State<HomePage>{
     final list=(feed?['notifications']as List?)?.cast<Map<String,dynamic>>()??[];
     return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       const SizedBox(height:8),const Text('Notification Center',style:TextStyle(fontSize:30,fontWeight:FontWeight.w900)),
-      const SizedBox(height:7),Text((feed?['unread_count']??0).toString()+' unread',style:const TextStyle(color:Colors.white54)),const SizedBox(height:16),
+      const SizedBox(height:7),Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[Text((feed?['unread_count']??0).toString()+' unread',style:const TextStyle(color:Colors.white54)),if((feed?['unread_count']??0)>0)TextButton(onPressed:()async{await widget.api.readAll();await load();},child:const Text('Mark all read'))]),const SizedBox(height:16),
       if(list.isEmpty)glass(c,const Center(child:Padding(padding:EdgeInsets.all(30),child:Text('You are all caught up.',style:TextStyle(color:Colors.white54))))),
       for(final n in list)notificationCard(n)
     ]);
