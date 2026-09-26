@@ -323,6 +323,41 @@ def auth_callback():
         return "Discord account information could not be loaded.", 502
     user = me.json(); uid = int(user["id"])
     display_name = user.get("global_name") or user.get("username") or "Woods Member"
+
+    # Refresh the mobile user's manageable-server inventory directly from
+    # Discord OAuth while we still have the user's access token. This avoids
+    # depending on a bot restart before a newly joined server appears.
+    try:
+        oauth_guilds = requests.get(
+            DISCORD_API + "/users/@me/guilds?with_counts=true",
+            headers={"Authorization": f"Bearer {access}"},
+            timeout=15,
+        )
+        if oauth_guilds.ok:
+            with SessionLocal() as db:
+                for g in oauth_guilds.json() or []:
+                    try:
+                        gid = int(g.get("id"))
+                        permissions = int(g.get("permissions", 0) or 0)
+                    except (TypeError, ValueError):
+                        continue
+                    owner = bool(g.get("owner")) or int(g.get("owner_id") or 0) == uid
+                    if not (owner or (permissions & 0x8) or (permissions & 0x20)):
+                        continue
+                    db.merge(Server(
+                        id=gid,
+                        name=g.get("name") or "Server",
+                        owner_id=int(g.get("owner_id") or (uid if owner else 0)),
+                        icon=g.get("icon"),
+                    ))
+                    db.merge(ServerConfig(guild_id=gid))
+                    db.merge(SecurityConfig(guild_id=gid))
+                db.commit()
+    except Exception:
+        # OAuth sign-in must still succeed if the optional inventory refresh
+        # is temporarily unavailable.
+        pass
+
     with SessionLocal() as db:
         row = db.get(User, uid)
         if row:
