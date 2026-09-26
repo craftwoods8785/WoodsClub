@@ -281,7 +281,7 @@ def global_leaderboard():
                 cached and (
                     not cached.username
                     or cached.username in {"Member", "Discord Member", "Unknown User"}
-                    or re.fullmatch(r"Member\\d+", cached.username or "")
+                    or re.fullmatch(r"Member\d+", cached.username or "")
                 )
             )
             if cached and not needs_refresh and not placeholder:
