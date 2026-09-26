@@ -97,7 +97,7 @@ class _HomeState extends State<HomePage>{
       FirebaseMessaging.instance.onTokenRefresh.listen((t)=>widget.api.registerDevice(t, '1.0.0'));
       FirebaseMessaging.onMessage.listen((message) async {
         final n=message.notification;
-        if(n!=null) await notificationsPlugin.show(n.hashCode,n.title,n.body,const NotificationDetails(android:AndroidNotificationDetails('woodsclub_default','WoodsClub',importance:Importance.high,priority:Priority.high)));
+        if(n!=null) await notificationsPlugin.show(n.hashCode,title:n.title,body:n.body,notificationDetails:const NotificationDetails(android:AndroidNotificationDetails('woodsclub_default','WoodsClub',importance:Importance.high,priority:Priority.high)));
         await load();
       });
     } catch (_) {}
@@ -143,7 +143,7 @@ class _HomeState extends State<HomePage>{
     Container(width:46,height:46,decoration:BoxDecoration(shape:BoxShape.circle,color:purple.withOpacity(.18)),child:Icon(icon,color:gold)),const SizedBox(width:14),
     Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(title,style:const TextStyle(color:Colors.white54,fontSize:12)),Text(value,style:const TextStyle(fontSize:20,fontWeight:FontWeight.w900))])
   ])));
-  Widget mini(String title,String value)=>glass(c,Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(title,style:const TextStyle(color:Colors.white45,fontSize:12)),const SizedBox(height:5),Text(value,style:const TextStyle(fontWeight:FontWeight.w800))]));
+  Widget mini(String title,String value)=>glass(context,Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(title,style:const TextStyle(color:Colors.white54,fontSize:12)),const SizedBox(height:5),Text(value,style:const TextStyle(fontWeight:FontWeight.w800))]));
 }
 
 Widget glass(BuildContext c,Widget child)=>Container(padding:const EdgeInsets.all(20),decoration:BoxDecoration(color:panel.withOpacity(.88),borderRadius:BorderRadius.circular(24),border:Border.all(color:Colors.white10),boxShadow:[BoxShadow(color:Colors.black.withOpacity(.28),blurRadius:30,offset:const Offset(0,14))]),child:child);
