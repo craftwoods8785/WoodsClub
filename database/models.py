@@ -9,7 +9,10 @@ class User(Base):
     __tablename__="users"
     id: Mapped[int]=mapped_column(BigInteger,primary_key=True)
     username: Mapped[str]=mapped_column(String(120))
+    # Discord login username is kept separately from the display name stored in username.
+    discord_username: Mapped[str|None]=mapped_column(String(120),nullable=True)
     avatar: Mapped[str|None]=mapped_column(String(500),nullable=True)
+    profile_fetched_at: Mapped[datetime|None]=mapped_column(DateTime(timezone=True),nullable=True)
     created_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=now)
 
 class Server(Base):
