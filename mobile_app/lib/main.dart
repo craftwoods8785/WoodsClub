@@ -3,16 +3,25 @@ import 'package:app_links/app_links.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'api.dart';
 
 const bg=Color(0xFF05070C), panel=Color(0xFF0D1018), gold=Color(0xFFD6AE65), purple=Color(0xFF7652D8);
+final localNotifications=FlutterLocalNotificationsPlugin();
 
 Future<void> _bg(RemoteMessage message) async { await Firebase.initializeApp(); }
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  try { await Firebase.initializeApp(); FirebaseMessaging.onBackgroundMessage(_bg); } catch (_) {}
+  try {
+    await Firebase.initializeApp();
+    FirebaseMessaging.onBackgroundMessage(_bg);
+    const android=AndroidInitializationSettings('ic_launcher');
+    await localNotifications.initialize(const InitializationSettings(android:android));
+    const channel=AndroidNotificationChannel('woodsclub_updates','WoodsClub Updates',description:'WoodsClub app notifications',importance:Importance.high);
+    await localNotifications.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()?.createNotificationChannel(channel);
+  } catch (_) {}
   runApp(const WoodsClubApp());
 }
 
@@ -27,7 +36,7 @@ class WoodsClubApp extends StatelessWidget {
 
 class RootPage extends StatefulWidget { const RootPage({super.key}); @override State<RootPage> createState()=>_RootState(); }
 class _RootState extends State<RootPage> {
-  final api=WoodsApi(), links=AppLinks(); StreamSubscription? sub; Map<String,dynamic>? me; bool loading=true; String? error;
+  final api=WoodsApi(), links=AppLinks(); StreamSubscription? sub; StreamSubscription<RemoteMessage>? messageSub; Map<String,dynamic>? me; bool loading=true; String? error;
 
   @override void initState(){super.initState();boot();}
   Future<void> boot() async {
@@ -50,10 +59,17 @@ class _RootState extends State<RootPage> {
       if(permission.authorizationStatus==AuthorizationStatus.denied)return;
       final token=await FirebaseMessaging.instance.getToken();
       if(token!=null&&await api.token()!=null)await api.registerDevice(token,'1.0.0');
+      messageSub ??= FirebaseMessaging.onMessage.listen((message)async{
+        final n=message.notification;
+        if(n==null)return;
+        await localNotifications.show(n.hashCode,n.title,n.body,const NotificationDetails(
+          android:AndroidNotificationDetails('woodsclub_updates','WoodsClub Updates',channelDescription:'WoodsClub app notifications',importance:Importance.high,priority:Priority.high),
+        ));
+      });
       FirebaseMessaging.instance.onTokenRefresh.listen((v)async{if(await api.token()!=null)await api.registerDevice(v,'1.0.0');});
     }catch(_){}
   }
-  @override void dispose(){sub?.cancel();super.dispose();}
+  @override void dispose(){sub?.cancel();messageSub?.cancel();super.dispose();}
   @override Widget build(BuildContext context){
     if(loading)return const Splash();
     if(me==null)return LoginPage(api:api,error:error,onLoggedIn:(v)=>setState(()=>me=v));
