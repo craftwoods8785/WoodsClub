@@ -21,7 +21,7 @@ class WoodsClubApp extends StatelessWidget {
 
 class RootPage extends StatefulWidget { const RootPage({super.key}); @override State<RootPage> createState()=>_RootState(); }
 class _RootState extends State<RootPage> {
-  final api=WoodsApi(), links=AppLinks(); StreamSubscription? sub; StreamSubscription<RemoteMessage>? messageSub; Map<String,dynamic>? me; bool loading=true; String? error;
+  final api=WoodsApi(), links=AppLinks(); StreamSubscription? sub; Map<String,dynamic>? me; bool loading=true; String? error;
 
   @override void initState(){super.initState();boot();}
   Future<void> boot() async {
@@ -37,7 +37,7 @@ class _RootState extends State<RootPage> {
     catch(e){error=e.toString();}
     finally{if(mounted)setState(()=>loading=false);}
   }
-  @override void dispose(){sub?.cancel();messageSub?.cancel();super.dispose();}
+  @override void dispose(){sub?.cancel();super.dispose();}
   @override Widget build(BuildContext context){
     if(loading)return const Splash();
     if(me==null)return LoginPage(api:api,error:error,onLoggedIn:(v)=>setState(()=>me=v));
