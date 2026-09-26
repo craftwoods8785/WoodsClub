@@ -852,6 +852,55 @@ def mobile_server_action(gid):
         return jsonify(error="Unknown server action."), 400
 
 
+
+@mobile_api.post("/economy/action")
+@_token_user
+def economy_action():
+    uid = int(request.woods_user_id)
+    payload = request.get_json(silent=True) or {}
+    action = str(payload.get("action", "")).strip().lower()
+    try:
+        amount = int(payload.get("amount", 0))
+    except (TypeError, ValueError):
+        amount = 0
+    with SessionLocal() as db:
+        a = db.get(EconomyAccount, uid)
+        if not a:
+            a = EconomyAccount(user_id=uid, balance=0, bank=0)
+            db.add(a); db.flush()
+        if action in {"deposit", "withdraw"}:
+            if amount <= 0:
+                return jsonify(error="Amount must be greater than 0."), 400
+            if action == "deposit":
+                if a.balance < amount: return jsonify(error="Not enough WC in your wallet."), 400
+                a.balance -= amount; a.bank += amount; kind = "deposit"
+            else:
+                if a.bank < amount: return jsonify(error="Not enough WC in your bank."), 400
+                a.bank -= amount; a.balance += amount; kind = "withdraw"
+            db.add(BankTransaction(user_id=uid, transaction_type=kind, amount=amount, balance_after=a.bank))
+            db.commit()
+            return jsonify(status="ok", wallet=int(a.balance), bank=int(a.bank), network=int(a.balance + a.bank))
+        if action == "buy":
+            try: item_id = int(payload.get("item_id", 0))
+            except (TypeError, ValueError): item_id = 0
+            quantity = max(1, min(int(payload.get("quantity", 1) or 1), 100))
+            item = db.get(ShopItem, item_id)
+            if not item: return jsonify(error="Shop item not found."), 404
+            if item.stock == 0: return jsonify(error="That item is out of stock."), 400
+            if item.stock > 0 and quantity > item.stock: return jsonify(error="Not enough stock available."), 400
+            total = int(item.price) * quantity
+            if a.balance < total: return jsonify(error="Not enough wallet WC."), 400
+            a.balance -= total
+            inv = db.query(InventoryItem).filter_by(user_id=uid, item_id=item.id).first()
+            if inv: inv.quantity += quantity
+            else: db.add(InventoryItem(user_id=uid, item_id=item.id, quantity=quantity))
+            if item.stock > 0: item.stock -= quantity
+            _mobile_audit(db, None, uid, "mobile_shop_purchase", f"item={item.id};quantity={quantity};total={total}")
+            db.commit()
+            return jsonify(status="ok", wallet=int(a.balance), bank=int(a.bank), network=int(a.balance + a.bank))
+    return jsonify(error="Unknown economy action."), 400
+
+
 @mobile_api.get("/notifications")
 @_token_user
 def notifications():
