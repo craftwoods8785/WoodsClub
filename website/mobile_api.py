@@ -843,6 +843,31 @@ def mobile_server_action(gid):
             db.commit()
             return jsonify(status="ok", id=row.id)
 
+        if action == "poll_toggle":
+            Poll = __import__("database.models", fromlist=["Poll"]).Poll
+            row = db.get(Poll, int(payload.get("id", 0) or 0))
+            if not row or row.guild_id != gid: return jsonify(error="Poll not found."), 404
+            row.active = bool(payload.get("active", not row.active))
+            _mobile_audit(db, gid, uid, "mobile_poll_toggle", f"id={row.id};active={row.active}")
+            db.commit()
+            return jsonify(status="ok")
+
+        if action == "ticket_close":
+            row = db.get(Ticket, int(payload.get("id", 0) or 0))
+            if not row or row.guild_id != gid: return jsonify(error="Ticket not found."), 404
+            row.status = "closed"; row.closed_at = now
+            channel_id = int(row.channel_id)
+            response = requests.delete(
+                DISCORD_API + f"/channels/{channel_id}",
+                headers={"Authorization": f"Bot {DISCORD_TOKEN}"},
+                timeout=15,
+            )
+            if not response.ok and response.status_code != 404:
+                return jsonify(error="Discord could not close the ticket channel."), 400
+            _mobile_audit(db, gid, uid, "mobile_ticket_close", f"id={row.id}")
+            db.commit()
+            return jsonify(status="ok")
+
         if action == "giveaway_end":
             row = db.get(Giveaway, int(payload.get("id", 0) or 0))
             if not row or row.guild_id != gid: return jsonify(error="Giveaway not found."), 404
