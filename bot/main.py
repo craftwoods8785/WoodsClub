@@ -847,9 +847,9 @@ async def money_add(interaction, user: discord.User, amount: int):
 @app_commands.describe(user="User whose WC is removed", amount="Amount of WC to remove")
 async def money_remove(interaction, user: discord.User, amount: int):
     if not await owner_money_check(interaction): return
+    await interaction.response.defer()
     if amount <= 0:
         return await interaction.followup.send("Amount must be greater than 0.", ephemeral=True)
-    await interaction.response.defer()
     with SessionLocal() as db:
 
         a=account(db,user.id)
@@ -863,6 +863,7 @@ async def money_remove(interaction, user: discord.User, amount: int):
 @money_group.command(name="set", description="Set a user's global WC balance (owner only)")
 @app_commands.describe(user="User whose balance is changed", amount="New wallet balance")
 async def money_set(interaction, user: discord.User, amount: int):
+    await interaction.response.defer()
     if not await owner_money_check(interaction): return
     if amount < 0:
         return await interaction.followup.send("Amount cannot be negative.", ephemeral=True)
@@ -926,7 +927,7 @@ async def coinflip(interaction, bet:int, choice:str):
     else:
         with SessionLocal() as db: balance_now=account(db,interaction.user.id).balance
         text=f"💸 You lost {money(bet)}."
-    await interaction.response.send_message(f"🪙 **Coin Flip**\nYou chose **{choice.title()}**.\nResult: **{result.title()}**\n{text}\nBalance: **{money(balance_now)}**")
+    await interaction.followup.send(f"🪙 **Coin Flip**\nYou chose **{choice.title()}**.\nResult: **{result.title()}**\n{text}\nBalance: **{money(balance_now)}**")
 
 @bot.tree.command(name="dice",description="Roll a dice and bet WC")
 @app_commands.describe(bet="WC to bet")
@@ -938,7 +939,7 @@ async def dice(interaction,bet:int):
     else:
         with SessionLocal() as db: balance_now=account(db,interaction.user.id).balance
         result=f"💸 Roll **{roll}** — you lost {money(bet)}."
-    await interaction.response.send_message(f"🎲 **Dice**\n{result}\nBalance: **{money(balance_now)}**")
+    await interaction.followup.send(f"🎲 **Dice**\n{result}\nBalance: **{money(balance_now)}**")
 
 @bot.tree.command(name="slots",description="Spin the WC slot machine")
 @app_commands.describe(bet="WC to bet")
@@ -950,7 +951,7 @@ async def slots(interaction,bet:int):
     else: multiplier=0
     payout=bet*multiplier; balance_now=await finish_bet(interaction.user.id,payout)
     result=f"🎉 Payout: {money(payout)} ({multiplier}x)" if multiplier else f"💸 You lost {money(bet)}."
-    await interaction.response.send_message(f"🎰 **Slots**\n{' | '.join(spin)}\n{result}\nBalance: **{money(balance_now)}**")
+    await interaction.followup.send(f"🎰 **Slots**\n{' | '.join(spin)}\n{result}\nBalance: **{money(balance_now)}**")
 
 @bot.tree.command(name="highlow",description="Guess whether the next card is higher or lower")
 @app_commands.describe(bet="WC to bet",guess="higher or lower")
@@ -966,7 +967,7 @@ async def highlow(interaction,bet:int,guess:str):
     else:
         with SessionLocal() as db: balance_now=account(db,interaction.user.id).balance
         result=f"💸 You lost {money(bet)}."
-    await interaction.response.send_message(f"🃏 **High / Low**\nFirst: **{first}** → Next: **{second}**\n{result}\nBalance: **{money(balance_now)}**")
+    await interaction.followup.send(f"🃏 **High / Low**\nFirst: **{first}** → Next: **{second}**\n{result}\nBalance: **{money(balance_now)}**")
 
 @bot.tree.command(name="blackjack",description="Play a quick one-round blackjack")
 @app_commands.describe(bet="WC to bet")
@@ -983,7 +984,7 @@ async def blackjack(interaction,bet:int):
     else:
         with SessionLocal() as db: balance_now=account(db,interaction.user.id).balance
         result=f"💸 You lost {money(bet)}."
-    await interaction.response.send_message(f"🃏 **Blackjack**\nYour hand: **{player}** = **{ps}**\nDealer: **{dealer}** = **{ds}**\n{result}\nBalance: **{money(balance_now)}**")
+    await interaction.followup.send(f"🃏 **Blackjack**\nYour hand: **{player}** = **{ps}**\nDealer: **{dealer}** = **{ds}**\n{result}\nBalance: **{money(balance_now)}**")
 
 @bot.tree.command(name="mines",description="Play a risky one-click mines round")
 @app_commands.describe(bet="WC to bet")
@@ -992,7 +993,7 @@ async def mines(interaction,bet:int):
     safe=random.random()<0.45; multiplier=random.choice((1.5,1.75,2.0,2.5,3.0)) if safe else 0
     payout=int(bet*multiplier) if safe else 0; balance_now=await finish_bet(interaction.user.id,payout)
     result=f"💎 Safe! Payout {money(payout)}." if safe else f"💥 Mine hit! You lost {money(bet)}."
-    await interaction.response.send_message(f"💣 **Mines**\n{result}\nBalance: **{money(balance_now)}**")
+    await interaction.followup.send(f"💣 **Mines**\n{result}\nBalance: **{money(balance_now)}**")
 
 @bot.tree.command(name="rob",description="Risk trying to rob another user's wallet")
 @app_commands.describe(user="User to rob")
@@ -1041,17 +1042,20 @@ async def streak(interaction):
 
 @bot.tree.command(name="globalxp",description="View your global XP")
 async def globalxp(interaction):
+    await interaction.response.defer(ephemeral=True)
     with SessionLocal() as db: p=db.get(PlayerProgress,interaction.user.id)
     await interaction.followup.send(f"🌲 Global XP: **{p.xp:,}** • Level **{p.level}** • Messages **{p.messages:,}**" if p else "You have not earned global XP yet.")
 
 @bot.tree.command(name="profile",description="View your WoodsClub profile")
 async def profile(interaction):
+    await interaction.response.defer(ephemeral=True)
     with SessionLocal() as db:
         p=db.get(PlayerProgress,interaction.user.id); a=account(db,interaction.user.id); count=db.query(UserAchievement).filter_by(user_id=interaction.user.id).count(); db.commit()
     await interaction.followup.send(f"🌲 **WoodsClub Profile**\nXP: **{p.xp if p else 0:,}** • Level: **{p.level if p else 1}**\nAchievements: **{count}**\nWallet: **{money(a.balance)}**")
 
 @bot.tree.command(name="achievements",description="View WoodsClub achievements")
 async def achievements(interaction):
+    await interaction.response.defer(ephemeral=True)
     with SessionLocal() as db:
         ach=db.query(Achievement).all(); unlocked={x.achievement_id for x in db.query(UserAchievement).filter_by(user_id=interaction.user.id).all()}
     lines=[f"{'✅' if a.id in unlocked else '🔒'} **{a.name}** — {a.description}" for a in ach]
@@ -1070,6 +1074,7 @@ async def chest(interaction):
 
 @bot.tree.command(name="global-leaderboard",description="View global WoodsClub XP rankings")
 async def global_leaderboard(interaction):
+    await interaction.response.defer(ephemeral=False)
     with SessionLocal() as db: rows=db.query(PlayerProgress).order_by(PlayerProgress.xp.desc()).limit(10).all()
     await interaction.followup.send("🌎 **Global XP Leaderboard**\n"+"\n".join(f"**{i}.** <@{p.user_id}> — Level {p.level} • {p.xp:,} XP" for i,p in enumerate(rows,1)) if rows else "No global XP data yet.")
 
