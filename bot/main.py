@@ -84,7 +84,7 @@ def _award_phase1_xp_sync(user_id):
     _phase1_last[user_id]=now
     with SessionLocal() as db:
         p=db.get(PlayerProgress,user_id) or PlayerProgress(user_id=user_id)
-        db.add(p); p.xp+=10; p.messages+=1; p.level=max(1,1+p.xp//100)
+        db.add(p); p.xp = (p.xp or 0) + 10; p.messages = (p.messages or 0) + 1; p.level=max(1,1+p.xp//100)
         for ach in db.query(Achievement).all():
             if db.query(UserAchievement).filter_by(user_id=user_id,achievement_id=ach.id).first(): continue
             ok=((ach.code=="first_steps" and p.messages>=1) or (ach.code=="woods_explorer" and p.xp>=100) or (ach.code=="woods_member" and p.messages>=7) or (ach.code=="active_member" and p.messages>=100) or (ach.code=="community_builder" and p.xp>=500) or (ach.code=="woods_warrior" and p.level>=10) or (ach.code=="woods_legend" and p.level>=25) or (ach.code=="forest_master" and p.xp>=10000))
@@ -1496,7 +1496,11 @@ async def channelinfo(interaction,channel:discord.TextChannel|None=None):
 @app_commands.describe(title="Announcement title",message="Announcement message",role="Optional role to ping",channel="Target text channel")
 @guild_only()
 async def announce(interaction,title:str,message:str,role:discord.Role|None=None,channel:discord.TextChannel|None=None):
-    await interaction.response.defer()
+    try:
+        await interaction.response.defer()
+    except discord.NotFound:
+        log.warning("Announcement interaction expired before acknowledgement guild=%s user=%s", getattr(interaction.guild, "id", None), getattr(interaction.user, "id", None))
+        return
     if not isinstance(interaction.user,discord.Member) or not (interaction.user.guild_permissions.manage_guild or interaction.user.guild_permissions.administrator): return await send_interaction(interaction,"You need Manage Server or Administrator permission.",ephemeral=True)
     channel=channel or interaction.channel
     if role and role.guild.id != interaction.guild.id: return await send_interaction(interaction,"The selected role must belong to this server.",ephemeral=True)
