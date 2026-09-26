@@ -24,6 +24,16 @@ MAX_REPLY = 1800
 histories = defaultdict(lambda: deque(maxlen=MAX_HISTORY))
 last_calls = {}
 
+AI_MENTION_PATTERN = re.compile(r"<@&\d+>|@everyone|@here", re.IGNORECASE)
+
+
+def sanitize_ai_response(text):
+    """Prevent AI-generated responses from creating Discord-wide or role mentions."""
+    if not text:
+        return text
+    return AI_MENTION_PATTERN.sub("role", text)
+
+
 
 def premium(uid):
     try:
@@ -101,7 +111,7 @@ async def ask(system, prompt, history=None, tokens=700):
         if not answer:
             log.warning("FRIDAY returned an empty response")
             return None
-        return answer[:MAX_REPLY]
+        return sanitize_ai_response(answer[:MAX_REPLY])
     except Exception:
         log.exception("FRIDAY Groq request failed (model=%s)", MODEL)
         return None
