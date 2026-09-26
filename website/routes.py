@@ -241,7 +241,9 @@ def dashboard():
         acct = db.get(EconomyAccount, u["id"])
         rank = None
         if acct:
-            rank = db.query(EconomyAccount).filter(EconomyAccount.balance > acct.balance).count() + 1
+            rank = db.query(EconomyAccount).filter(
+                (EconomyAccount.balance + EconomyAccount.bank) > (acct.balance + acct.bank)
+            ).count() + 1
         level = db.query(LevelProfile).filter_by(user_id=u["id"]).order_by(LevelProfile.level.desc()).first()
         shop_count = db.query(ShopItem).count()
         premium_row = db.get(PremiumUser, u["id"])
@@ -258,7 +260,12 @@ def global_leaderboard():
     # Discord identity data is cached in users so a global leaderboard does not
     # make a Discord API request for every row on every page load.
     with SessionLocal() as db:
-        rows = db.query(EconomyAccount).order_by(EconomyAccount.balance.desc()).limit(100).all()
+        # Global economy leaderboard is ranked by the user's total network wealth:
+        # Wallet + Bank. Keep the individual balances available for display.
+        rows = db.query(EconomyAccount).order_by(
+            (EconomyAccount.balance + EconomyAccount.bank).desc(),
+            EconomyAccount.user_id.asc(),
+        ).limit(100).all()
         ids = [int(x.user_id) for x in rows]
         users = {x.id: x for x in db.query(User).filter(User.id.in_(ids)).all()} if ids else {}
         now = datetime.now(timezone.utc)
