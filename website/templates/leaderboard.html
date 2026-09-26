@@ -1,1 +1,55 @@
-{% extends 'base.html' %}{% block title %}{{title}} — WoodsClub{% endblock %}{% block content %}<div class="page-head"><a class="crumb" href="{% if guild %}{{url_for('main.server',gid=guild.id)}}{% else %}{{url_for('main.dashboard')}}{% endif %}">← Back</a><div class="eyebrow">RANKINGS</div><h1>{{title}}</h1><p>{{subtitle}}</p></div><section class="leader-hero"><div class="podium second"><small>#2</small><b>Top community</b></div><div class="podium first"><small>#1</small><b>Global champion</b><span>✦</span></div><div class="podium third"><small>#3</small><b>Top community</b></div></section><div class="table-card"><table><thead><tr><th>Rank</th><th>Member</th><th>{% if global_board %}Wallet{% else %}Level{% endif %}</th><th>{% if global_board %}Bank{% else %}XP{% endif %}</th></tr></thead><tbody>{% for row in rows %}{% set u=users.get(row.user_id) %}<tr><td><strong class="rank-no">{{loop.index}}</strong></td><td><div class="member-cell"><img src="https://cdn.discordapp.com/avatars/{{row.user_id}}/{{u.avatar if u and u.avatar else '0'}}.png?size=64" onerror="this.src='https://cdn.discordapp.com/embed/avatars/0.png'"><span><b>{{u.username if u else 'Member '+row.user_id|string}}</b><small>{{row.user_id}}</small></span></div></td><td><b>{% if global_board %}{{'{:,}'.format(row.balance)}} WC{% else %}Level {{row.level}}{% endif %}</b></td><td>{% if global_board %}{{'{:,}'.format(row.bank)}} WC{% else %}{{row.xp}} XP{% endif %}</td></tr>{% else %}<tr><td colspan="4"><div class="empty">No ranking data yet.</div></td></tr>{% endfor %}</tbody></table></div>{% endblock %}
+{% extends 'base.html' %}
+{% block title %}{{title}} — WoodsClub{% endblock %}
+{% block content %}
+<div class="page-head">
+  <a class="crumb" href="{% if guild %}{{url_for('main.server',gid=guild.id)}}{% else %}{{url_for('main.dashboard')}}{% endif %}">← Back</a>
+  <div class="eyebrow">RANKINGS</div>
+  <h1>{{title}}</h1>
+  <p>{{subtitle}}</p>
+</div>
+
+<section class="leader-hero">
+  <div class="podium second"><small>#2</small><b>Top community</b></div>
+  <div class="podium first"><small>#1</small><b>Global champion</b><span>✦</span></div>
+  <div class="podium third"><small>#3</small><b>Top community</b></div>
+</section>
+
+<div class="table-card">
+  <table>
+    <thead>
+      <tr>
+        <th>Rank</th>
+        <th>Member</th>
+        <th>{% if global_board %}Wallet{% else %}Level{% endif %}</th>
+        <th>{% if global_board %}Bank{% else %}XP{% endif %}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+        {% set u=users.get(row.user_id) %}
+        {% if u and u.avatar %}
+          {% set avatar_src='https://cdn.discordapp.com/avatars/' ~ u.id|string ~ '/' ~ u.avatar ~ '.png?size=64' %}
+        {% else %}
+          {% set avatar_index=((row.user_id // 4194304) % 6) %}
+          {% set avatar_src='https://cdn.discordapp.com/embed/avatars/' ~ avatar_index|string ~ '.png?size=64' %}
+        {% endif %}
+        <tr>
+          <td><strong class="rank-no">{{loop.index}}</strong></td>
+          <td>
+            <div class="member-cell">
+              <img src="{{avatar_src}}" alt="{{u.username if u else 'Discord Member'}}" loading="lazy">
+              <span>
+                <b>{{u.username if u else 'Discord Member'}}</b>
+              </span>
+            </div>
+          </td>
+          <td><b>{% if global_board %}{{'{:,}'.format(row.balance)}} WC{% else %}Level {{row.level}}{% endif %}</b></td>
+          <td>{% if global_board %}{{'{:,}'.format(row.bank)}} WC{% else %}{{row.xp}} XP{% endif %}</td>
+        </tr>
+      {% else %}
+        <tr><td colspan="4"><div class="empty">No ranking data yet.</div></td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}
