@@ -665,17 +665,17 @@ async def help_cmd(interaction):
     e.add_field(name="Management",value=f"Server configuration is website-first: {WOODSCLUB_WEB}\nUse /setup anytime for the onboarding card.",inline=False)
     e.add_field(name="Resources",value=f"[📚 Documentation]({WOODSCLUB_DOCS}) • [🛡️ Support]({WOODSCLUB_SUPPORT}) • [◉ Status]({WOODSCLUB_STATUS})",inline=False)
     e.set_footer(text="WoodsClub • Made by Himanshu")
-    await send_interaction(embed=e,ephemeral=True)
+    await send_interaction(interaction,embed=e,ephemeral=True)
 
 @bot.tree.command(name="ping",description="Check WoodsClub latency")
 async def ping(interaction):
     await interaction.response.defer()
-    await send_interaction(f"🏓 {round(bot.latency*1000)}ms")
+    await send_interaction(interaction,f"🏓 {round(bot.latency*1000)}ms")
 
 @bot.tree.command(name="balance",description="View your global WoodsClub wallet")
 async def balance(interaction):
     await interaction.response.defer()
-    with SessionLocal() as db: a=account(db,interaction.user.id); db.commit(); await send_interaction(f"💰 **Global Wallet**\nWallet: **{money(a.balance)}**\nBank: **{money(a.bank)}**")
+    with SessionLocal() as db: a=account(db,interaction.user.id); db.commit(); await send_interaction(interaction,f"💰 **Global Wallet**\nWallet: **{money(a.balance)}**\nBank: **{money(a.bank)}**")
 
 @bot.tree.command(name="daily",description="Claim your global daily reward and build your streak")
 async def daily(interaction):
@@ -684,7 +684,7 @@ async def daily(interaction):
         a=account(db,interaction.user.id); now=datetime.now(timezone.utc); s=db.get(DailyStreak,interaction.user.id)
         if a.last_daily and now-a.last_daily<timedelta(hours=24):
             remaining=int((timedelta(hours=24)-(now-a.last_daily)).total_seconds())
-            return await send_interaction(f"⏳ Daily is ready in {cooldown_text(max(1,remaining))}.",ephemeral=True)
+            return await send_interaction(interaction,f"⏳ Daily is ready in {cooldown_text(max(1,remaining))}.",ephemeral=True)
         if not s:
             s=DailyStreak(user_id=interaction.user.id,streak=0,best_streak=0); db.add(s)
         if s.last_claim and now-s.last_claim<=timedelta(hours=48): s.streak+=1
@@ -695,36 +695,36 @@ async def daily(interaction):
         a.balance+=reward; a.last_daily=now; s.last_claim=now; db.commit()
         balance_now=a.balance; streak_now=s.streak
     bonus=" 🎉 7-day milestone bonus included!" if streak_now%7==0 else ""
-    await send_interaction(f"🔥 **Daily Streak: {streak_now} days**\n✨ You received **{money(reward)}**.{bonus}\nGlobal balance: **{money(balance_now)}**")
+    await send_interaction(interaction,f"🔥 **Daily Streak: {streak_now} days**\n✨ You received **{money(reward)}**.{bonus}\nGlobal balance: **{money(balance_now)}**")
 
 @bot.tree.command(name="weekly",description="Claim your global weekly reward")
 async def weekly(interaction):
     await interaction.response.defer()
     with SessionLocal() as db:
         a=account(db,interaction.user.id); now=datetime.now(timezone.utc)
-        if a.last_weekly and now-a.last_weekly<timedelta(days=7): return await send_interaction("⏳ Your weekly reward is still cooling down.",ephemeral=True)
+        if a.last_weekly and now-a.last_weekly<timedelta(days=7): return await send_interaction(interaction,"⏳ Your weekly reward is still cooling down.",ephemeral=True)
         reward=random.randint(1500,3000); a.balance+=reward; a.last_weekly=now; db.commit()
-    await send_interaction(f"🌟 You received **{money(reward)}**.")
+    await send_interaction(interaction,f"🌟 You received **{money(reward)}**.")
 
 @bot.tree.command(name="work",description="Work for global currency")
 async def work(interaction):
     await interaction.response.defer()
     with SessionLocal() as db:
         a=account(db,interaction.user.id); now=datetime.now(timezone.utc)
-        if a.last_work and now-a.last_work<timedelta(hours=1): return await send_interaction("⏳ You can work again in about an hour.",ephemeral=True)
+        if a.last_work and now-a.last_work<timedelta(hours=1): return await send_interaction(interaction,"⏳ You can work again in about an hour.",ephemeral=True)
         reward=random.randint(80,220); a.balance+=reward; a.last_work=now; db.commit()
-    await send_interaction(f"🧰 You worked and earned **{money(reward)}**.")
+    await send_interaction(interaction,f"🧰 You worked and earned **{money(reward)}**.")
 
 @bot.tree.command(name="pay",description="Pay another user from your global wallet")
 @app_commands.describe(user="Recipient",amount="Amount")
 async def pay(interaction,user:discord.User,amount:int):
     await interaction.response.defer()
-    if amount<=0:return await send_interaction("Amount must be positive.",ephemeral=True)
+    if amount<=0:return await send_interaction(interaction,"Amount must be positive.",ephemeral=True)
     with SessionLocal() as db:
         a=account(db,interaction.user.id); b=account(db,user.id)
-        if a.balance<amount:return await send_interaction("You do not have enough global currency.",ephemeral=True)
+        if a.balance<amount:return await send_interaction(interaction,"You do not have enough global currency.",ephemeral=True)
         a.balance-=amount; b.balance+=amount; db.commit()
-    await send_interaction(f"💸 {interaction.user.mention} paid {user.mention} **{money(amount)}**.")
+    await send_interaction(interaction,f"💸 {interaction.user.mention} paid {user.mention} **{money(amount)}**.")
 
 class ShopBrowser(discord.ui.View):
     def __init__(self, items):
@@ -904,26 +904,26 @@ async def inventory(interaction):
     await interaction.response.defer()
     with SessionLocal() as db:
         rows=db.query(InventoryItem).filter_by(user_id=interaction.user.id).all(); items={x.id:x for x in db.query(ShopItem).all()}
-    if not rows:return await send_interaction("Your global inventory is empty.")
-    await send_interaction("🎒 **Global Inventory**\n"+"\n".join(f"• {items[r.item_id].name} × {r.quantity}" for r in rows if r.item_id in items))
+    if not rows:return await send_interaction(interaction,"Your global inventory is empty.")
+    await send_interaction(interaction,"🎒 **Global Inventory**\n"+"\n".join(f"• {items[r.item_id].name} × {r.quantity}" for r in rows if r.item_id in items))
 
 @bot.tree.command(name="rank",description="View your server XP rank")
 @guild_only()
 async def rank(interaction):
     await interaction.response.defer()
     with SessionLocal() as db:p=db.get(LevelProfile,(interaction.guild.id,interaction.user.id))
-    if not p:return await send_interaction("You haven't earned XP here yet.")
-    await send_interaction(f"🏆 **{interaction.user.display_name}** • Level **{p.level}** • **{p.xp} XP** • {p.messages} messages")
+    if not p:return await send_interaction(interaction,"You haven't earned XP here yet.")
+    await send_interaction(interaction,f"🏆 **{interaction.user.display_name}** • Level **{p.level}** • **{p.xp} XP** • {p.messages} messages")
 
 @bot.tree.command(name="leaderboard",description="View the server XP leaderboard")
 @guild_only()
 async def leaderboard(interaction):
     await interaction.response.defer()
     with SessionLocal() as db: rows=db.query(LevelProfile).filter_by(guild_id=interaction.guild.id).order_by(LevelProfile.level.desc(),LevelProfile.xp.desc()).limit(10).all()
-    if not rows:return await send_interaction("No server XP data yet.")
+    if not rows:return await send_interaction(interaction,"No server XP data yet.")
     lines=[]
     for i,p in enumerate(rows,1): lines.append(f"**{i}.** <@{p.user_id}> — Level {p.level} • {p.xp} XP")
-    await send_interaction("🏆 **Server Leaderboard**\n"+"\n".join(lines))
+    await send_interaction(interaction,"🏆 **Server Leaderboard**\n"+"\n".join(lines))
 
 async def mod_check(interaction):
     if not interaction.guild or not isinstance(interaction.user,discord.Member) or not interaction.user.guild_permissions.moderate_members:
@@ -938,7 +938,7 @@ async def warn(interaction,member:discord.Member,reason:str="No reason provided"
     await interaction.response.defer()
     if not await mod_check(interaction):return
     with SessionLocal() as db:db.add(Warning(guild_id=interaction.guild.id,user_id=member.id,moderator_id=interaction.user.id,reason=reason));db.commit()
-    await send_interaction(f"⚠️ {member.mention} warned. **{reason}**")
+    await send_interaction(interaction,f"⚠️ {member.mention} warned. **{reason}**")
 
 @bot.tree.command(name="warnings",description="View member warnings")
 @app_commands.describe(member="Member")
@@ -947,7 +947,7 @@ async def warnings(interaction,member:discord.Member):
     await interaction.response.defer()
     if not await mod_check(interaction):return
     with SessionLocal() as db: rows=db.query(Warning).filter_by(guild_id=interaction.guild.id,user_id=member.id).order_by(Warning.created_at.desc()).limit(10).all()
-    await send_interaction("\n".join(f"• {x.reason}" for x in rows) if rows else "No warnings.",ephemeral=True)
+    await send_interaction(interaction,"\n".join(f"• {x.reason}" for x in rows) if rows else "No warnings.",ephemeral=True)
 
 @bot.tree.command(name="timeout",description="Timeout a member")
 @app_commands.describe(member="Member",minutes="Duration")
@@ -955,29 +955,29 @@ async def warnings(interaction,member:discord.Member):
 async def timeout(interaction,member:discord.Member,minutes:int):
     await interaction.response.defer()
     if not await mod_check(interaction):return
-    if minutes<1 or minutes>40320:return await send_interaction("Duration must be between 1 minute and 28 days.",ephemeral=True)
-    await member.timeout(timedelta(minutes=minutes),reason=f"WoodsClub by {interaction.user}"); await send_interaction(f"⏱️ {member.mention} timed out for {minutes} minutes.")
+    if minutes<1 or minutes>40320:return await send_interaction(interaction,"Duration must be between 1 minute and 28 days.",ephemeral=True)
+    await member.timeout(timedelta(minutes=minutes),reason=f"WoodsClub by {interaction.user}"); await send_interaction(interaction,f"⏱️ {member.mention} timed out for {minutes} minutes.")
 
 @bot.tree.command(name="untimeout",description="Remove a timeout")
 @guild_only()
 async def untimeout(interaction,member:discord.Member):
     await interaction.response.defer()
     if not await mod_check(interaction):return
-    await member.timeout(None,reason=f"WoodsClub by {interaction.user}"); await send_interaction(f"✅ Timeout removed for {member.mention}.")
+    await member.timeout(None,reason=f"WoodsClub by {interaction.user}"); await send_interaction(interaction,f"✅ Timeout removed for {member.mention}.")
 
 @bot.tree.command(name="kick",description="Kick a member")
 @guild_only()
 async def kick(interaction,member:discord.Member,reason:str="No reason provided"):
     await interaction.response.defer()
     if not await mod_check(interaction):return
-    await member.kick(reason=reason); await send_interaction(f"👢 Kicked **{member}**.")
+    await member.kick(reason=reason); await send_interaction(interaction,f"👢 Kicked **{member}**.")
 
 @bot.tree.command(name="ban",description="Ban a member")
 @guild_only()
 async def ban(interaction,member:discord.Member,reason:str="No reason provided"):
     await interaction.response.defer()
     if not await mod_check(interaction):return
-    await member.ban(reason=reason,delete_message_days=0); await send_interaction(f"🔨 Banned **{member}**.")
+    await member.ban(reason=reason,delete_message_days=0); await send_interaction(interaction,f"🔨 Banned **{member}**.")
 
 @bot.tree.command(name="unban",description="Unban a user by ID")
 @guild_only()
@@ -985,16 +985,16 @@ async def unban(interaction,user_id:str):
     await interaction.response.defer()
     if not await mod_check(interaction):return
     try: uid=int(user_id); await interaction.guild.unban(discord.Object(uid),reason=f"WoodsClub by {interaction.user}")
-    except (ValueError,discord.HTTPException): return await send_interaction("Unable to unban that user.",ephemeral=True)
-    await send_interaction(f"✅ Unbanned `{uid}`.")
+    except (ValueError,discord.HTTPException): return await send_interaction(interaction,"Unable to unban that user.",ephemeral=True)
+    await send_interaction(interaction,f"✅ Unbanned `{uid}`.")
 
 @bot.tree.command(name="purge",description="Delete recent messages")
 @app_commands.describe(amount="1-100")
 @guild_only()
 async def purge(interaction,amount:int):
     if not await mod_check(interaction):return
-    if amount<1 or amount>100:return await send_interaction("Amount must be 1-100.",ephemeral=True)
-    if not isinstance(interaction.channel,discord.TextChannel):return await send_interaction("This command needs a text channel.",ephemeral=True)
+    if amount<1 or amount>100:return await send_interaction(interaction,"Amount must be 1-100.",ephemeral=True)
+    if not isinstance(interaction.channel,discord.TextChannel):return await send_interaction(interaction,"This command needs a text channel.",ephemeral=True)
     await interaction.response.defer(ephemeral=True); deleted=await interaction.channel.purge(limit=amount); await interaction.followup.send(f"🧹 Deleted {len(deleted)} messages.",ephemeral=True)
 
 # ---------------------------------------------------------------------------
@@ -1019,12 +1019,12 @@ async def money_add(interaction, user: discord.User, amount: int):
     await interaction.response.defer()
     if not await owner_money_check(interaction): return
     if amount <= 0:
-        return await send_interaction("Amount must be greater than 0.", ephemeral=True)
+        return await send_interaction(interaction,"Amount must be greater than 0.", ephemeral=True)
     with SessionLocal() as db:
         a=account(db,user.id); a.balance += amount
         db.add(AuditLog(guild_id=interaction.guild.id if interaction.guild else None, actor_id=interaction.user.id, action="money_add", details=f"recipient={user.id};amount={amount}"))
         db.commit(); new_balance=a.balance
-    await send_interaction(f"💰 Added **{money(amount)}** to {user.mention}. New wallet balance: **{money(new_balance)}**")
+    await send_interaction(interaction,f"💰 Added **{money(amount)}** to {user.mention}. New wallet balance: **{money(new_balance)}**")
 
 @money_group.command(name="remove", description="Remove global WC from a user (owner only)")
 @app_commands.describe(user="User whose WC is removed", amount="Amount of WC to remove")
@@ -1103,7 +1103,7 @@ async def coinflip(interaction, bet:int, choice:str):
     await interaction.response.defer()
     choice=choice.lower().strip()
     if choice not in ("heads","tails"):
-        return await send_interaction("Choice must be heads or tails.",ephemeral=True)
+        return await send_interaction(interaction,"Choice must be heads or tails.",ephemeral=True)
     if not await take_bet(interaction,bet,"coinflip",30): return
     result=random.choice(("heads","tails"))
     if result==choice:
@@ -1145,7 +1145,7 @@ async def highlow(interaction,bet:int,guess:str):
     await interaction.response.defer()
     guess=guess.lower().strip()
     if guess not in ("higher","lower"):
-        return await send_interaction("Guess must be higher or lower.",ephemeral=True)
+        return await send_interaction(interaction,"Guess must be higher or lower.",ephemeral=True)
     if not await take_bet(interaction,bet,"highlow",30): return
     first=random.randint(1,13); second=random.randint(1,13)
     won=(second>first and guess=="higher") or (second<first and guess=="lower")
@@ -1188,7 +1188,7 @@ async def mines(interaction,bet:int):
 @app_commands.describe(user="User to rob")
 async def rob(interaction,user:discord.User):
     if user.id==interaction.user.id or user.bot:
-        return await send_interaction("Choose another human user.",ephemeral=True)
+        return await send_interaction(interaction,"Choose another human user.",ephemeral=True)
     await interaction.response.defer()
     with SessionLocal() as db:
 
@@ -1209,25 +1209,25 @@ async def rob(interaction,user:discord.User):
 async def duel(interaction,user:discord.User,bet:int):
     await interaction.response.defer()
     if user.bot or user.id==interaction.user.id:
-        return await send_interaction("Choose another human user.",ephemeral=True)
+        return await send_interaction(interaction,"Choose another human user.",ephemeral=True)
     if not valid_bet(bet):
-        return await send_interaction("Bet must be between 1 and 1,000,000 WC.",ephemeral=True)
+        return await send_interaction(interaction,"Bet must be between 1 and 1,000,000 WC.",ephemeral=True)
     with SessionLocal() as db:
         remaining=cooldown_remaining(db,interaction.user.id,"duel",60)
-        if remaining:return await send_interaction(f"⏳ Try again in {cooldown_text(remaining)}.",ephemeral=True)
+        if remaining:return await send_interaction(interaction,f"⏳ Try again in {cooldown_text(remaining)}.",ephemeral=True)
         a=account(db,interaction.user.id); b=account(db,user.id)
-        if a.balance<bet or b.balance<bet:return await send_interaction("Both players need enough WC for the wager.",ephemeral=True)
+        if a.balance<bet or b.balance<bet:return await send_interaction(interaction,"Both players need enough WC for the wager.",ephemeral=True)
         a.balance-=bet; b.balance-=bet; set_cooldown(db,interaction.user.id,"duel")
         winner_id=random.choice((interaction.user.id,user.id)); winner=account(db,winner_id); winner.balance+=bet*2; db.commit(); winner_balance=winner.balance
-    await send_interaction(f"⚔️ **WC Duel**\n{interaction.user.mention} vs {user.mention}\n🏆 Winner: <@{winner_id}>\nPrize: **{money(bet*2)}**\nWinner balance: **{money(winner_balance)}**")
+    await send_interaction(interaction,f"⚔️ **WC Duel**\n{interaction.user.mention} vs {user.mention}\n🏆 Winner: <@{winner_id}>\nPrize: **{money(bet*2)}**\nWinner balance: **{money(winner_balance)}**")
 
 @bot.tree.command(name="streak",description="View your daily reward streak")
 async def streak(interaction):
     await interaction.response.defer()
     with SessionLocal() as db:
         s=db.get(DailyStreak,interaction.user.id)
-        if not s:return await send_interaction("🔥 You have no active daily streak yet.")
-        await send_interaction(f"🔥 **Daily Streak**\nCurrent: **{s.streak} days**\nBest: **{s.best_streak} days**")
+        if not s:return await send_interaction(interaction,"🔥 You have no active daily streak yet.")
+        await send_interaction(interaction,f"🔥 **Daily Streak**\nCurrent: **{s.streak} days**\nBest: **{s.best_streak} days**")
 
 
 
@@ -1281,7 +1281,7 @@ async def serverinfo(interaction):
     e.add_field(name="Owner",value=f"<@{g.owner_id}>" if g.owner_id else "Unknown",inline=True)
     e.add_field(name="Server ID",value=str(g.id),inline=True)
     if g.icon: e.set_thumbnail(url=g.icon.url)
-    await send_interaction(embed=e)
+    await send_interaction(interaction,embed=e)
 
 @bot.tree.command(name="avatar",description="View a user's avatar")
 @app_commands.describe(user="User")
@@ -1289,7 +1289,7 @@ async def avatar(interaction,user:discord.User|None=None):
     await interaction.response.defer()
     user=user or interaction.user
     e=discord.Embed(title=f"{user.display_name}'s Avatar",color=0x8b5cf6); e.set_image(url=user.display_avatar.url)
-    await send_interaction(embed=e)
+    await send_interaction(interaction,embed=e)
 
 @bot.tree.command(name="userinfo",description="Show Discord user information")
 @app_commands.describe(user="User")
@@ -1299,7 +1299,7 @@ async def userinfo(interaction,user:discord.Member|None=None):
     e=discord.Embed(title=f"👤 {user.display_name}",color=0x8b5cf6); e.set_thumbnail(url=user.display_avatar.url)
     e.add_field(name="User ID",value=str(user.id),inline=True); e.add_field(name="Account",value=f"<t:{int(user.created_at.timestamp())}:R>",inline=True)
     if isinstance(user,discord.Member): e.add_field(name="Joined",value=f"<t:{int(user.joined_at.timestamp())}:R>" if user.joined_at else "Unknown",inline=True); e.add_field(name="Roles",value=str(max(0,len(user.roles)-1)),inline=True)
-    await send_interaction(embed=e)
+    await send_interaction(interaction,embed=e)
 
 @bot.tree.command(name="roleinfo",description="Show information about a server role")
 @app_commands.describe(role="Role")
@@ -1308,7 +1308,7 @@ async def roleinfo(interaction,role:discord.Role):
     await interaction.response.defer()
     e=discord.Embed(title=f"🎭 {role.name}",color=role.color.value or 0x8b5cf6)
     e.add_field(name="Role ID",value=str(role.id),inline=True); e.add_field(name="Position",value=str(role.position),inline=True); e.add_field(name="Members",value=str(len(role.members)),inline=True); e.add_field(name="Mentionable",value=str(role.mentionable),inline=True)
-    await send_interaction(embed=e)
+    await send_interaction(interaction,embed=e)
 
 @bot.tree.command(name="channelinfo",description="Show information about a text channel")
 @app_commands.describe(channel="Text channel")
@@ -1317,19 +1317,19 @@ async def channelinfo(interaction,channel:discord.TextChannel|None=None):
     await interaction.response.defer()
     channel=channel or interaction.channel
     e=discord.Embed(title=f"💬 #{channel.name}",color=0x8b5cf6); e.add_field(name="Channel ID",value=str(channel.id),inline=True); e.add_field(name="Category",value=channel.category.name if channel.category else "None",inline=True); e.add_field(name="NSFW",value=str(channel.is_nsfw()),inline=True)
-    await send_interaction(embed=e)
+    await send_interaction(interaction,embed=e)
 
 @bot.tree.command(name="announce",description="Send an announcement to a selected channel")
 @app_commands.describe(title="Announcement title",message="Announcement message",role="Optional role to ping",channel="Target text channel")
 @guild_only()
 async def announce(interaction,title:str,message:str,role:discord.Role|None=None,channel:discord.TextChannel|None=None):
     await interaction.response.defer()
-    if not isinstance(interaction.user,discord.Member) or not (interaction.user.guild_permissions.manage_guild or interaction.user.guild_permissions.administrator): return await send_interaction("You need Manage Server or Administrator permission.",ephemeral=True)
+    if not isinstance(interaction.user,discord.Member) or not (interaction.user.guild_permissions.manage_guild or interaction.user.guild_permissions.administrator): return await send_interaction(interaction,"You need Manage Server or Administrator permission.",ephemeral=True)
     channel=channel or interaction.channel
-    if role and role.guild.id != interaction.guild.id: return await send_interaction("The selected role must belong to this server.",ephemeral=True)
+    if role and role.guild.id != interaction.guild.id: return await send_interaction(interaction,"The selected role must belong to this server.",ephemeral=True)
     e=discord.Embed(title=title[:256],description=message[:4096],color=0x8b5cf6,timestamp=datetime.now(timezone.utc)); e.set_footer(text="WoodsClub • Made by Himanshu")
     await channel.send(content=role.mention if role else None,embed=e,allowed_mentions=discord.AllowedMentions(roles=True))
-    await send_interaction(f"📢 Announcement sent to {channel.mention}.",ephemeral=True)
+    await send_interaction(interaction,f"📢 Announcement sent to {channel.mention}.",ephemeral=True)
 
 
 @bot.tree.command(name="suggest",description="Send a community suggestion")
@@ -1345,7 +1345,7 @@ async def suggest(interaction,content:str):
         ch=interaction.guild.get_channel(channel_id)
         if ch:
             e=discord.Embed(title="New WoodsClub Suggestion",description=content,color=0x8b5cf6);e.set_footer(text=f"Suggestion #{row.id} • {interaction.user}");await ch.send(embed=e)
-    await send_interaction(f"💡 Suggestion #{row.id} submitted.",ephemeral=True)
+    await send_interaction(interaction,f"💡 Suggestion #{row.id} submitted.",ephemeral=True)
 
 @bot.tree.command(name="poll",description="Create a simple community poll")
 @app_commands.describe(question="Question",options="Options separated by |")
@@ -1353,12 +1353,12 @@ async def suggest(interaction,content:str):
 async def poll(interaction,question:str,options:str):
     await interaction.response.defer()
     opts=[x.strip() for x in options.split("|") if x.strip()][:10]
-    if len(opts)<2:return await send_interaction("Provide at least two options separated by `|`.",ephemeral=True)
+    if len(opts)<2:return await send_interaction(interaction,"Provide at least two options separated by `|`.",ephemeral=True)
     text="\n".join(f"{i+1}. {x}" for i,x in enumerate(opts))
     e=discord.Embed(title=question,description=text,color=0x38bdf8);e.set_footer(text="WoodsClub Poll")
     msg=await interaction.channel.send(embed=e)
     with SessionLocal() as db: db.add(Poll(guild_id=interaction.guild.id,channel_id=interaction.channel.id,message_id=msg.id,question=question,options=opts,votes={}));db.commit()
-    await send_interaction("📊 Poll created.",ephemeral=True)
+    await send_interaction(interaction,"📊 Poll created.",ephemeral=True)
 
 @bot.tree.command(name="giveaway",description="Create an interactive giveaway")
 @app_commands.describe(
@@ -2203,7 +2203,7 @@ async def ticket_panel(interaction):
     if not isinstance(interaction.user, discord.Member) or not (
         interaction.user.guild_permissions.manage_guild or interaction.user.guild_permissions.administrator
     ):
-        return await send_interaction("You need Manage Server or Administrator permission.", ephemeral=True)
+        return await send_interaction(interaction,"You need Manage Server or Administrator permission.", ephemeral=True)
 
     await interaction.response.defer(ephemeral=True)
     with SessionLocal() as db:
@@ -2232,13 +2232,13 @@ async def ticket_panel(interaction):
 async def remind(interaction, minutes: int, message: str):
     await interaction.response.defer()
     if minutes < 1 or minutes > 10080:
-        return await send_interaction("Minutes must be between 1 and 10080 (7 days).", ephemeral=True)
+        return await send_interaction(interaction,"Minutes must be between 1 and 10080 (7 days).", ephemeral=True)
     when = datetime.now(timezone.utc) + timedelta(minutes=minutes)
     with SessionLocal() as db:
         db.add(Reminder(user_id=interaction.user.id, channel_id=interaction.channel.id if interaction.channel else 0,
                         message=message[:1000], remind_at=when, sent=False))
         db.commit()
-    await send_interaction(f"⏰ Reminder set for <t:{int(when.timestamp())}:R>.", ephemeral=True)
+    await send_interaction(interaction,f"⏰ Reminder set for <t:{int(when.timestamp())}:R>.", ephemeral=True)
 
 
 @bot.tree.command(name="birthday", description="Set your server birthday")
@@ -2247,11 +2247,11 @@ async def remind(interaction, minutes: int, message: str):
 async def birthday(interaction, month: int, day: int):
     await interaction.response.defer()
     if month < 1 or month > 12 or day < 1 or day > 31:
-        return await send_interaction("Please provide a valid month and day.", ephemeral=True)
+        return await send_interaction(interaction,"Please provide a valid month and day.", ephemeral=True)
     with SessionLocal() as db:
         db.merge(Birthday(guild_id=interaction.guild.id, user_id=interaction.user.id, month=month, day=day))
         db.commit()
-    await send_interaction(f"🎂 Birthday saved as **{month:02d}/{day:02d}**.", ephemeral=True)
+    await send_interaction(interaction,f"🎂 Birthday saved as **{month:02d}/{day:02d}**.", ephemeral=True)
 
 
 @bot.tree.command(name="event", description="Create a server event record")
@@ -2262,15 +2262,15 @@ async def event(interaction, title: str, minutes: int, description: str = ""):
     if not isinstance(interaction.user, discord.Member) or not (
         interaction.user.guild_permissions.manage_guild or interaction.user.guild_permissions.administrator
     ):
-        return await send_interaction("You need Manage Server or Administrator permission.", ephemeral=True)
+        return await send_interaction(interaction,"You need Manage Server or Administrator permission.", ephemeral=True)
     if minutes < 1 or minutes > 525600:
-        return await send_interaction("Minutes must be between 1 and 525600.", ephemeral=True)
+        return await send_interaction(interaction,"Minutes must be between 1 and 525600.", ephemeral=True)
     starts = datetime.now(timezone.utc) + timedelta(minutes=minutes)
     with SessionLocal() as db:
         db.add(Event(guild_id=interaction.guild.id, title=title[:200], description=description[:2000],
                      starts_at=starts, channel_id=interaction.channel.id if interaction.channel else None))
         db.commit()
-    await send_interaction(f"📅 Event **{title[:200]}** scheduled for <t:{int(starts.timestamp())}:F>.")
+    await send_interaction(interaction,f"📅 Event **{title[:200]}** scheduled for <t:{int(starts.timestamp())}:F>.")
 
 
 async def run():
