@@ -10,6 +10,7 @@ from shared.branding import BRAND, TAGLINE, FOOTER
 from shared.features import FEATURES
 from database.core import SessionLocal
 from database.models import *
+from .notifications import create_notification
 
 def login_required(view):
     @wraps(view)
@@ -995,6 +996,72 @@ def admin():
     with SessionLocal() as db:
         users=db.query(User).count(); premium=db.query(PremiumUser).count(); accounts=db.query(EconomyAccount).count(); items=db.query(ShopItem).order_by(ShopItem.name).all(); balance=sum(x.balance for x in db.query(EconomyAccount).all())
     return render_template("admin.html", **base_context(users=users,premium_count=premium,accounts=accounts,items=items,total_balance=balance))
+
+
+@bp.get("/admin/notifications")
+@bp.get("/admin/notifications/<audience>")
+def admin_notifications(audience="all"):
+    r = require_login()
+    if r: return r
+    if int(current_user()["id"]) != OWNER_ID: abort(403)
+    if audience not in {"all", "premium", "free"}:
+        abort(404)
+    with SessionLocal() as db:
+        total_devices = db.query(MobileDevice).filter(MobileDevice.active.is_(True)).count()
+        notification_count = db.query(AppNotification).count()
+        recent = db.query(AppNotification).order_by(AppNotification.created_at.desc()).limit(30).all()
+        premium_count = db.query(PremiumUser).count()
+        free_count = max(0, db.query(MobileDevice.user_id).distinct().count() - premium_count)
+    return render_template(
+        "admin_notifications.html",
+        **base_context(
+            audience=audience,
+            total_devices=total_devices,
+            notification_count=notification_count,
+            premium_count=premium_count,
+            free_count=free_count,
+            recent=recent,
+        ),
+    )
+
+
+@bp.post("/admin/notifications/send")
+def admin_notifications_send():
+    r = require_login()
+    if r: return r
+    if int(current_user()["id"]) != OWNER_ID: abort(403)
+    if request.form.get("csrf") != csrf_token(): abort(400)
+
+    audience = request.form.get("audience", "all")
+    if audience not in {"all", "premium", "free"}:
+        abort(400)
+
+    title = request.form.get("title", "").strip()
+    message = request.form.get("message", "").strip()
+    action_url = request.form.get("action_url", "").strip()[:500] or None
+
+    if not title or not message:
+        flash("Notification title and message are required.", "error")
+        return redirect(url_for("main.admin_notifications", audience=audience))
+
+    try:
+        notification_id, recipients, pushed = create_notification(
+            title=title,
+            message=message,
+            audience=audience,
+            category="owner_announcement",
+            created_by=int(current_user()["id"]),
+            action_url=action_url,
+        )
+        flash(
+            f"Notification #{notification_id} created for {recipients:,} eligible users. "
+            f"{pushed:,} device push notifications sent.",
+            "success",
+        )
+    except Exception:
+        log.exception("Owner notification send failed")
+        flash("The notification could not be sent. Check the server log.", "error")
+    return redirect(url_for("main.admin_notifications", audience=audience))
 
 
 @bp.get("/admin/support")
