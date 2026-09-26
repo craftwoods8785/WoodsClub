@@ -58,9 +58,18 @@ def icon_url(g):
 
 
 def avatar_url(user_id, avatar=None):
+    """
+    Return the current Discord CDN avatar URL for a user.
+
+    Discord animated avatars use GIFs; normal avatars use PNGs. If the
+    account has no custom avatar, use Discord's deterministic default avatar.
+    """
     if avatar:
-        return f"https://cdn.discordapp.com/avatars/{user_id}/{avatar}.png?size=128"
-    return "https://cdn.discordapp.com/embed/avatars/0.png"
+        extension = "gif" if str(avatar).startswith("a_") else "png"
+        return f"https://cdn.discordapp.com/avatars/{int(user_id)}/{avatar}.{extension}?size=128"
+
+    default_index = (int(user_id) >> 22) % 6
+    return f"https://cdn.discordapp.com/embed/avatars/{default_index}.png?size=128"
 
 
 def bot_request(path, method="GET", **kwargs):
@@ -231,30 +240,42 @@ def global_leaderboard():
     r = require_login()
     if r: return r
 
-    # The economy table can contain users who have never logged into the
-    # website. Resolve missing Discord profiles through the bot API so the
-    # leaderboard never falls back to showing a raw Discord user ID.
+    # EconomyAccount.user_id is kept only as the internal database key.
+    # Resolve placeholder/missing Discord profiles before rendering so the
+    # public leaderboard shows a real Discord name and avatar, never the ID.
     with SessionLocal() as db:
         rows = db.query(EconomyAccount).order_by(EconomyAccount.balance.desc()).limit(100).all()
-        ids = [x.user_id for x in rows]
+        ids = [int(x.user_id) for x in rows]
         users = {x.id: x for x in db.query(User).filter(User.id.in_(ids)).all()} if ids else {}
 
-        missing_ids = [uid for uid in ids if uid not in users]
-        for uid in missing_ids:
+        for uid in ids:
+            cached = users.get(uid)
+
+            # Refresh old placeholder records (such as "Member") or records
+            # that never received an avatar. OAuth logins keep valid profiles
+            # synchronized without forcing a Discord API request every visit.
+            if cached and cached.username and cached.username not in {"Member", "Discord Member"} and cached.avatar:
+                continue
+
             profile, err = bot_request(f"/users/{uid}")
             if not profile or err:
                 continue
+
             display_name = profile.get("global_name") or profile.get("username") or "Discord Member"
             avatar_hash = profile.get("avatar")
-            row = User(id=uid, username=display_name, avatar=avatar_hash)
-            db.add(row)
-            users[uid] = row
 
-        if missing_ids:
-            try:
-                db.commit()
-            except Exception:
-                db.rollback()
+            if cached:
+                cached.username = display_name
+                cached.avatar = avatar_hash
+            else:
+                cached = User(id=uid, username=display_name, avatar=avatar_hash)
+                db.add(cached)
+                users[uid] = cached
+
+        try:
+            db.commit()
+        except Exception:
+            db.rollback()
 
     return render_template(
         "leaderboard.html",
@@ -263,6 +284,7 @@ def global_leaderboard():
             subtitle="One ranking across the entire WoodsClub network.",
             rows=rows,
             users=users,
+            avatar_url=avatar_url,
             global_board=True,
             guild=None,
         ),
@@ -814,9 +836,49 @@ def server_leaderboard(gid):
     g=user_guild(gid)
     if not g: abort(403)
     with SessionLocal() as db:
-        rows=db.query(LevelProfile).filter_by(guild_id=gid).order_by(LevelProfile.level.desc(),LevelProfile.xp.desc()).limit(100).all()
-        ids=[x.user_id for x in rows]; users={x.id:x for x in db.query(User).filter(User.id.in_(ids)).all()} if ids else {}
-    return render_template("leaderboard.html", **base_context(title=f"{g['name']} Leaderboard",subtitle="Per-server XP progression.",rows=rows,users=users,global_board=False,guild=g))
+        rows = db.query(LevelProfile).filter_by(guild_id=gid).order_by(
+            LevelProfile.level.desc(), LevelProfile.xp.desc()
+        ).limit(100).all()
+        ids = [int(x.user_id) for x in rows]
+        users = {x.id: x for x in db.query(User).filter(User.id.in_(ids)).all()} if ids else {}
+
+        for uid in ids:
+            cached = users.get(uid)
+            if cached and cached.username and cached.username not in {"Member", "Discord Member"} and cached.avatar:
+                continue
+
+            profile, err = bot_request(f"/users/{uid}")
+            if not profile or err:
+                continue
+
+            display_name = profile.get("global_name") or profile.get("username") or "Discord Member"
+            avatar_hash = profile.get("avatar")
+
+            if cached:
+                cached.username = display_name
+                cached.avatar = avatar_hash
+            else:
+                cached = User(id=uid, username=display_name, avatar=avatar_hash)
+                db.add(cached)
+                users[uid] = cached
+
+        try:
+            db.commit()
+        except Exception:
+            db.rollback()
+
+    return render_template(
+        "leaderboard.html",
+        **base_context(
+            title=f"{g['name']} Leaderboard",
+            subtitle="Per-server XP progression.",
+            rows=rows,
+            users=users,
+            avatar_url=avatar_url,
+            global_board=False,
+            guild=g,
+        ),
+    )
 
 
 @bp.route("/server/<int:gid>/manage/<feature>", methods=["GET","POST"])
