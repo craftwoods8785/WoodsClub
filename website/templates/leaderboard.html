@@ -1,5 +1,6 @@
 {% extends 'base.html' %}
 {% block title %}{{title}} — WoodsClub{% endblock %}
+
 {% block content %}
 <div class="page-head">
   <a class="crumb" href="{% if guild %}{{url_for('main.server',gid=guild.id)}}{% else %}{{url_for('main.dashboard')}}{% endif %}">← Back</a>
@@ -26,18 +27,17 @@
     </thead>
     <tbody>
       {% for row in rows %}
-        {% set u=users.get(row.user_id) %}
-        {% if u and u.avatar %}
-          {% set avatar_src='https://cdn.discordapp.com/avatars/' ~ u.id|string ~ '/' ~ u.avatar ~ '.png?size=64' %}
-        {% else %}
-          {% set avatar_index=((row.user_id // 4194304) % 6) %}
-          {% set avatar_src='https://cdn.discordapp.com/embed/avatars/' ~ avatar_index|string ~ '.png?size=64' %}
-        {% endif %}
+        {% set u = users.get(row.user_id) %}
         <tr>
           <td><strong class="rank-no">{{loop.index}}</strong></td>
           <td>
             <div class="member-cell">
-              <img src="{{avatar_src}}" alt="{{u.username if u else 'Discord Member'}}" loading="lazy">
+              <img
+                src="{{avatar_url(row.user_id, u.avatar if u else None)}}"
+                alt="{{u.username if u else 'Discord Member'}}"
+                loading="lazy"
+                onerror="this.onerror=null;this.src='https://cdn.discordapp.com/embed/avatars/0.png?size=128';"
+              >
               <span>
                 <b>{{u.username if u else 'Discord Member'}}</b>
               </span>
