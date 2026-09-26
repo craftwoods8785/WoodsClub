@@ -1396,16 +1396,15 @@ async def giveaway(
             ephemeral=True,
         )
     if winners < 1 or winners > 50:
-        return await interaction.response.send_message(
+        return await send_interaction(
+            interaction,
             "Winners must be between 1 and 50.",
             ephemeral=True,
         )
     if len(prize) > 200:
-        return await interaction.response.send_message("Prize must be 200 characters or fewer.", ephemeral=True)
+        return await send_interaction(interaction, "Prize must be 200 characters or fewer.", ephemeral=True)
     if len(custom_message) > 1000:
-        return await interaction.response.send_message("Message must be 1000 characters or fewer.", ephemeral=True)
-
-    await interaction.response.defer(ephemeral=True)
+        return await send_interaction(interaction, "Message must be 1000 characters or fewer.", ephemeral=True)
 
     end = datetime.now(timezone.utc) + timedelta(minutes=minutes)
     embed = _giveaway_embed(
