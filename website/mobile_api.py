@@ -13,7 +13,7 @@ from shared.config import (
 from database.core import SessionLocal
 from database.models import (
     AppNotification, AppNotificationRead, EconomyAccount, MobileAuthCode,
-    MobileDevice, MobileSession, PlayerProgress, PremiumUser, User,
+    MobileSession, PlayerProgress, PremiumUser, User,
 )
 from website.notifications import _premium_active
 
@@ -297,48 +297,6 @@ def notifications_read_all():
             if int(nid) not in existing:
                 db.add(AppNotificationRead(notification_id=nid, user_id=uid))
         db.commit()
-    return jsonify(status="ok")
-
-
-@mobile_api.post("/device")
-@_token_user
-def register_device():
-    payload = request.get_json(silent=True) or {}
-    token = str(payload.get("fcm_token", "")).strip()
-    if not token:
-        return jsonify(error="FCM token is required."), 400
-    platform = str(payload.get("platform", "android")).strip()[:20] or "android"
-    version = str(payload.get("app_version", "1.0.0")).strip()[:40] or "1.0.0"
-
-    with SessionLocal() as db:
-        row = db.query(MobileDevice).filter_by(fcm_token=token).first()
-        if row:
-            row.user_id = request.woods_user_id
-            row.platform = platform
-            row.app_version = version
-            row.active = True
-            row.last_seen_at = datetime.now(timezone.utc)
-        else:
-            db.add(MobileDevice(
-                user_id=request.woods_user_id, fcm_token=token,
-                platform=platform, app_version=version,
-            ))
-        db.commit()
-    return jsonify(status="registered")
-
-
-@mobile_api.delete("/device")
-@_token_user
-def unregister_device():
-    payload = request.get_json(silent=True) or {}
-    token = str(payload.get("fcm_token", "")).strip()
-    with SessionLocal() as db:
-        row = db.query(MobileDevice).filter_by(
-            user_id=request.woods_user_id, fcm_token=token
-        ).first()
-        if row:
-            row.active = False
-            db.commit()
     return jsonify(status="ok")
 
 
