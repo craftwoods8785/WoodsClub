@@ -1,12 +1,27 @@
 import 'dart:async';
 import 'package:app_links/app_links.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'api.dart';
 
 const bg=Color(0xFF05070C), panel=Color(0xFF0D1018), gold=Color(0xFFD6AE65), purple=Color(0xFF7652D8);
+final notificationsPlugin = FlutterLocalNotificationsPlugin();
+
+@pragma('vm:entry-point')
+Future<void> firebaseBackground(RemoteMessage message) async {
+  await Firebase.initializeApp();
+}
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await Firebase.initializeApp();
+  FirebaseMessaging.onBackgroundMessage(firebaseBackground);
+  const channel = AndroidNotificationChannel('woodsclub_default', 'WoodsClub', description: 'WoodsClub notifications', importance: Importance.high);
+  await notificationsPlugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()?.createNotificationChannel(channel);
+  await FirebaseMessaging.instance.requestPermission(alert: true, badge: true, sound: true);
   runApp(const WoodsClubApp());
 }
 
@@ -74,7 +89,19 @@ class HomePage extends StatefulWidget{
 }
 class _HomeState extends State<HomePage>{
   int tab=0;Map<String,dynamic>? feed;
-  @override void initState(){super.initState();load();}
+  @override void initState(){super.initState();load();_registerPush();}
+  Future<void> _registerPush() async {
+    try {
+      final token=await FirebaseMessaging.instance.getToken();
+      if(token!=null) await widget.api.registerDevice(token);
+      FirebaseMessaging.instance.onTokenRefresh.listen((t)=>widget.api.registerDevice(t));
+      FirebaseMessaging.onMessage.listen((message) async {
+        final n=message.notification;
+        if(n!=null) await notificationsPlugin.show(n.hashCode,n.title,n.body,const NotificationDetails(android:AndroidNotificationDetails('woodsclub_default','WoodsClub',importance:Importance.high,priority:Priority.high)));
+        await load();
+      });
+    } catch (_) {}
+  }
   Future<void> load()async{try{feed=await widget.api.notifications();if(mounted)setState((){});}catch(_){}}
   @override Widget build(BuildContext c)=>Scaffold(
     appBar:AppBar(backgroundColor:Colors.transparent,title:const Row(children:[LogoMark(size:34),SizedBox(width:10),Text('WoodsClub',style:TextStyle(fontWeight:FontWeight.w800))]),
