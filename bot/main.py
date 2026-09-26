@@ -74,21 +74,27 @@ _spam_tracker=defaultdict(deque)
 ACHIEVEMENT_DEFS=[("first_steps","First Steps","Send your first WoodsClub message.",25,100),("woods_explorer","Woods Explorer","Reach 100 global XP.",50,250),("woods_member","Woods Member","Send 7 messages.",75,500),("active_member","Active Member","Send 100 messages.",150,1000),("community_builder","Community Builder","Reach 500 XP.",250,1500),("woods_warrior","Woods Warrior","Reach level 10.",500,2500),("woods_legend","Woods Legend","Reach level 25.",1000,5000),("forest_master","Forest Master","Reach 10,000 XP.",2500,10000)]
 
 
-async def award_phase1_xp(message):
+def _award_phase1_xp_sync(user_id):
     now=datetime.now(timezone.utc).timestamp()
-    if now-_phase1_last.get(message.author.id,0)<PHASE1_XP_COOLDOWN: return
-    _phase1_last[message.author.id]=now
+    if now-_phase1_last.get(user_id,0)<PHASE1_XP_COOLDOWN:
+        return
+    _phase1_last[user_id]=now
     with SessionLocal() as db:
-        p=db.get(PlayerProgress,message.author.id) or PlayerProgress(user_id=message.author.id)
+        p=db.get(PlayerProgress,user_id) or PlayerProgress(user_id=user_id)
         db.add(p); p.xp+=10; p.messages+=1; p.level=max(1,1+p.xp//100)
         for ach in db.query(Achievement).all():
-            if db.query(UserAchievement).filter_by(user_id=message.author.id,achievement_id=ach.id).first(): continue
+            if db.query(UserAchievement).filter_by(user_id=user_id,achievement_id=ach.id).first(): continue
             ok=((ach.code=="first_steps" and p.messages>=1) or (ach.code=="woods_explorer" and p.xp>=100) or (ach.code=="woods_member" and p.messages>=7) or (ach.code=="active_member" and p.messages>=100) or (ach.code=="community_builder" and p.xp>=500) or (ach.code=="woods_warrior" and p.level>=10) or (ach.code=="woods_legend" and p.level>=25) or (ach.code=="forest_master" and p.xp>=10000))
             if ok:
-                db.add(UserAchievement(user_id=message.author.id,achievement_id=ach.id))
+                db.add(UserAchievement(user_id=user_id,achievement_id=ach.id))
                 p.xp+=ach.xp_reward
-                if ach.coin_reward: account(db,message.author.id).balance+=ach.coin_reward
+                if ach.coin_reward: account(db,user_id).balance+=ach.coin_reward
         db.commit()
+
+
+async def award_phase1_xp(message):
+    # SQLAlchemy is synchronous; run progression work off the Discord event loop.
+    await asyncio.to_thread(_award_phase1_xp_sync, message.author.id)
 
 def money(n): return f"{n:,} WC"
 
@@ -274,21 +280,81 @@ class WoodsBot(commands.Bot):
                 d=c.leave_embed or {}; desc=c.leave_message.replace("{user}",member.display_name).replace("{server}",member.guild.name)
                 e=discord.Embed(title=d.get("title","Member left"),description=d.get("description") or desc,color=discord.Color.from_str(d.get("color","#f43f5e"))); e.set_footer(text=d.get("footer","WoodsClub • Made by Himanshu")); await ch.send(embed=e)
 
+    def _message_db_state(self, guild_id, user_id, content):
+        """Perform all synchronous per-message database work off the Discord loop."""
+        with SessionLocal() as db:
+            cfg = db.get(ServerConfig, guild_id)
+            sec = db.get(SecurityConfig, guild_id)
+            automod = bool(cfg and cfg.automod_enabled)
+            anti_spam = bool(cfg and cfg.anti_spam)
+            anti_links = bool(cfg and cfg.anti_links)
+            invite_filter = bool(sec and sec.invite_filter)
+            mention_limit = int(sec.mention_limit if sec else 5)
+            blocked_words = [str(x).lower() for x in (sec.word_filter if sec else [])]
+
+            custom_response = None
+            if content.startswith("!") and len(content) > 1:
+                trigger = content[1:].split()[0].lower()
+                custom = db.query(CustomCommand).filter_by(
+                    guild_id=guild_id,
+                    trigger=trigger,
+                    enabled=True,
+                ).first()
+                if custom:
+                    creator = db.get(PremiumUser, custom.created_by) if custom.created_by else None
+                    creator_active = False
+                    if creator and creator.expires_at:
+                        expires_at = creator.expires_at
+                        if expires_at.tzinfo is None:
+                            expires_at = expires_at.replace(tzinfo=timezone.utc)
+                        else:
+                            expires_at = expires_at.astimezone(timezone.utc)
+                        creator_active = expires_at > datetime.now(timezone.utc)
+                    if not creator_active:
+                        custom.enabled = False
+                        db.commit()
+                    else:
+                        custom_response = custom.response
+                        db.add(AnalyticsEvent(
+                            guild_id=guild_id,
+                            user_id=user_id,
+                            event="custom_command",
+                        ))
+
+            if cfg and (cfg.custom_data or {}).get("xp_enabled", True):
+                p=db.get(LevelProfile,(guild_id,user_id))
+                if not p:
+                    p=LevelProfile(guild_id=guild_id,user_id=user_id)
+                    db.add(p)
+                cd=cfg.custom_data or {}
+                p.xp=int(p.xp or 0)+int(cd.get("xp_per_message",10))
+                p.messages=int(p.messages or 0)+1
+                p.level=max(int(p.level or 1),p.xp//100)
+
+            db.commit()
+
+        return automod, anti_spam, anti_links, invite_filter, mention_limit, blocked_words, custom_response
+
+
     async def on_message(self,message):
         if message.author.bot:return
         if message.guild:
-            # Lightweight server protection configured from the dashboard.
             try:
-                with SessionLocal() as db:
-                    cfg = db.get(ServerConfig, message.guild.id)
-                    sec = db.get(SecurityConfig, message.guild.id)
-                    cfg_data = (cfg.custom_data or {}) if cfg else {}
-                    automod = bool(cfg and cfg.automod_enabled)
-                    anti_spam = bool(cfg and cfg.anti_spam)
-                    anti_links = bool(cfg and cfg.anti_links)
-                    invite_filter = bool(sec and sec.invite_filter)
-                    mention_limit = int(sec.mention_limit if sec else 5)
-                    blocked_words = [str(x).lower() for x in (sec.word_filter if sec else [])]
+                (
+                    automod,
+                    anti_spam,
+                    anti_links,
+                    invite_filter,
+                    mention_limit,
+                    blocked_words,
+                    custom_response,
+                ) = await asyncio.to_thread(
+                    self._message_db_state,
+                    message.guild.id,
+                    message.author.id,
+                    message.content,
+                )
+
                 content_lower = message.content.lower()
                 blocked = any(word and word in content_lower for word in blocked_words)
                 blocked = blocked or (invite_filter and ("discord.gg/" in content_lower or "discord.com/invite/" in content_lower))
@@ -301,44 +367,32 @@ class WoodsBot(commands.Bot):
                 q.append(now_ts)
                 spam = anti_spam and len(q) >= 6
                 mass_mention = mention_limit > 0 and len(message.mentions) >= mention_limit
+
                 if automod and (blocked or spam or mass_mention):
                     try:
                         await message.delete(reason="WoodsClub AutoMod")
                     except discord.HTTPException:
                         pass
-                    log.info("AutoMod action guild=%s user=%s reason=%s", message.guild.id, message.author.id,
-                             "blocked-content" if blocked else "spam" if spam else "mention-limit")
+                    log.info(
+                        "AutoMod action guild=%s user=%s reason=%s",
+                        message.guild.id,
+                        message.author.id,
+                        "blocked-content" if blocked else "spam" if spam else "mention-limit",
+                    )
                     return
-            except Exception:
-                log.exception("WoodsClub AutoMod/security check failed")
 
-            try: await award_phase1_xp(message)
-            except Exception: log.exception("Global progression update failed")
-            with SessionLocal() as db:
-                custom=db.query(CustomCommand).filter_by(guild_id=message.guild.id,trigger=(message.content[1:].split()[0].lower() if message.content.startswith("!") and len(message.content)>1 else ""),enabled=True).first() if message.content.startswith("!") else None
-                if custom:
-                    # Enforce Premium at execution time too, so an expired
-                    # command can never respond while the expiry loop catches up.
-                    creator=db.get(PremiumUser, custom.created_by) if custom.created_by else None
-                    creator_active=False
-                    if creator and creator.expires_at:
-                        expires_at=creator.expires_at
-                        if expires_at.tzinfo is None:
-                            expires_at=expires_at.replace(tzinfo=timezone.utc)
-                        else:
-                            expires_at=expires_at.astimezone(timezone.utc)
-                        creator_active=expires_at > datetime.now(timezone.utc)
-                    if not creator_active:
-                        custom.enabled=False
-                        db.commit()
-                    else:
-                        response=custom.response.replace("{user}",message.author.mention).replace("{server}",message.guild.name)
-                        db.add(AnalyticsEvent(guild_id=message.guild.id,user_id=message.author.id,event="custom_command")); db.commit(); await message.channel.send(response)
-                cfg=db.get(ServerConfig,message.guild.id); cd=(cfg.custom_data or {}) if cfg else {}
-                if cd.get("xp_enabled",True):
-                    p=db.get(LevelProfile,(message.guild.id,message.author.id))
-                    if not p: p=LevelProfile(guild_id=message.guild.id,user_id=message.author.id); db.add(p)
-                    p.xp = int(p.xp or 0) + int(cd.get("xp_per_message",10)); p.messages = int(p.messages or 0) + 1; p.level=max(int(p.level or 1),p.xp//100); db.commit()
+                try:
+                    await award_phase1_xp(message)
+                except Exception:
+                    log.exception("Global progression update failed")
+
+                if custom_response:
+                    response=custom_response.replace("{user}",message.author.mention).replace("{server}",message.guild.name)
+                    await message.channel.send(response)
+
+            except Exception:
+                log.exception("WoodsClub message database work failed")
+
         try:
             with SessionLocal() as db:
                 ai_cfg = db.get(AIConfig, message.guild.id) if message.guild else None
