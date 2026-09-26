@@ -999,7 +999,7 @@ async def mines(interaction,bet:int):
 @app_commands.describe(user="User to rob")
 async def rob(interaction,user:discord.User):
     if user.id==interaction.user.id or user.bot:
-        return await interaction.followup.send("Choose another human user.",ephemeral=True)
+        return await interaction.response.send_message("Choose another human user.",ephemeral=True)
     await interaction.response.defer()
     with SessionLocal() as db:
 
