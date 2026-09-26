@@ -101,18 +101,62 @@ class _HomeState extends State<HomePage>{
       NavigationDestination(icon:Icon(Icons.grid_view_rounded),label:'Home'),NavigationDestination(icon:Icon(Icons.dns_rounded),label:'Servers'),
       NavigationDestination(icon:Icon(Icons.emoji_events_rounded),label:'Rankings'),NavigationDestination(icon:Icon(Icons.account_balance_wallet_rounded),label:'Economy'),
       NavigationDestination(icon:Icon(Icons.notifications_none_rounded),selectedIcon:Icon(Icons.notifications_rounded),label:'Alerts')]));
-  Widget overview(BuildContext c){final u=(widget.me['user']as Map?)??{},e=(widget.me['economy']as Map?)??{},p=(widget.me['progression']as Map?)??{},pr=(widget.me['premium']as Map?)??{};
+  Widget overview(BuildContext c){
+    final u=(widget.me['user']as Map?)??{},e=(widget.me['economy']as Map?)??{},p=(widget.me['progression']as Map?)??{},pr=(widget.me['premium']as Map?)??{};
+    final premium=pr['active']==true;
     return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      const SizedBox(height:8),Text('Welcome back, ${u['username']??'Woods Member'}',style:const TextStyle(fontSize:28,fontWeight:FontWeight.w900)),const SizedBox(height:5),
-      Text(pr['active']==true?'Premium member':'Free member',style:TextStyle(color:pr['active']==true?gold:Colors.white54,fontWeight:FontWeight.w700)),const SizedBox(height:22),
-      stat(c,'Network','${e['network']??0} WC',Icons.account_balance_rounded),Row(children:[Expanded(child:mini('Wallet','${e['wallet']??0} WC')),const SizedBox(width:12),Expanded(child:mini('Bank','${e['bank']??0} WC'))]),
-      stat(c,'Progression','Level ${p['level']??1} • ${p['xp']??0} XP',Icons.auto_awesome_rounded),const SizedBox(height:4),
-      glass(c,Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('MOBILE CONTROL CENTER',style:TextStyle(color:gold,fontWeight:FontWeight.w800,letterSpacing:1.2)),const SizedBox(height:8),const Text('Manage your Discord servers, configure WoodsClub systems, view rankings and use your economy from one luxury dashboard.',style:TextStyle(color:Colors.white60,height:1.4))])),
+      const SizedBox(height:6),
+      Container(padding:const EdgeInsets.all(22),decoration:BoxDecoration(
+        borderRadius:BorderRadius.circular(28),
+        gradient:const LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,colors:[Color(0xFF171326),Color(0xFF0B0D14),Color(0xFF12101B)]),
+        border:Border.all(color:gold.withOpacity(.28)),
+        boxShadow:[BoxShadow(color:purple.withOpacity(.14),blurRadius:40,offset:Offset(0,16))]),
+        child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Row(children:[
+            ClipRRect(borderRadius:BorderRadius.circular(22),child:u['avatar']!=null?Image.network(u['avatar'],width:64,height:64,fit:BoxFit.cover,errorBuilder:(_,__,___)=>const LogoMark(size:64)):const LogoMark(size:64)),
+            const SizedBox(width:16),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+              Text('Welcome back',style:const TextStyle(color:Colors.white54,fontSize:12,fontWeight:FontWeight.w700,letterSpacing:1)),
+              const SizedBox(height:4),Text('${u['username']??'Woods Member'}',style:const TextStyle(fontSize:25,fontWeight:FontWeight.w900)),
+              const SizedBox(height:4),Text(premium?'✦ Premium member':'WoodsClub member',style:TextStyle(color:premium?gold:Colors.white54,fontWeight:FontWeight.w700))
+            ]))
+          ]),
+          const SizedBox(height:22),Text('YOUR NETWORK',style:const TextStyle(color:gold,fontSize:11,fontWeight:FontWeight.w900,letterSpacing:1.5)),
+          const SizedBox(height:5),Text('${e['network']??0} WC',style:const TextStyle(fontSize:34,fontWeight:FontWeight.w900)),
+          const SizedBox(height:5),const Text('Wallet + Bank • Global WoodsClub economy',style:TextStyle(color:Colors.white54,fontSize:12))
+        ])),
+      const SizedBox(height:14),
+      Row(children:[
+        Expanded(child:statTile('Wallet','${e['wallet']??0} WC',Icons.account_balance_wallet_outlined)),
+        const SizedBox(width:10),Expanded(child:statTile('Bank','${e['bank']??0} WC',Icons.savings_outlined))
+      ]),
+      Row(children:[
+        Expanded(child:statTile('Level','${p['level']??1}',Icons.auto_awesome_rounded)),
+        const SizedBox(width:10),Expanded(child:statTile('XP','${p['xp']??0}',Icons.bolt_rounded))
+      ]),
+      const SizedBox(height:4),
+      glass(c,Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Row(children:[const Icon(Icons.flash_on_rounded,color:gold),const SizedBox(width:10),const Expanded(child:Text('Quick Access',style:TextStyle(fontSize:18,fontWeight:FontWeight.w800)))]),
+        const SizedBox(height:12),
+        Row(children:[
+          Expanded(child:quick(c,'Servers',Icons.dns_rounded,()=>setState(()=>tab=1))),
+          const SizedBox(width:8),Expanded(child:quick(c,'Rankings',Icons.emoji_events_rounded,()=>setState(()=>tab=2))),
+          const SizedBox(width:8),Expanded(child:quick(c,'Economy',Icons.account_balance_rounded,()=>setState(()=>tab=3)))
+        ])
+      ]),
       if(widget.me['owner']==true)...[
         const SizedBox(height:12),
-        InkWell(borderRadius:BorderRadius.circular(22),onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>OwnerAdminPage(api:widget.api))),child:glass(c,Row(children:[Container(width:48,height:48,decoration:BoxDecoration(shape:BoxShape.circle,color:gold.withOpacity(.12)),child:const Icon(Icons.admin_panel_settings_rounded,color:gold)),const SizedBox(width:14),const Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('Owner Admin Panel',style:TextStyle(fontSize:17,fontWeight:FontWeight.w800)),SizedBox(height:4),Text('Manage global app notifications and view mobile statistics.',style:TextStyle(color:Colors.white54,fontSize:12))])),const Icon(Icons.chevron_right_rounded,color:gold)])))
-      ]
-    ]);}
+        InkWell(borderRadius:BorderRadius.circular(22),onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>OwnerAdminPage(api:widget.api))),child:glass(c,Row(children:[
+          Container(width:48,height:48,decoration:BoxDecoration(shape:BoxShape.circle,color:gold.withOpacity(.12)),child:const Icon(Icons.admin_panel_settings_rounded,color:gold)),
+          const SizedBox(width:14),const Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('Owner Admin Panel',style:TextStyle(fontSize:17,fontWeight:FontWeight.w800)),SizedBox(height:4),Text('Global notifications and WoodsClub app controls.',style:TextStyle(color:Colors.white54,fontSize:12))])),
+          const Icon(Icons.chevron_right_rounded,color:gold)
+        ])))
+      ],
+      const SizedBox(height:18),const Center(child:Text('WOODSCLUB  •  MADE BY HIMANSHU',style:TextStyle(color:Colors.white24,fontSize:10,letterSpacing:1.2)))
+    ]);
+  }
+  Widget statTile(String a,String b,IconData i)=>glass(context,Row(children:[Container(width:42,height:42,decoration:BoxDecoration(shape:BoxShape.circle,color:purple.withOpacity(.16)),child:Icon(i,color:gold,size:20)),const SizedBox(width:10),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(a,style:const TextStyle(color:Colors.white54,fontSize:11)),const SizedBox(height:3),Text(b,style:const TextStyle(fontWeight:FontWeight.w900,fontSize:16))]))]));
+  Widget quick(BuildContext c,String label,IconData icon,VoidCallback onTap)=>InkWell(onTap:onTap,borderRadius:BorderRadius.circular(16),child:Container(padding:const EdgeInsets.symmetric(vertical:15,horizontal:8),decoration:BoxDecoration(color:Colors.white.withOpacity(.035),borderRadius:BorderRadius.circular(16),border:Border.all(color:Colors.white10)),child:Column(children:[Icon(icon,color:gold),const SizedBox(height:7),Text(label,style:const TextStyle(fontSize:11,fontWeight:FontWeight.w700))])));
+
   Widget stat(BuildContext c,String a,String b,IconData i)=>Padding(padding:const EdgeInsets.only(bottom:12),child:glass(c,Row(children:[Container(width:46,height:46,decoration:BoxDecoration(shape:BoxShape.circle,color:purple.withOpacity(.18)),child:Icon(i,color:gold)),const SizedBox(width:14),Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(a,style:const TextStyle(color:Colors.white54,fontSize:12)),Text(b,style:const TextStyle(fontSize:20,fontWeight:FontWeight.w900))])])));
   Widget mini(String a,String b)=>glass(context,Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(a,style:const TextStyle(color:Colors.white54,fontSize:12)),const SizedBox(height:5),Text(b,style:const TextStyle(fontWeight:FontWeight.w800))]));
 }
