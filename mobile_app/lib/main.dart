@@ -7,60 +7,55 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'api.dart';
 
-const bg=Color(0xFF05070C), panel=Color(0xFF0D1018), gold=Color(0xFFD6AE65), purple=Color(0xFF7652D8);
-final notificationsPlugin = FlutterLocalNotificationsPlugin();
+const bg=Color(0xFF05070C),panel=Color(0xFF0D1018),gold=Color(0xFFD6AE65),purple=Color(0xFF7652D8);
+final notificationsPlugin=FlutterLocalNotificationsPlugin();
 
 @pragma('vm:entry-point')
-Future<void> firebaseBackground(RemoteMessage message) async {
-  await Firebase.initializeApp();
-}
+Future<void> firebaseBackground(RemoteMessage message) async { await Firebase.initializeApp(); }
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp();
   FirebaseMessaging.onBackgroundMessage(firebaseBackground);
-  const channel = AndroidNotificationChannel('woodsclub_default', 'WoodsClub', description: 'WoodsClub notifications', importance: Importance.high);
+  const channel=AndroidNotificationChannel('woodsclub_default','WoodsClub',description:'WoodsClub notifications',importance:Importance.high);
   await notificationsPlugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()?.createNotificationChannel(channel);
-  await FirebaseMessaging.instance.requestPermission(alert: true, badge: true, sound: true);
+  await FirebaseMessaging.instance.requestPermission(alert:true,badge:true,sound:true);
   runApp(const WoodsClubApp());
 }
 
-class WoodsClubApp extends StatelessWidget {
+class WoodsClubApp extends StatelessWidget{
   const WoodsClubApp({super.key});
-  @override Widget build(BuildContext context)=>MaterialApp(
-    debugShowCheckedModeBanner:false, title:'WoodsClub',
-    theme:ThemeData(brightness:Brightness.dark,scaffoldBackgroundColor:bg,
-      colorScheme:ColorScheme.fromSeed(seedColor:purple,brightness:Brightness.dark),useMaterial3:true),
+  @override Widget build(BuildContext c)=>MaterialApp(
+    debugShowCheckedModeBanner:false,title:'WoodsClub',
+    theme:ThemeData(brightness:Brightness.dark,scaffoldBackgroundColor:bg,useMaterial3:true,colorScheme:ColorScheme.fromSeed(seedColor:purple,brightness:Brightness.dark)),
     home:const RootPage());
 }
 
-class RootPage extends StatefulWidget { const RootPage({super.key}); @override State<RootPage> createState()=>_RootState(); }
-class _RootState extends State<RootPage> {
-  final api=WoodsApi(), links=AppLinks(); StreamSubscription? sub; Map<String,dynamic>? me; bool loading=true; String? error;
-
+class RootPage extends StatefulWidget{const RootPage({super.key});@override State<RootPage> createState()=>_RootState();}
+class _RootState extends State<RootPage>{
+  final api=WoodsApi(),links=AppLinks();StreamSubscription? sub;Map<String,dynamic>? me;bool loading=true;String? error;
   @override void initState(){super.initState();boot();}
-  Future<void> boot() async {
-    try { final initial=await links.getInitialLink(); if(initial!=null) await handle(initial); } catch(_){}
+  Future<void> boot()async{
+    try{final u=await links.getInitialLink();if(u!=null)await handle(u);}catch(_){}
     sub=links.uriLinkStream.listen(handle);
     if(await api.token()!=null){try{me=await api.me();}catch(_){await api.clearToken();}}
     if(mounted)setState(()=>loading=false);
   }
-  Future<void> handle(Uri uri) async {
-    if(uri.scheme!='woodsclub'||uri.host!='auth')return;
-    final code=uri.queryParameters['code']; if(code==null||code.isEmpty)return;
-    try{setState(()=>loading=true);await api.exchange(code);me=await api.me();}
-    catch(e){error=e.toString();}
+  Future<void> handle(Uri u)async{
+    if(u.scheme!='woodsclub'||u.host!='auth')return;
+    final code=u.queryParameters['code'];if(code==null||code.isEmpty)return;
+    try{setState(()=>loading=true);await api.exchange(code);me=await api.me();}catch(e){error=e.toString();}
     finally{if(mounted)setState(()=>loading=false);}
   }
   @override void dispose(){sub?.cancel();super.dispose();}
-  @override Widget build(BuildContext context){
+  @override Widget build(BuildContext c){
     if(loading)return const Splash();
     if(me==null)return LoginPage(api:api,error:error,onLoggedIn:(v)=>setState(()=>me=v));
     return HomePage(api:api,me:me!,onLogout:()=>setState(()=>me=null));
   }
 }
 
-class Splash extends StatelessWidget{const Splash({super.key});@override Widget build(BuildContext c)=>const Scaffold(body:Center(child:Column(mainAxisSize:MainAxisSize.min,children:[LogoMark(size:92),SizedBox(height:22),Text('WOODSCLUB',style:TextStyle(letterSpacing:6,fontWeight:FontWeight.w800,fontSize:18,color:gold)),SizedBox(height:10),Text('Premium community infrastructure',style:TextStyle(color:Colors.white54)),SizedBox(height:28),CircularProgressIndicator(strokeWidth:2)])));}
+class Splash extends StatelessWidget{const Splash({super.key});@override Widget build(BuildContext c)=>const Scaffold(body:Center(child:Column(mainAxisSize:MainAxisSize.min,children:[LogoMark(size:92),SizedBox(height:22),Text('WOODSCLUB',style:TextStyle(letterSpacing:6,fontWeight:FontWeight.w800,fontSize:18,color:gold)),SizedBox(height:10),Text('Community control center',style:TextStyle(color:Colors.white54)),SizedBox(height:28),CircularProgressIndicator(strokeWidth:2)])));}
 
 class LoginPage extends StatelessWidget{
   final WoodsApi api;final String? error;final ValueChanged<Map<String,dynamic>> onLoggedIn;
@@ -77,7 +72,7 @@ class LoginPage extends StatelessWidget{
           icon:const Icon(Icons.discord),label:const Padding(padding:EdgeInsets.symmetric(vertical:14),child:Text('Sign in with Discord',style:TextStyle(fontWeight:FontWeight.w800))),
           onPressed:()async{try{final u=await api.loginUrl();await launchUrl(Uri.parse(u),mode:LaunchMode.externalApplication);}catch(e){ScaffoldMessenger.of(c).showSnackBar(SnackBar(content:Text(e.toString())));}})),
         if(error!=null)Padding(padding:const EdgeInsets.only(top:14),child:Text(error!,style:const TextStyle(color:Colors.redAccent)))
-      ])),const SizedBox(height:22),const Text('WoodsClub • Built for modern communities',style:TextStyle(color:Colors.white30,fontSize:12))
+      ])),const SizedBox(height:22),const Text('WoodsClub • Made by Himanshu',style:TextStyle(color:Colors.white30,fontSize:12))
     ])))));
 
 }
@@ -88,67 +83,160 @@ class HomePage extends StatefulWidget{
   @override State<HomePage> createState()=>_HomeState();
 }
 class _HomeState extends State<HomePage>{
-  int tab=0;Map<String,dynamic>? feed;
-  @override void initState(){super.initState();load();_registerPush();}
-  Future<void> _registerPush() async {
-    try {
-      final token=await FirebaseMessaging.instance.getToken();
-      if(token!=null) await widget.api.registerDevice(token, '1.0.0');
-      FirebaseMessaging.instance.onTokenRefresh.listen((t)=>widget.api.registerDevice(t, '1.0.0'));
-      FirebaseMessaging.onMessage.listen((message) async {
-        final n=message.notification;
-        if(n!=null) await notificationsPlugin.show(id:n.hashCode,title:n.title,body:n.body,notificationDetails:const NotificationDetails(android:AndroidNotificationDetails('woodsclub_default','WoodsClub',importance:Importance.high,priority:Priority.high)));
-        await load();
-      });
-    } catch (_) {}
-  }
-  Future<void> load()async{try{feed=await widget.api.notifications();if(mounted)setState((){});}catch(_){}}
+  int tab=0;Map<String,dynamic>? feed;Map<String,dynamic>? servers;Map<String,dynamic>? leaderboard;bool loading=false;
+  @override void initState(){super.initState();load();_push();}
+  Future<void> _push()async{try{final t=await FirebaseMessaging.instance.getToken();if(t!=null)await widget.api.registerDevice(t,'1.1.0');FirebaseMessaging.instance.onTokenRefresh.listen((x)=>widget.api.registerDevice(x,'1.1.0'));FirebaseMessaging.onMessage.listen((m)async{final n=m.notification;if(n!=null)await notificationsPlugin.show(id:n.hashCode,title:n.title,body:n.body,notificationDetails:const NotificationDetails(android:AndroidNotificationDetails('woodsclub_default','WoodsClub',importance:Importance.high,priority:Priority.high)));await load();});}catch(_){}}
+  Future<void> load()async{try{feed=await widget.api.notifications();servers=await widget.api.servers();leaderboard=await widget.api.leaderboard();if(mounted)setState((){});}catch(_){}}
   @override Widget build(BuildContext c)=>Scaffold(
-    appBar:AppBar(backgroundColor:Colors.transparent,title:const Row(children:[LogoMark(size:34),SizedBox(width:10),Text('WoodsClub',style:TextStyle(fontWeight:FontWeight.w800))]),
-      actions:[IconButton(onPressed:load,icon:const Icon(Icons.refresh_rounded)),IconButton(onPressed:()async{await widget.api.logout();widget.onLogout();},icon:const Icon(Icons.logout_rounded))]),
-    body:RefreshIndicator(onRefresh:load,child:ListView(padding:const EdgeInsets.fromLTRB(18,10,18,110),children:[if(tab==0)overview(c)else notifications(c)])),
+    appBar:AppBar(backgroundColor:Colors.transparent,title:const Row(children:[LogoMark(size:34),SizedBox(width:10),Text('WoodsClub',style:TextStyle(fontWeight:FontWeight.w800))]),actions:[IconButton(onPressed:load,icon:const Icon(Icons.refresh_rounded)),IconButton(onPressed:()async{await widget.api.logout();widget.onLogout();},icon:const Icon(Icons.logout_rounded))]),
+    body:RefreshIndicator(onRefresh:load,child:ListView(padding:const EdgeInsets.fromLTRB(18,8,18,110),children:[
+      if(tab==0)overview(c),if(tab==1)ServersView(api:widget.api,servers:servers),if(tab==2)LeaderboardView(data:leaderboard),if(tab==3)EconomyView(api:widget.api,me:widget.me),if(tab==4)NotificationView(api:widget.api,feed:feed,onReload:load)
+    ])),
     bottomNavigationBar:NavigationBar(selectedIndex:tab,onDestinationSelected:(v)=>setState(()=>tab=v),destinations:const[
-      NavigationDestination(icon:Icon(Icons.grid_view_rounded),label:'Overview'),NavigationDestination(icon:Icon(Icons.notifications_none_rounded),selectedIcon:Icon(Icons.notifications_rounded),label:'Notifications')]));
-  Widget overview(BuildContext c){
-    final u=(widget.me['user']as Map<String,dynamic>?)??{},e=(widget.me['economy']as Map<String,dynamic>?)??{},p=(widget.me['progression']as Map<String,dynamic>?)??{},pr=(widget.me['premium']as Map<String,dynamic>?)??{};
+      NavigationDestination(icon:Icon(Icons.grid_view_rounded),label:'Home'),NavigationDestination(icon:Icon(Icons.dns_rounded),label:'Servers'),
+      NavigationDestination(icon:Icon(Icons.emoji_events_rounded),label:'Rankings'),NavigationDestination(icon:Icon(Icons.account_balance_wallet_rounded),label:'Economy'),
+      NavigationDestination(icon:Icon(Icons.notifications_none_rounded),selectedIcon:Icon(Icons.notifications_rounded),label:'Alerts')]));
+  Widget overview(BuildContext c){final u=(widget.me['user']as Map?)??{},e=(widget.me['economy']as Map?)??{},p=(widget.me['progression']as Map?)??{},pr=(widget.me['premium']as Map?)??{};
     return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      const SizedBox(height:8),Text('Welcome back, '+(u['username']??'Woods Member').toString(),style:const TextStyle(fontSize:28,fontWeight:FontWeight.w900)),
-      const SizedBox(height:7),Text(pr['active']==true?'Premium member':'Free member',style:TextStyle(color:pr['active']==true?gold:Colors.white54,fontWeight:FontWeight.w700)),
-      const SizedBox(height:22),stat(c,'Network',(e['network']??0).toString()+' WC',Icons.account_balance_wallet_rounded),
-      Row(children:[Expanded(child:mini('Wallet',(e['wallet']??0).toString()+' WC')),const SizedBox(width:12),Expanded(child:mini('Bank',(e['bank']??0).toString()+' WC'))]),
-      stat(c,'Progression','Level '+(p['level']??1).toString()+' • '+(p['xp']??0).toString()+' XP',Icons.auto_awesome_rounded),
-      const SizedBox(height:8),glass(c,const Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('WOODSCLUB',style:TextStyle(color:gold,fontWeight:FontWeight.w800,letterSpacing:1.2)),SizedBox(height:6),Text('A premium control center for your Discord community.',style:TextStyle(color:Colors.white60))]))
-    ]);
-  }
-  Widget notifications(BuildContext c){
-    final list=(feed?['notifications']as List?)?.cast<Map<String,dynamic>>()??[];
-    return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      const SizedBox(height:8),const Text('Notification Center',style:TextStyle(fontSize:30,fontWeight:FontWeight.w900)),
-      const SizedBox(height:7),Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[Text((feed?['unread_count']??0).toString()+' unread',style:const TextStyle(color:Colors.white54)),if((feed?['unread_count']??0)>0)TextButton(onPressed:()async{await widget.api.readAll();await load();},child:const Text('Mark all read'))]),const SizedBox(height:16),
-      if(list.isEmpty)glass(c,const Center(child:Padding(padding:EdgeInsets.all(30),child:Text('You are all caught up.',style:TextStyle(color:Colors.white54))))),
-      for(final n in list)notificationCard(n)
-    ]);
-  }
-  Widget notificationCard(Map<String,dynamic> n){
-    final read=n['read']==true;
-    return GestureDetector(onTap:()async{if(!read){await widget.api.readNotification(n['id']as int);await load();}},child:Container(
-      margin:const EdgeInsets.only(bottom:12),padding:const EdgeInsets.all(17),decoration:BoxDecoration(color:read?panel:const Color(0xFF151522),borderRadius:BorderRadius.circular(20),border:Border.all(color:read?Colors.white10:gold.withOpacity(.35))),
-      child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[Container(width:42,height:42,decoration:BoxDecoration(shape:BoxShape.circle,color:gold.withOpacity(.12)),child:const Icon(Icons.notifications_active_rounded,color:gold)),const SizedBox(width:13),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-        Text((n['title']??'').toString(),style:TextStyle(fontWeight:FontWeight.w800,fontSize:16,color:read?Colors.white70:Colors.white)),const SizedBox(height:5),
-        Text((n['message']??'').toString(),style:const TextStyle(color:Colors.white54,height:1.35)),const SizedBox(height:9),
-        Text((n['created_at']??'').toString(),style:const TextStyle(color:Colors.white30,fontSize:11))
-      ]))])));
-  }
-  Widget stat(BuildContext c,String title,String value,IconData icon)=>Padding(padding:const EdgeInsets.only(bottom:12),child:glass(c,Row(children:[
-    Container(width:46,height:46,decoration:BoxDecoration(shape:BoxShape.circle,color:purple.withOpacity(.18)),child:Icon(icon,color:gold)),const SizedBox(width:14),
-    Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(title,style:const TextStyle(color:Colors.white54,fontSize:12)),Text(value,style:const TextStyle(fontSize:20,fontWeight:FontWeight.w900))])
+      const SizedBox(height:8),Text('Welcome back, ${u['username']??'Woods Member'}',style:const TextStyle(fontSize:28,fontWeight:FontWeight.w900)),const SizedBox(height:5),
+      Text(pr['active']==true?'Premium member':'Free member',style:TextStyle(color:pr['active']==true?gold:Colors.white54,fontWeight:FontWeight.w700)),const SizedBox(height:22),
+      stat(c,'Network','${e['network']??0} WC',Icons.account_balance_rounded),Row(children:[Expanded(child:mini('Wallet','${e['wallet']??0} WC')),const SizedBox(width:12),Expanded(child:mini('Bank','${e['bank']??0} WC'))]),
+      stat(c,'Progression','Level ${p['level']??1} • ${p['xp']??0} XP',Icons.auto_awesome_rounded),const SizedBox(height:4),
+      glass(c,Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('MOBILE CONTROL CENTER',style:TextStyle(color:gold,fontWeight:FontWeight.w800,letterSpacing:1.2)),const SizedBox(height:8),const Text('Manage your Discord servers, configure WoodsClub systems, view rankings and use your economy from one luxury dashboard.',style:TextStyle(color:Colors.white60,height:1.4))]))
+    ]);}
+  Widget stat(BuildContext c,String a,String b,IconData i)=>Padding(padding:const EdgeInsets.only(bottom:12),child:glass(c,Row(children:[Container(width:46,height:46,decoration:BoxDecoration(shape:BoxShape.circle,color:purple.withOpacity(.18)),child:Icon(i,color:gold)),const SizedBox(width:14),Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(a,style:const TextStyle(color:Colors.white54,fontSize:12)),Text(b,style:const TextStyle(fontSize:20,fontWeight:FontWeight.w900))])])));
+  Widget mini(String a,String b)=>glass(context,Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(a,style:const TextStyle(color:Colors.white54,fontSize:12)),const SizedBox(height:5),Text(b,style:const TextStyle(fontWeight:FontWeight.w800))]));
+}
+
+class ServersView extends StatelessWidget{
+  final WoodsApi api;final Map<String,dynamic>? servers;const ServersView({super.key,required this.api,required this.servers});
+  @override Widget build(BuildContext c){final list=(servers?['servers']as List?)?.cast<Map<String,dynamic>>()??[];return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    const Text('Your Servers',style:TextStyle(fontSize:30,fontWeight:FontWeight.w900)),const SizedBox(height:7),const Text('Servers where you can manage WoodsClub.',style:TextStyle(color:Colors.white54)),const SizedBox(height:18),
+    if(list.isEmpty)glass(c,const Padding(padding:EdgeInsets.all(24),child:Text('No manageable WoodsClub servers were found.',style:TextStyle(color:Colors.white54)))),
+    for(final s in list)Padding(padding:const EdgeInsets.only(bottom:12),child:ServerCard(api:api,server:s))
+  ]);}
+}
+class ServerCard extends StatelessWidget{
+  final WoodsApi api;final Map<String,dynamic> server;const ServerCard({super.key,required this.api,required this.server});
+  @override Widget build(BuildContext c)=>InkWell(borderRadius:BorderRadius.circular(24),onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>ServerPage(api:api,server:server))),child:glass(c,Row(children:[
+    ClipRRect(borderRadius:BorderRadius.circular(16),child:server['icon']!=null?Image.network(server['icon'],width:58,height:58,fit:BoxFit.cover,errorBuilder:(_,__,___)=>const LogoMark(size:58)):const LogoMark(size:58)),
+    const SizedBox(width:15),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(server['name']??'Server',style:const TextStyle(fontSize:18,fontWeight:FontWeight.w800)),const SizedBox(height:4),Text('${server['member_count']??0} members • ${(server['owner']==true)?'Owner':'Manager'}',style:const TextStyle(color:Colors.white54))])),const Icon(Icons.chevron_right_rounded,color:gold)
   ])));
-  Widget mini(String title,String value)=>glass(context,Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(title,style:const TextStyle(color:Colors.white54,fontSize:12)),const SizedBox(height:5),Text(value,style:const TextStyle(fontWeight:FontWeight.w800))]));
 }
 
-Widget glass(BuildContext c,Widget child)=>Container(padding:const EdgeInsets.all(20),decoration:BoxDecoration(color:panel.withOpacity(.88),borderRadius:BorderRadius.circular(24),border:Border.all(color:Colors.white10),boxShadow:[BoxShadow(color:Colors.black.withOpacity(.28),blurRadius:30,offset:const Offset(0,14))]),child:child);
+const modules=[
+  ['welcome','👋','Welcome','Configure join messages and Premium Embed Studio.'],
+  ['leave','🚪','Leave','Configure departure messages and embeds.'],
+  ['moderation','🛡️','Moderation','Logs and warning workflow settings.'],
+  ['automod','🤖','AutoMod','Spam and link protection.'],
+  ['security','🔐','Security','Raid, invite and mention protection.'],
+  ['tickets','🎫','Tickets','Ticket panel and support configuration.'],
+  ['suggestions','💡','Suggestions','Suggestion channel and review records.'],
+  ['polls','📊','Polls','Poll channel configuration.'],
+  ['announcements','📢','Announcements','Announcement channel configuration.'],
+  ['levels','⭐','Levels & XP','Server progression configuration.'],
+  ['roles','🎭','Roles','Live Discord role inventory.'],
+  ['giveaways','🎁','Giveaways','Giveaway records and status.'],
+  ['custom-commands','⚡','Custom Commands','Website-managed command records.'],
+  ['events','📅','Events','Community event records.'],
+  ['birthdays','🎂','Birthdays','Birthday records.'],
+  ['leaderboard','🏆','Leaderboard','Server XP leaderboard.'],
+  ['analytics','📈','Analytics','Activity insights.'],
+  ['audit','📜','Audit Log','Administrative history.'],
+  ['ai','🤖','FRIDAY AI','Premium AI control center.'],
+  ['general','⚙️','General','Public server page settings.'],
+];
 
-class LogoMark extends StatelessWidget{
-  final double size;const LogoMark({super.key,required this.size});
-  @override Widget build(BuildContext c)=>Container(width:size,height:size,decoration:BoxDecoration(borderRadius:BorderRadius.circular(size*.25),gradient:const LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,colors:[Color(0xFF0E1017),Color(0xFF1C142C)]),border:Border.all(color:gold.withOpacity(.65),width:1.3),boxShadow:[BoxShadow(color:gold.withOpacity(.14),blurRadius:18)]),child:Center(child:Text('W',style:TextStyle(fontSize:size*.52,fontWeight:FontWeight.w900,fontStyle:FontStyle.italic,color:gold,letterSpacing:-2))));
+class ServerPage extends StatefulWidget{final WoodsApi api;final Map<String,dynamic> server;const ServerPage({super.key,required this.api,required this.server});@override State<ServerPage> createState()=>_ServerState();}
+class _ServerState extends State<ServerPage>{
+  Map<String,dynamic>? info;bool loading=true;
+  @override void initState(){super.initState();load();}
+  Future<void> load()async{try{info=await widget.api.server(int.parse(widget.server['key'].toString()));}catch(e){}if(mounted)setState(()=>loading=false);}
+  @override Widget build(BuildContext c){if(loading)return const Scaffold(body:Center(child:CircularProgressIndicator()));final s=(info?['server']as Map?)??widget.server;final stats=(info?['stats']as Map?)??{};
+    return Scaffold(appBar:AppBar(title:Text(s['name']??'Server')),body:ListView(padding:const EdgeInsets.fromLTRB(18,8,18,30),children:[
+      glass(c,Row(children:[ClipRRect(borderRadius:BorderRadius.circular(15),child:s['icon']!=null?Image.network(s['icon'],width:58,height:58):const LogoMark(size:58)),const SizedBox(width:14),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(s['name']??'',style:const TextStyle(fontSize:22,fontWeight:FontWeight.w900)),Text('${stats['members']??0} members • ${stats['open_tickets']??0} open tickets',style:const TextStyle(color:Colors.white54))]))])),
+      const SizedBox(height:18),const Text('Control Center',style:TextStyle(fontSize:26,fontWeight:FontWeight.w900)),const SizedBox(height:10),
+      for(final m in modules)Padding(padding:const EdgeInsets.only(bottom:10),child:InkWell(borderRadius:BorderRadius.circular(20),onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>FeaturePage(api:widget.api,guildId:int.parse(widget.server['key'].toString()),module:m,serverInfo:info??{}))),child:glass(c,Row(children:[Text(m[1],style:const TextStyle(fontSize:25)),const SizedBox(width:14),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(m[2],style:const TextStyle(fontWeight:FontWeight.w800,fontSize:16)),Text(m[3],style:const TextStyle(color:Colors.white54,fontSize:12))])),const Icon(Icons.chevron_right_rounded,color:gold)]))))
+    ]));}
 }
+
+class FeaturePage extends StatefulWidget{
+  final WoodsApi api;final int guildId;final List<String> module;final Map<String,dynamic> serverInfo;
+  const FeaturePage({super.key,required this.api,required this.guildId,required this.module,required this.serverInfo});
+  @override State<FeaturePage> createState()=>_FeatureState();
+}
+class _FeatureState extends State<FeaturePage>{
+  Map<String,dynamic>? data;bool loading=true,saving=false;final Map<String,TextEditingController> ctl={};final Map<String,bool> checks={};
+  String? selectedChannel;
+  @override void initState(){super.initState();load();}
+  String key(String k)=>k;
+  Future<void> load()async{try{data=await widget.api.feature(widget.guildId,widget.module[0]);final c=(data?['config']as Map?)?.cast<String,dynamic>()??{};for(final k in ['message','title','description','color','footer','thumbnail','log_channel','security_level','verification_level','xp_per_message','category','ticket_header','ticket_color','ticket_button_text','custom_instructions','history_limit']){final v=c[k]??(c['embed']as Map?)?[k];if(v!=null)ctl[k]=TextEditingController(text:v.toString());}for(final k in ['enabled','warn_dm','anti_spam','anti_links','raid_protection','invite_filter','public_page','dropdown_enabled','ai_enabled','claim_enabled','mention_only'])checks[k]=c[k]==true;selectedChannel=(c['channel']??'').toString();}catch(e){}if(mounted)setState(()=>loading=false);}
+  @override void dispose(){for(final x in ctl.values)x.dispose();super.dispose();}
+  Future<void> save()async{
+    setState(()=>saving=true);final f=widget.module[0];final p=<String,dynamic>{};
+    if(f=='welcome'||f=='leave'){p['enabled']=checks['enabled']==true;p['channel']=selectedChannel??'';p['message']=ctl['message']?.text??'';if((data?['premium']??false)==true)p['embed']={'title':ctl['title']?.text??'','description':ctl['description']?.text??'','color':ctl['color']?.text??'#8b5cf6','footer':ctl['footer']?.text??'','thumbnail':ctl['thumbnail']?.text??''};}
+    else if(f=='moderation'){p['log_channel']=ctl['log_channel']?.text??'';p['warn_dm']=checks['warn_dm']==true;}
+    else if(f=='automod'){p.addAll({'enabled':checks['enabled']==true,'anti_spam':checks['anti_spam']==true,'anti_links':checks['anti_links']==true});}
+    else if(f=='security'){p.addAll({'security_level':ctl['security_level']?.text??'standard','verification_level':ctl['verification_level']?.text??'standard','raid_protection':checks['raid_protection']==true,'invite_filter':checks['invite_filter']==true,'mention_limit':int.tryParse(ctl['mention_limit']?.text??'5')??5});}
+    else if(['suggestions','polls','announcements'].contains(f)){p['channel']=selectedChannel??'';}
+    else if(f=='levels'){p.addAll({'enabled':checks['enabled']==true,'xp_per_message':int.tryParse(ctl['xp_per_message']?.text??'10')??10});}
+    else if(f=='general'){p['public_page']=checks['public_page']==true;}
+    else if(f=='tickets'){p.addAll({'enabled':checks['enabled']==true,'title':ctl['title']?.text??'Support Ticket','description':ctl['description']?.text??'','category':ctl['category']?.text??'','dropdown_enabled':checks['dropdown_enabled']==true});}
+    else if(f=='ai'){p['enabled']=checks['enabled']==true;p['chat']={'enabled':checks['enabled']==true,'channel_id':selectedChannel,'personality':ctl['personality']?.text??'friendly','custom_instructions':ctl['custom_instructions']?.text??'','mention_only':checks['mention_only']==true,'history_limit':int.tryParse(ctl['history_limit']?.text??'8')??8};}
+    try{await widget.api.saveFeature(widget.guildId,f,p);if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Saved to WoodsClub database.')));}catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}finally{if(mounted)setState(()=>saving=false);}
+  }
+  Widget field(String k,String label,{int max=1}){ctl[k]??=TextEditingController();return Padding(padding:const EdgeInsets.only(bottom:12),child:TextField(controller:ctl[k],maxLines:max,labelText:label));}
+  Widget toggle(String k,String label)=>SwitchListTile(contentPadding:EdgeInsets.zero,value:checks[k]==true,onChanged:(v)=>setState(()=>checks[k]=v),title:Text(label));
+  Widget selectChannel(String label){final ch=((widget.serverInfo['channels']as List?)??[]).where((x)=>x['type']==0||x['type']==5).toList();return DropdownButtonFormField<String>(value:selectedChannel==''?null:selectedChannel,decoration:InputDecoration(labelText:label),items:[const DropdownMenuItem(value:'',child:Text('No channel')),...ch.map((x)=>DropdownMenuItem(value:x['key'].toString(),child:Text('# ${x['name']}')))],onChanged:(v)=>setState(()=>selectedChannel=v??''));}
+  @override Widget build(BuildContext c){if(loading)return const Scaffold(body:Center(child:CircularProgressIndicator()));final f=widget.module[0];final premium=data?['premium']==true;final config=(data?['config']as Map?)??{};return Scaffold(appBar:AppBar(title:Text(widget.module[2])),body:ListView(padding:const EdgeInsets.all(18),children:[
+    if(f=='roles'||f=='custom-commands'||f=='giveaways'||f=='events'||f=='birthdays'||f=='analytics'||f=='audit'||f=='leaderboard')RecordFeature(data:data),
+    if(f=='welcome')...[
+      toggle('enabled','Enable welcome system'),selectChannel('Welcome channel'),field('message','Welcome message',max:4),const Text('Placeholders: {mention} • {user} • {server} • {server_join_date}',style:TextStyle(color:Colors.white54)),
+      if(premium) ...[const SizedBox(height:15),const Text('Premium Embed Studio',style:TextStyle(color:gold,fontSize:18,fontWeight:FontWeight.w800)),field('title','Embed title'),field('description','Embed description',max:4),field('color','Accent color'),field('footer','Footer'),field('thumbnail','Thumbnail URL')]
+    ],
+    if(f=='leave')...[
+      toggle('enabled','Enable leave system'),selectChannel('Leave channel'),field('message','Leave message',max:4),
+      if(premium)...[const SizedBox(height:15),const Text('Premium Embed Studio',style:TextStyle(color:gold,fontSize:18,fontWeight:FontWeight.w800)),field('title','Embed title'),field('description','Embed description',max:4),field('color','Accent color'),field('footer','Footer')]
+    ],
+    if(f=='moderation')... [field('log_channel','Moderation log channel ID'),toggle('warn_dm','DM users when warned')],
+    if(f=='automod')... [toggle('enabled','Enable AutoMod'),toggle('anti_spam','Anti-spam'),toggle('anti_links','Anti-link protection')],
+    if(f=='security')... [field('security_level','Security level (standard/strict)'),field('verification_level','Verification level'),toggle('raid_protection','Raid protection'),toggle('invite_filter','Invite filter'),field('mention_limit','Mention limit')],
+    if(['suggestions','polls','announcements'].contains(f))...[selectChannel('Channel')],
+    if(f=='levels')...[toggle('enabled','Enable XP tracking'),field('xp_per_message','XP per message')],
+    if(f=='general')...[toggle('public_page','Show public server page')],
+    if(f=='tickets')...[
+      toggle('enabled','Enable ticket system'),field('title','Ticket panel title'),field('description','Ticket panel message',max:5),selectChannel('Fallback panel channel'),field('category','Ticket category ID'),toggle('dropdown_enabled','Enable ticket dropdown'),
+      if(premium)...[const SizedBox(height:10),const Text('Premium Ticket Studio',style:TextStyle(color:gold,fontSize:18,fontWeight:FontWeight.w800)),field('ticket_header','Header'),field('ticket_color','Embed colour'),field('ticket_button_text','Create button text'),field('footer','Footer'),toggle('ai_enabled','Ticket AI Helper'),toggle('claim_enabled','Claim / Unclaim')]
+    ],
+    if(f=='ai')...[
+      if(!premium)glass(c,const Text('FRIDAY AI requires WoodsClub Premium.',style:TextStyle(color:gold,fontWeight:FontWeight.w700))) else ...[
+        toggle('enabled','Enable FRIDAY AI'),selectChannel('AI chat channel'),field('personality','Personality'),field('custom_instructions','Custom instructions',max:5),field('history_limit','Conversation memory (1-8)'),toggle('mention_only','Mention only')
+      ]
+    ],
+    if(!['roles','custom-commands','giveaways','events','birthdays','analytics','audit','leaderboard'].contains(f))...[
+      const SizedBox(height:18),SizedBox(height:54,child:FilledButton(onPressed:saving?null:save,child:saving?const CircularProgressIndicator():const Text('Save changes',style:TextStyle(fontWeight:FontWeight.w800))))
+    ]
+  ]));}
+}
+
+class RecordFeature extends StatelessWidget{
+  final Map<String,dynamic>? data;const RecordFeature({super.key,this.data});
+  @override Widget build(BuildContext c){final list=(data?['records']as List?)?.cast<Map<String,dynamic>>()??[];final lb=(data?['leaderboard']as List?)?.cast<Map<String,dynamic>>()??[];return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    Text(lb.isNotEmpty?'Server Leaderboard':'Records',style:const TextStyle(fontSize:28,fontWeight:FontWeight.w900)),const SizedBox(height:12),
+    if(list.isEmpty&&lb.isEmpty)glass(c,const Padding(padding:EdgeInsets.all(24),child:Text('No records yet.',style:TextStyle(color:Colors.white54)))),
+    for(final x in lb)recordRow(x['rank'],'${x['username']??'Unknown User'}','Level ${x['level']??0} • ${x['xp']??0} XP',x['avatar']),
+    for(final x in list)recordRow(null,(x['title']??x['trigger']??x['prize']??x['action']??'Record').toString(),(x['description']??x['response']??x['status']??x['details']??'').toString(),null)
+  ]);}
+  Widget recordRow(dynamic rank,String title,String sub,String? avatar)=>Padding(padding:const EdgeInsets.only(bottom:10),child:glass(context,Row(children:[if(avatar!=null)ClipRRect(borderRadius:BorderRadius.circular(25),child:Image.network(avatar,width:42,height:42,fit:BoxFit.cover)) else Container(width:42,height:42,decoration:BoxDecoration(shape:BoxShape.circle,color:purple.withOpacity(.18)),child:Center(child:Text(rank?.toString()??'•',style:const TextStyle(color:gold,fontWeight:FontWeight.w900)))),const SizedBox(width:12),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(title,style:const TextStyle(fontWeight:FontWeight.w800)),Text(sub,style:const TextStyle(color:Colors.white54,fontSize:12))]))]));}
+}
+
+class LeaderboardView extends StatelessWidget{final Map<String,dynamic>? data;const LeaderboardView({super.key,this.data});@override Widget build(BuildContext c){final list=(data?['leaderboard']as List?)?.cast<Map<String,dynamic>>()??[];return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Global Leaderboard',style:TextStyle(fontSize:30,fontWeight:FontWeight.w900)),const SizedBox(height:7),const Text('Ranked by Network — Wallet + Bank.',style:TextStyle(color:Colors.white54)),const SizedBox(height:18),for(final x in list)Padding(padding:const EdgeInsets.only(bottom:10),child:glass(c,Row(children:[Text('#${x['rank']}',style:const TextStyle(color:gold,fontWeight:FontWeight.w900,width:42)),ClipRRect(borderRadius:BorderRadius.circular(22),child:x['avatar']!=null?Image.network(x['avatar'],width:44,height:44,fit:BoxFit.cover):const LogoMark(size:44)),const SizedBox(width:12),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(x['username']??'Unknown User',style:const TextStyle(fontWeight:FontWeight.w800)),Text('Wallet ${x['wallet']} • Bank ${x['bank']}',style:const TextStyle(color:Colors.white54,fontSize:12))])),Text('${x['network']} WC',style:const TextStyle(color:gold,fontWeight:FontWeight.w900))])))]);}}
+
+class EconomyView extends StatefulWidget{final WoodsApi api;final Map<String,dynamic> me;const EconomyView({super.key,required this.api,required this.me});@override State<EconomyView> createState()=>_EconomyState();}
+class _EconomyState extends State<EconomyView>{Map<String,dynamic>? bank,shop,inventory;@override void initState(){super.initState();load();}Future<void> load()async{try{bank=await widget.api.bankHistory();shop=await widget.api.shop();inventory=await widget.api.inventory();}catch(_){}if(mounted)setState((){});} @override Widget build(BuildContext c){final e=(widget.me['economy']as Map?)??{};return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Economy',style:TextStyle(fontSize:30,fontWeight:FontWeight.w900)),const SizedBox(height:15),Row(children:[Expanded(child:mini('Wallet','${e['wallet']??0} WC')),const SizedBox(width:10),Expanded(child:mini('Bank','${e['bank']??0} WC'))]),mini('Network','${e['network']??0} WC'),const SizedBox(height:10),glass(c,Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Bank History',style:TextStyle(fontSize:18,fontWeight:FontWeight.w800)),const SizedBox(height:10),for(final x in ((bank?['history']as List?)??[]).take(10))Padding(padding:const EdgeInsets.only(bottom:7),child:Text('${x['type']} • ${x['amount']} WC • balance ${x['balance_after']}',style:const TextStyle(color:Colors.white60,fontSize:12))),if(((bank?['history']as List?)??[]).isEmpty)const Text('No bank transactions yet.',style:TextStyle(color:Colors.white54))])),const SizedBox(height:12),glass(c,Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Inventory',style:TextStyle(fontSize:18,fontWeight:FontWeight.w800)),for(final x in ((inventory?['items']as List?)??[]))ListTile(contentPadding:EdgeInsets.zero,title:Text(x['name']??''),trailing:Text('×${x['quantity']}'))])),const SizedBox(height:12),glass(c,Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Global Shop',style:TextStyle(fontSize:18,fontWeight:FontWeight.w800)),for(final x in ((shop?['items']as List?)??[]))ListTile(contentPadding:EdgeInsets.zero,title:Text(x['name']??''),subtitle:Text(x['description']??'',style:const TextStyle(color:Colors.white54)),trailing:Text('${x['price']} WC',style:const TextStyle(color:gold,fontWeight:FontWeight.w800))) ]))]);}Widget mini(String a,String b)=>Padding(padding:const EdgeInsets.only(bottom:10),child:glass(context,Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(a,style:const TextStyle(color:Colors.white54,fontSize:12)),const SizedBox(height:5),Text(b,style:const TextStyle(fontWeight:FontWeight.w800))])));}
+
+class NotificationView extends StatelessWidget{final WoodsApi api;final Map<String,dynamic>? feed;final Future<void> Function() onReload;const NotificationView({super.key,required this.api,required this.feed,required this.onReload});@override Widget build(BuildContext c){final list=(feed?['notifications']as List?)?.cast<Map<String,dynamic>>()??[];return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Notification Center',style:TextStyle(fontSize:30,fontWeight:FontWeight.w900)),Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[Text('${feed?['unread_count']??0} unread',style:const TextStyle(color:Colors.white54)),TextButton(onPressed:()async{await api.readAll();await onReload();},child:const Text('Mark all read'))]),for(final n in list)Padding(padding:const EdgeInsets.only(bottom:10),child:InkWell(onTap:()async{await api.readNotification(n['id']);await onReload();},child:glass(c,Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(n['title']??'',style:const TextStyle(fontWeight:FontWeight.w800,fontSize:16)),const SizedBox(height:5),Text(n['message']??'',style:const TextStyle(color:Colors.white54,height:1.35)),const SizedBox(height:7),Text(n['created_at']??'',style:const TextStyle(color:Colors.white30,fontSize:11))]))))]);}}
+
+Widget glass(BuildContext c,Widget child)=>Container(padding:const EdgeInsets.all(18),decoration:BoxDecoration(color:panel.withOpacity(.88),borderRadius:BorderRadius.circular(22),border:Border.all(color:Colors.white10),boxShadow:[BoxShadow(color:Colors.black.withOpacity(.28),blurRadius:28,offset:const Offset(0,12))]),child:child);
+
+class LogoMark extends StatelessWidget{final double size;const LogoMark({super.key,required this.size});@override Widget build(BuildContext c)=>Container(width:size,height:size,decoration:BoxDecoration(borderRadius:BorderRadius.circular(size*.25),gradient:const LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,colors:[Color(0xFF0E1017),Color(0xFF1C142C)]),border:Border.all(color:gold.withOpacity(.65),width:1.3)),child:Center(child:Text('W',style:TextStyle(fontSize:size*.52,fontWeight:FontWeight.w900,fontStyle:FontStyle.italic,color:gold))));}
