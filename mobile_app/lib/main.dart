@@ -228,7 +228,23 @@ class RecordFeature extends StatelessWidget{
     for(final x in roles)recordRow(c,null,x['name']??'Role','Position ${x['position']??0}',null),
     for(final x in list)recordRow(c,null,(x['title']??x['trigger']??x['prize']??x['action']??'Record').toString(),(x['description']??x['response']??x['status']??x['details']??'').toString(),null)
   ]);}
-  Widget recordRow(BuildContext c,dynamic rank,String title,String sub,String? avatar)=>Padding(padding:const EdgeInsets.only(bottom:10),child:glass(c,Row(children:[if(avatar!=null)ClipRRect(borderRadius:BorderRadius.circular(25),child:Image.network(avatar,width:42,height:42,fit:BoxFit.cover)) else Container(width:42,height:42,decoration:BoxDecoration(shape:BoxShape.circle,color:purple.withOpacity(.18)),child:Center(child:Text(rank?.toString()??'•',style:const TextStyle(color:gold,fontWeight:FontWeight.w900)))),const SizedBox(width:12),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(title,style:const TextStyle(fontWeight:FontWeight.w800)),Text(sub,style:const TextStyle(color:Colors.white54,fontSize:12))]))]));}
+  Widget recordRow(BuildContext c,dynamic rank,String title,String sub,String? avatar){
+    return Padding(
+      padding:const EdgeInsets.only(bottom:10),
+      child:glass(c,Row(children:[
+        if(avatar!=null)
+          ClipRRect(borderRadius:BorderRadius.circular(25),child:Image.network(avatar,width:42,height:42,fit:BoxFit.cover))
+        else
+          Container(width:42,height:42,decoration:BoxDecoration(shape:BoxShape.circle,color:purple.withOpacity(.18)),child:Center(child:Text(rank?.toString()??'•',style:const TextStyle(color:gold,fontWeight:FontWeight.w900)))),
+        const SizedBox(width:12),
+        Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Text(title,style:const TextStyle(fontWeight:FontWeight.w800)),
+          Text(sub,style:const TextStyle(color:Colors.white54,fontSize:12))
+        ]))
+      ]))
+    );
+  }
+}
 }
 
 class LeaderboardView extends StatelessWidget{final Map<String,dynamic>? data;const LeaderboardView({super.key,this.data});@override Widget build(BuildContext c){final list=(data?['leaderboard']as List?)?.cast<Map<String,dynamic>>()??[];return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Global Leaderboard',style:TextStyle(fontSize:30,fontWeight:FontWeight.w900)),const SizedBox(height:7),const Text('Ranked by Network — Wallet + Bank.',style:TextStyle(color:Colors.white54)),const SizedBox(height:18),for(final x in list)Padding(padding:const EdgeInsets.only(bottom:10),child:glass(c,Row(children:[SizedBox(width:42,child:Text('#${x['rank']}',style:const TextStyle(color:gold,fontWeight:FontWeight.w900))),ClipRRect(borderRadius:BorderRadius.circular(22),child:x['avatar']!=null?Image.network(x['avatar'],width:44,height:44,fit:BoxFit.cover):const LogoMark(size:44)),const SizedBox(width:12),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(x['username']??'Unknown User',style:const TextStyle(fontWeight:FontWeight.w800)),Text('Wallet ${x['wallet']} • Bank ${x['bank']}',style:const TextStyle(color:Colors.white54,fontSize:12))])),Text('${x['network']} WC',style:const TextStyle(color:gold,fontWeight:FontWeight.w900))])))]);}}
