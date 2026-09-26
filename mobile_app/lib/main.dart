@@ -341,8 +341,47 @@ class RecordFeature extends StatelessWidget{
 }
 class LeaderboardView extends StatelessWidget{final Map<String,dynamic>? data;const LeaderboardView({super.key,this.data});@override Widget build(BuildContext c){final list=(data?['leaderboard']as List?)?.cast<Map<String,dynamic>>()??[];return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Global Leaderboard',style:TextStyle(fontSize:30,fontWeight:FontWeight.w900)),const SizedBox(height:7),const Text('Ranked by Network — Wallet + Bank.',style:TextStyle(color:Colors.white54)),const SizedBox(height:18),for(final x in list)Padding(padding:const EdgeInsets.only(bottom:10),child:glass(c,Row(children:[SizedBox(width:42,child:Text('#${x['rank']}',style:const TextStyle(color:gold,fontWeight:FontWeight.w900))),ClipRRect(borderRadius:BorderRadius.circular(22),child:x['avatar']!=null?Image.network(x['avatar'],width:44,height:44,fit:BoxFit.cover):const LogoMark(size:44)),const SizedBox(width:12),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(x['username']??'Unknown User',style:const TextStyle(fontWeight:FontWeight.w800)),Text('Wallet ${x['wallet']} • Bank ${x['bank']}',style:const TextStyle(color:Colors.white54,fontSize:12))])),Text('${x['network']} WC',style:const TextStyle(color:gold,fontWeight:FontWeight.w900))])))]);}}
 
-class EconomyView extends StatefulWidget{final WoodsApi api;final Map<String,dynamic> me;const EconomyView({super.key,required this.api,required this.me});@override State<EconomyView> createState()=>_EconomyState();}
-class _EconomyState extends State<EconomyView>{Map<String,dynamic>? bank,shop,inventory;@override void initState(){super.initState();load();}Future<void> load()async{try{bank=await widget.api.bankHistory();shop=await widget.api.shop();inventory=await widget.api.inventory();}catch(_){}if(mounted)setState((){});} @override Widget build(BuildContext c){final e=(widget.me['economy']as Map?)??{};return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Economy',style:TextStyle(fontSize:30,fontWeight:FontWeight.w900)),const SizedBox(height:15),Row(children:[Expanded(child:mini('Wallet','${e['wallet']??0} WC')),const SizedBox(width:10),Expanded(child:mini('Bank','${e['bank']??0} WC'))]),mini('Network','${e['network']??0} WC'),const SizedBox(height:10),glass(c,Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Bank History',style:TextStyle(fontSize:18,fontWeight:FontWeight.w800)),const SizedBox(height:10),for(final x in ((bank?['history']as List?)??[]).take(10))Padding(padding:const EdgeInsets.only(bottom:7),child:Text('${x['type']} • ${x['amount']} WC • balance ${x['balance_after']}',style:const TextStyle(color:Colors.white60,fontSize:12))),if(((bank?['history']as List?)??[]).isEmpty)const Text('No bank transactions yet.',style:TextStyle(color:Colors.white54))])),const SizedBox(height:12),glass(c,Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Inventory',style:TextStyle(fontSize:18,fontWeight:FontWeight.w800)),for(final x in ((inventory?['items']as List?)??[]))ListTile(contentPadding:EdgeInsets.zero,title:Text(x['name']??''),trailing:Text('×${x['quantity']}'))])),const SizedBox(height:12),glass(c,Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Global Shop',style:TextStyle(fontSize:18,fontWeight:FontWeight.w800)),for(final x in ((shop?['items']as List?)??[]))ListTile(contentPadding:EdgeInsets.zero,title:Text(x['name']??''),subtitle:Text(x['description']??'',style:const TextStyle(color:Colors.white54)),trailing:Text('${x['price']} WC',style:const TextStyle(color:gold,fontWeight:FontWeight.w800))) ]))]);}Widget mini(String a,String b)=>Padding(padding:const EdgeInsets.only(bottom:10),child:glass(context,Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(a,style:const TextStyle(color:Colors.white54,fontSize:12)),const SizedBox(height:5),Text(b,style:const TextStyle(fontWeight:FontWeight.w800))])));}
+class EconomyView extends StatefulWidget{
+  final WoodsApi api;final Map<String,dynamic> me;
+  const EconomyView({super.key,required this.api,required this.me});
+  @override State<EconomyView> createState()=>_EconomyState();
+}
+class _EconomyState extends State<EconomyView>{
+  Map<String,dynamic>? bank,shop,inventory;bool busy=false;
+  @override void initState(){super.initState();load();}
+  Future<void> load()async{try{bank=await widget.api.bankHistory();shop=await widget.api.shop();inventory=await widget.api.inventory();}catch(_){}if(mounted)setState((){});}
+  Future<void> amountAction(String action)async{
+    final ctl=TextEditingController();
+    final v=await showDialog<String>(context:context,builder:(c)=>AlertDialog(title:Text(action=='deposit'?'Deposit WC':'Withdraw WC'),content:TextField(controller:ctl,keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Amount')),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(c,ctl.text),child:const Text('Continue'))]));
+    ctl.dispose();if(v==null)return;setState(()=>busy=true);
+    try{await widget.api.economyAction({'action':action,'amount':int.tryParse(v)??0});await load();if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Economy updated successfully.')));}
+    catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
+    finally{if(mounted)setState(()=>busy=false);}
+  }
+  Future<void> buy(Map<String,dynamic> item)async{
+    setState(()=>busy=true);
+    try{await widget.api.economyAction({'action':'buy','item_id':item['id'],'quantity':1});await load();if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('${item['name']} purchased.')));}
+    catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
+    finally{if(mounted)setState(()=>busy=false);}
+  }
+  @override Widget build(BuildContext c){
+    final e=(widget.me['economy']as Map?)??{};final items=((shop?['items']as List?)??[]);final inv=((inventory?['items']as List?)??[]);
+    return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      const Text('Economy',style:TextStyle(fontSize:30,fontWeight:FontWeight.w900)),const SizedBox(height:6),
+      const Text('Manage your global WC wallet, bank, inventory and shop.',style:TextStyle(color:Colors.white54)),const SizedBox(height:16),
+      Row(children:[Expanded(child:mini('Wallet','${e['wallet']??0} WC')),const SizedBox(width:10),Expanded(child:mini('Bank','${e['bank']??0} WC'))]),
+      mini('Network','${e['network']??0} WC'),
+      Row(children:[Expanded(child:FilledButton.icon(onPressed:busy?null:()=>amountAction('deposit'),icon:const Icon(Icons.savings_outlined),label:const Text('Deposit'))),const SizedBox(width:10),Expanded(child:OutlinedButton.icon(onPressed:busy?null:()=>amountAction('withdraw'),icon:const Icon(Icons.account_balance_wallet_outlined),label:const Text('Withdraw')))]),
+      const SizedBox(height:12),
+      glass(c,Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Bank History',style:TextStyle(fontSize:18,fontWeight:FontWeight.w800)),const SizedBox(height:10),for(final x in ((bank?['history']as List?)??[]).take(10))Padding(padding:const EdgeInsets.only(bottom:7),child:Text('${x['type']} • ${x['amount']} WC • balance ${x['balance_after']}',style:const TextStyle(color:Colors.white60,fontSize:12))),if(((bank?['history']as List?)??[]).isEmpty)const Text('No bank transactions yet.',style:TextStyle(color:Colors.white54))])),
+      const SizedBox(height:12),
+      glass(c,Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Inventory',style:TextStyle(fontSize:18,fontWeight:FontWeight.w800)),const SizedBox(height:6),for(final x in inv)ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.inventory_2_outlined,color:gold),title:Text(x['name']??''),trailing:Text('×${x['quantity']}')) ,if(inv.isEmpty)const Text('Your inventory is empty.',style:TextStyle(color:Colors.white54))])),
+      const SizedBox(height:12),
+      glass(c,Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Global Shop',style:TextStyle(fontSize:18,fontWeight:FontWeight.w800)),const SizedBox(height:6),for(final x in items)ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.shopping_bag_outlined,color:gold),title:Text(x['name']??''),subtitle:Text('${x['description']??''}\n${x['price']??0} WC',style:const TextStyle(color:Colors.white54)),trailing:FilledButton(onPressed:busy?null:()=>buy(x),child:const Text('Buy'))),if(items.isEmpty)const Text('Shop is empty.',style:TextStyle(color:Colors.white54))]))
+    ]);
+  }
+  Widget mini(String a,String b)=>Padding(padding:const EdgeInsets.only(bottom:10),child:glass(context,Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(a,style:const TextStyle(color:Colors.white54,fontSize:12)),const SizedBox(height:5),Text(b,style:const TextStyle(fontWeight:FontWeight.w800))])));
+}
 
 class OwnerAdminPage extends StatefulWidget{
   final WoodsApi api;
