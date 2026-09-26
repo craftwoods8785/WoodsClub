@@ -30,7 +30,6 @@ class WoodsApi {
   Future<Map<String,dynamic>> action(int id,Map<String,dynamic> body)=>_request('/servers/$id/actions',method:'POST',body:body);
   Future<Map<String,dynamic>> feature(int id,String f)=>_request('/servers/$id/features/$f');
   Future<Map<String,dynamic>> saveFeature(int id,String f,Map<String,dynamic> body)=>_request('/servers/$id/features/$f',method:'PUT',body:body);
-  Future<Map<String,dynamic>> action(int id,Map<String,dynamic> body)=>_request('/servers/$id/actions',method:'POST',body:body);
   Future<Map<String,dynamic>> leaderboard()=>_request('/leaderboard');
   Future<Map<String,dynamic>> bankHistory()=>_request('/bank/history');
   Future<Map<String,dynamic>> shop()=>_request('/shop');
