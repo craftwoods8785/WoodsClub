@@ -7,6 +7,7 @@ from shared.config import SESSION_SECRET
 from database.core import init_db
 from .routes import bp
 from .api import api
+from .mobile_api import mobile_api
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +29,7 @@ def create_app():
     limiter.init_app(app)
     app.register_blueprint(bp)
     app.register_blueprint(api)
+    app.register_blueprint(mobile_api)
 
     # Database initialization must never be allowed to hang Gunicorn forever.
     # database/core.py applies short PostgreSQL connection/statement timeouts.
