@@ -1049,7 +1049,7 @@ def admin_notifications_send():
         return redirect(url_for("main.admin_notifications", audience=audience))
 
     try:
-        notification_id, recipients = create_notification(
+        notification_id, recipients, pushed = create_notification(
             title=title,
             message=message,
             audience=audience,
@@ -1059,7 +1059,7 @@ def admin_notifications_send():
         )
         flash(
             f"Notification #{notification_id} created for {recipients:,} eligible users. "
-            "It is available in the WoodsClub notification center.",
+            f"{pushed:,} device push notifications sent via Firebase FCM. It is also available in the WoodsClub notification center.",
             "success",
         )
     except Exception:
