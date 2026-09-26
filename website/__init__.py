@@ -31,7 +31,7 @@ def create_app():
     # database/core.py applies short PostgreSQL connection/statement timeouts.
     # If PostgreSQL is temporarily unavailable, let the web process start so
     # Render can detect the service; normal requests can retry the DB later.
-    if os.getenv("INIT_DB_ON_START", "1").lower() not in {"0", "false", "no"}:
+    if os.getenv("INIT_DB_ON_START", "0").lower() not in {"0", "false", "no"}:
         try:
             init_db()
         except Exception:
