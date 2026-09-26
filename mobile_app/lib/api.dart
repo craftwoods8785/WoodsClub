@@ -15,8 +15,18 @@ class WoodsApi {
     else if(method=='POST')r=await http.post(u,headers:h,body:jsonEncode(body??{}));
     else if(method=='DELETE')r=await http.delete(u,headers:h,body:jsonEncode(body??{}));
     else r=await http.get(u,headers:h);
-    final d=r.body.isEmpty?<String,dynamic>{}:jsonDecode(r.body) as Map<String,dynamic>;
-    if(r.statusCode>=400)throw Exception(d['error']??'WoodsClub API request failed.');
+    Map<String,dynamic> d;
+    try {
+      final decoded=r.body.isEmpty?<String,dynamic>{}:jsonDecode(r.body);
+      d=decoded is Map ? Map<String,dynamic>.from(decoded) : <String,dynamic>{};
+    } catch (_) {
+      final body=r.body.trim();
+      final detail=body.replaceAll(RegExp(r'<[^>]*>'),' ').replaceAll(RegExp(r'\\s+'),' ').trim();
+      throw Exception(r.statusCode>=400
+        ? 'WoodsClub server returned HTTP ${r.statusCode}. Please update the WoodsClub website service and try again.'
+        : 'WoodsClub server returned an invalid response${detail.isEmpty ? '.' : ': $detail'}');
+    }
+    if(r.statusCode>=400)throw Exception(d['error']??'WoodsClub API request failed (HTTP ${r.statusCode}).');
     return d;
   }
   Future<String> loginUrl()async{final r=await http.get(Uri.parse('$base/auth/start'));final d=jsonDecode(r.body)as Map<String,dynamic>;if(r.statusCode>=400)throw Exception(d['error']??'Could not start Discord sign-in.');return d['authorization_url']as String;}
