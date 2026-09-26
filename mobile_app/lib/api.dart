@@ -26,12 +26,15 @@ class WoodsApi {
   Future<Map<String,dynamic>> adminSendNotification(String audience,String title,String message,{String actionUrl=''})=>_request('/admin/notifications',method:'POST',body:{'audience':audience,'title':title,'message':message,'action_url':actionUrl});
   Future<Map<String,dynamic>> servers()=>_request('/servers');
   Future<Map<String,dynamic>> server(int id)=>_request('/servers/$id');
+  Future<Map<String,dynamic>> members(int id)=>_request('/servers/$id/members');
+  Future<Map<String,dynamic>> action(int id,Map<String,dynamic> body)=>_request('/servers/$id/actions',method:'POST',body:body);
   Future<Map<String,dynamic>> feature(int id,String f)=>_request('/servers/$id/features/$f');
   Future<Map<String,dynamic>> saveFeature(int id,String f,Map<String,dynamic> body)=>_request('/servers/$id/features/$f',method:'PUT',body:body);
   Future<Map<String,dynamic>> leaderboard()=>_request('/leaderboard');
   Future<Map<String,dynamic>> bankHistory()=>_request('/bank/history');
   Future<Map<String,dynamic>> shop()=>_request('/shop');
   Future<Map<String,dynamic>> inventory()=>_request('/inventory');
+  Future<Map<String,dynamic>> economyAction(Map<String,dynamic> body)=>_request('/economy/action',method:'POST',body:body);
   Future<Map<String,dynamic>> notifications()=>_request('/notifications');
   Future<void> readNotification(int id)async{await _request('/notifications/$id/read',method:'POST');}
   Future<void> readAll()async{await _request('/notifications/read-all',method:'POST');}
