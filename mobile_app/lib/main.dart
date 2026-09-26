@@ -93,8 +93,8 @@ class _HomeState extends State<HomePage>{
   Future<void> _registerPush() async {
     try {
       final token=await FirebaseMessaging.instance.getToken();
-      if(token!=null) await widget.api.registerDevice(token);
-      FirebaseMessaging.instance.onTokenRefresh.listen((t)=>widget.api.registerDevice(t));
+      if(token!=null) await widget.api.registerDevice(token, '1.0.0');
+      FirebaseMessaging.instance.onTokenRefresh.listen((t)=>widget.api.registerDevice(t, '1.0.0'));
       FirebaseMessaging.onMessage.listen((message) async {
         final n=message.notification;
         if(n!=null) await notificationsPlugin.show(n.hashCode,n.title,n.body,const NotificationDetails(android:AndroidNotificationDetails('woodsclub_default','WoodsClub',importance:Importance.high,priority:Priority.high)));
