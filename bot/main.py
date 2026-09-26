@@ -351,6 +351,22 @@ class WoodsBot(commands.Bot):
 
     async def on_ready(self):
         log.info("WoodsClub online as %s | %d guilds", self.user, len(self.guilds))
+        # Keep the durable server inventory synchronized so the website and
+        # mobile control center can discover every guild after a bot restart.
+        try:
+            with SessionLocal() as db:
+                for guild in self.guilds:
+                    db.merge(Server(
+                        id=guild.id,
+                        name=guild.name,
+                        owner_id=guild.owner_id or 0,
+                        icon=guild.icon.key if guild.icon else None,
+                    ))
+                    db.merge(ServerConfig(guild_id=guild.id))
+                    db.merge(SecurityConfig(guild_id=guild.id))
+                db.commit()
+        except Exception:
+            log.exception("Server inventory synchronization failed")
         try:
             await self.heartbeat_loop()
         except Exception:
