@@ -159,6 +159,13 @@ class Giveaway(Base):
     ends_at: Mapped[datetime]=mapped_column(DateTime(timezone=True))
     status: Mapped[str]=mapped_column(String(20),default="running")
 
+class GiveawayEntry(Base):
+    __tablename__="giveaway_entries"
+    giveaway_id: Mapped[int]=mapped_column(ForeignKey("giveaways.id"),primary_key=True)
+    user_id: Mapped[int]=mapped_column(BigInteger,primary_key=True)
+    joined_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=now)
+
+
 class LevelProfile(Base):
     __tablename__="level_profiles"
     guild_id: Mapped[int]=mapped_column(BigInteger,primary_key=True)
