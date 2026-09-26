@@ -98,6 +98,73 @@ def _migrate_legacy_schema():
                 "UPDATE player_progress SET messages = 0 WHERE messages IS NULL"
             ))
 
+    # Phase 1 progression tables gained columns after the original database
+    # was already deployed. Keep existing data and bring the live PostgreSQL
+    # schema up to the current ORM model.
+    if "player_progress" in inspector.get_table_names():
+        columns = {column["name"] for column in inspector.get_columns("player_progress")}
+        if "updated_at" not in columns:
+            with engine.begin() as connection:
+                if engine.dialect.name == "postgresql":
+                    connection.execute(text(
+                        "ALTER TABLE player_progress ADD COLUMN updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP"
+                    ))
+                else:
+                    connection.execute(text(
+                        "ALTER TABLE player_progress ADD COLUMN updated_at DATETIME"
+                    ))
+
+    if "achievements" in inspector.get_table_names():
+        columns = {column["name"] for column in inspector.get_columns("achievements")}
+        additions = [
+            ("code", "VARCHAR(60)"),
+            ("xp_reward", "INTEGER NOT NULL DEFAULT 0"),
+            ("coin_reward", "INTEGER NOT NULL DEFAULT 0"),
+        ]
+        for column_name, column_sql in additions:
+            if column_name not in columns:
+                with engine.begin() as connection:
+                    connection.execute(text(
+                        f"ALTER TABLE achievements ADD COLUMN {column_name} {column_sql}"
+                    ))
+
+        # Give legacy achievement rows stable codes so the current progression
+        # logic can safely query them.
+        code_map = {
+            "First Steps": "first_steps",
+            "Woods Explorer": "woods_explorer",
+            "Woods Member": "woods_member",
+            "Active Member": "active_member",
+            "Community Builder": "community_builder",
+            "Woods Warrior": "woods_warrior",
+            "Woods Legend": "woods_legend",
+            "Forest Master": "forest_master",
+        }
+        with engine.begin() as connection:
+            for name, code in code_map.items():
+                connection.execute(
+                    text("UPDATE achievements SET code = :code WHERE name = :name AND (code IS NULL OR code = '')"),
+                    {"code": code, "name": name},
+                )
+            connection.execute(text(
+                "UPDATE achievements SET code = 'legacy_' || id::text WHERE code IS NULL OR code = ''"
+                if engine.dialect.name == "postgresql"
+                else "UPDATE achievements SET code = 'legacy_' || CAST(id AS TEXT) WHERE code IS NULL OR code = ''"
+            ))
+
+    if "mystery_chest_claims" in inspector.get_table_names():
+        columns = {column["name"] for column in inspector.get_columns("mystery_chest_claims")}
+        if "claimed_at" not in columns:
+            with engine.begin() as connection:
+                if engine.dialect.name == "postgresql":
+                    connection.execute(text(
+                        "ALTER TABLE mystery_chest_claims ADD COLUMN claimed_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP"
+                    ))
+                else:
+                    connection.execute(text(
+                        "ALTER TABLE mystery_chest_claims ADD COLUMN claimed_at DATETIME"
+                    ))
+
     # custom_commands gained creator ownership so Premium expiry can disable
     # only the commands created by the expired Premium user.
     if "custom_commands" in inspector.get_table_names():
@@ -209,8 +276,46 @@ def _migrate_legacy_schema():
                 )
 
 
+def _seed_phase1_data():
+    """Seed the current global achievement definitions without deleting data."""
+    from .models import Achievement
+
+    definitions = [
+        ("first_steps", "First Steps", "Send your first WoodsClub message.", 25, 100),
+        ("woods_explorer", "Woods Explorer", "Reach 100 global XP.", 50, 250),
+        ("woods_member", "Woods Member", "Send 7 messages.", 75, 500),
+        ("active_member", "Active Member", "Send 100 messages.", 150, 1000),
+        ("community_builder", "Community Builder", "Reach 500 XP.", 250, 1500),
+        ("woods_warrior", "Woods Warrior", "Reach level 10.", 500, 2500),
+        ("woods_legend", "Woods Legend", "Reach level 25.", 1000, 5000),
+        ("forest_master", "Forest Master", "Reach 10,000 XP.", 2500, 10000),
+    ]
+
+    with SessionLocal() as db:
+        for code, name, description, xp_reward, coin_reward in definitions:
+            row = db.query(Achievement).filter_by(code=code).first()
+            if not row:
+                row = db.query(Achievement).filter_by(name=name).first()
+            if row:
+                row.code = code
+                row.name = name
+                row.description = description
+                row.xp_reward = xp_reward
+                row.coin_reward = coin_reward
+            else:
+                db.add(Achievement(
+                    code=code,
+                    name=name,
+                    description=description,
+                    xp_reward=xp_reward,
+                    coin_reward=coin_reward,
+                ))
+        db.commit()
+
+
 def init_db():
     from . import models  # noqa: F401
 
     Base.metadata.create_all(engine)
     _migrate_legacy_schema()
+    _seed_phase1_data()
