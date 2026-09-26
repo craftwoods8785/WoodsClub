@@ -22,6 +22,8 @@ class WoodsApi {
   Future<String> loginUrl()async{final r=await http.get(Uri.parse('$base/auth/start'));final d=jsonDecode(r.body)as Map<String,dynamic>;if(r.statusCode>=400)throw Exception(d['error']??'Could not start Discord sign-in.');return d['authorization_url']as String;}
   Future<Map<String,dynamic>> exchange(String code)async{final r=await http.post(Uri.parse('$base/auth/exchange'),headers:{'Content-Type':'application/json'},body:jsonEncode({'code':code}));final d=jsonDecode(r.body)as Map<String,dynamic>;if(r.statusCode>=400)throw Exception(d['error']??'Could not complete sign-in.');await saveToken(d['token']as String);return d;}
   Future<Map<String,dynamic>> me()=>_request('/me');
+  Future<Map<String,dynamic>> admin()=>_request('/admin');
+  Future<Map<String,dynamic>> adminSendNotification(String audience,String title,String message,{String actionUrl=''})=>_request('/admin/notifications',method:'POST',body:{'audience':audience,'title':title,'message':message,'action_url':actionUrl});
   Future<Map<String,dynamic>> servers()=>_request('/servers');
   Future<Map<String,dynamic>> server(int id)=>_request('/servers/$id');
   Future<Map<String,dynamic>> feature(int id,String f)=>_request('/servers/$id/features/$f');
