@@ -10,6 +10,33 @@ from .routes import manageable, guild_live
 api = Blueprint("api", __name__, url_prefix="/api")
 
 
+def _discord_avatar_url(user_id, avatar_hash, size=256):
+    """Build a public Discord CDN avatar URL without exposing the Discord ID."""
+    if not user_id or not avatar_hash:
+        return None
+    extension = "gif" if str(avatar_hash).startswith("a_") else "png"
+    return "https://cdn.discordapp.com/avatars/" + str(int(user_id)) + "/" + str(avatar_hash) + "." + extension + "?size=" + str(size)
+
+
+def _discord_guild_icon_url(guild_id, icon_hash, size=256):
+    """Build a public Discord CDN guild-icon URL without exposing the guild ID."""
+    if not guild_id or not icon_hash:
+        return None
+    extension = "gif" if str(icon_hash).startswith("a_") else "png"
+    return "https://cdn.discordapp.com/icons/" + str(int(guild_id)) + "/" + str(icon_hash) + "." + extension + "?size=" + str(size)
+
+
+def _permissions(guild):
+    try:
+        permissions = int(guild.get("permissions", 0))
+    except (TypeError, ValueError):
+        permissions = 0
+    return {
+        "administrator": bool(permissions & 0x8),
+        "manage_guild": bool(permissions & 0x20),
+    }
+
+
 def api_login_required(view):
     @wraps(view)
     def wrapped(*args, **kwargs):
@@ -31,11 +58,13 @@ def _premium(uid):
 
 
 @api.get("/health")
+@api.get("/v1/health")
 def health():
     return jsonify(status="ok", service="WoodsClub API", version="1")
 
 
 @api.get("/me")
+@api.get("/v1/me")
 @api_login_required
 def me():
     u = session["discord_user"]
@@ -44,12 +73,16 @@ def me():
         user = db.get(User, uid)
         account = db.get(EconomyAccount, uid)
         progress = db.get(PlayerProgress, uid)
+
+    avatar_hash = user.avatar if user else u.get("avatar")
+    username = user.username if user else u.get("username")
+    discord_username = user.discord_username if user else u.get("username")
+
     return jsonify(
         user={
-            "id": uid,
-            "username": (user.username if user else u.get("username")),
-            "discord_username": (user.discord_username if user else None),
-            "avatar": (user.avatar if user else u.get("avatar")),
+            "username": username or discord_username or "Unknown User",
+            "discord_username": discord_username,
+            "avatar": _discord_avatar_url(uid, avatar_hash),
         },
         economy={
             "wallet": int(account.balance or 0) if account else 0,
@@ -66,6 +99,7 @@ def me():
 
 
 @api.get("/servers")
+@api.get("/v1/servers")
 @api_login_required
 def servers():
     result = []
@@ -74,11 +108,10 @@ def servers():
             continue
         live, _ = guild_live(guild["id"])
         result.append({
-            "id": guild["id"],
             "name": guild.get("name"),
-            "icon": guild.get("icon"),
+            "icon": _discord_guild_icon_url(guild["id"], guild.get("icon")),
             "owner": bool(guild.get("owner")),
-            "permissions": guild.get("permissions"),
+            "permissions": _permissions(guild),
             "bot_present": bool(live),
             "member_count": (live or {}).get("approximate_member_count") or (live or {}).get("member_count"),
         })
@@ -86,6 +119,7 @@ def servers():
 
 
 @api.get("/leaderboard")
+@api.get("/v1/leaderboard")
 def leaderboard():
     try:
         limit = min(max(int(request.args.get("limit", 50)), 1), 100)
@@ -105,7 +139,7 @@ def leaderboard():
             entries.append({
                 "rank": position,
                 "username": user.username or user.discord_username or "Unknown User",
-                "avatar": user.avatar,
+                "avatar": _discord_avatar_url(user.id, user.avatar),
                 "wallet": wallet,
                 "bank": bank,
                 "network": wallet + bank,
@@ -114,6 +148,7 @@ def leaderboard():
 
 
 @api.get("/status")
+@api.get("/v1/status")
 def status():
     return jsonify(
         status="online",
