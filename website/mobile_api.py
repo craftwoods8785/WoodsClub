@@ -8,12 +8,16 @@ import requests
 from flask import Blueprint, jsonify, redirect, request
 
 from shared.config import (
-    DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET, MOBILE_REDIRECT_URI, WEB_URL,
+    DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET, DISCORD_TOKEN,
+    MOBILE_REDIRECT_URI, WEB_URL,
 )
 from database.core import SessionLocal
 from database.models import (
     AppNotification, AppNotificationRead, EconomyAccount, MobileAuthCode,
     MobileSession, MobileDevice, PlayerProgress, PremiumUser, User,
+    ServerConfig, SecurityConfig, LevelProfile, BankTransaction,
+    ShopItem, InventoryItem, CustomCommand, Suggestion, Ticket,
+    AnalyticsEvent, AuditLog, Giveaway, Event, Birthday,
 )
 from website.notifications import _premium_active
 
@@ -52,92 +56,267 @@ def _token_user(view):
     return wrapped
 
 
+def _discord(method, path, **kwargs):
+    headers = kwargs.pop("headers", {})
+    headers["Authorization"] = f"Bot {DISCORD_TOKEN}"
+    headers.setdefault("Content-Type", "application/json")
+    try:
+        response = requests.request(method, DISCORD_API + path, headers=headers, timeout=15, **kwargs)
+        if response.ok:
+            return response.json()
+    except requests.RequestException:
+        pass
+    return None
+
+
+def _avatar(uid, avatar_hash, size=256):
+    if not uid or not avatar_hash:
+        return None
+    ext = "gif" if str(avatar_hash).startswith("a_") else "png"
+    return f"https://cdn.discordapp.com/avatars/{int(uid)}/{avatar_hash}.{ext}?size={size}"
+
+
+def _icon(gid, icon_hash, size=256):
+    if not gid or not icon_hash:
+        return None
+    ext = "gif" if str(icon_hash).startswith("a_") else "png"
+    return f"https://cdn.discordapp.com/icons/{int(gid)}/{icon_hash}.{ext}?size={size}"
+
+
+def _user_payload(db, uid):
+    user = db.get(User, uid)
+    account = db.get(EconomyAccount, uid)
+    progress = db.get(PlayerProgress, uid)
+    premium = db.get(PremiumUser, uid)
+    expires = _utc(premium.expires_at).isoformat() if premium and premium.expires_at else None
+    return {
+        "username": user.username if user else "Woods Member",
+        "discord_username": user.discord_username if user else None,
+        "avatar": _avatar(uid, user.avatar if user else None),
+        "economy": {
+            "wallet": int(account.balance or 0) if account else 0,
+            "bank": int(account.bank or 0) if account else 0,
+            "network": int((account.balance or 0) + (account.bank or 0)) if account else 0,
+        },
+        "progression": {
+            "xp": int(progress.xp or 0) if progress else 0,
+            "level": int(progress.level or 1) if progress else 1,
+            "messages": int(progress.messages or 0) if progress else 0,
+        },
+        "premium": {
+            "active": _premium_active(db, uid),
+            "expires_at": expires,
+        },
+    }
+
+
+def _manageable_servers(uid):
+    guilds = _discord("GET", "/users/@me/guilds") or []
+    result = []
+    for g in guilds:
+        gid = int(g["id"])
+        member = _discord("GET", f"/guilds/{gid}/members/{uid}") or {}
+        roles = _discord("GET", f"/guilds/{gid}/roles") or []
+        role_map = {str(x["id"]): int(x.get("permissions", 0)) for x in roles}
+        permissions = 0
+        for rid in member.get("roles", []):
+            permissions |= role_map.get(str(rid), 0)
+        owner = int(g.get("owner_id", 0) or 0) == uid
+        administrator = bool(permissions & 0x8)
+        manage_guild = bool(permissions & 0x20)
+        if not (owner or administrator or manage_guild):
+            continue
+        result.append({
+            "key": str(gid),
+            "name": g.get("name", "Server"),
+            "icon": _icon(gid, g.get("icon")),
+            "owner": owner,
+            "permissions": {"administrator": administrator, "manage_guild": manage_guild},
+            "bot_present": True,
+            "member_count": g.get("approximate_member_count") or 0,
+        })
+    return result
+
+
+def _server_access(uid, gid):
+    return next((x for x in _manageable_servers(uid) if int(x["key"]) == int(gid)), None)
+
+
+def _channels(gid):
+    rows = _discord("GET", f"/guilds/{gid}/channels") or []
+    return [{
+        "key": str(x["id"]),
+        "name": x.get("name", "channel"),
+        "type": int(x.get("type", 0)),
+        "category": x.get("parent_id"),
+    } for x in rows]
+
+
+def _roles(gid):
+    rows = _discord("GET", f"/guilds/{gid}/roles") or []
+    return [{
+        "key": str(x["id"]),
+        "name": x.get("name", "@everyone"),
+        "position": int(x.get("position", 0)),
+        "color": int(x.get("color", 0)),
+        "managed": bool(x.get("managed", False)),
+    } for x in rows]
+
+
+def _safe_feature_config(c, sec, feature, premium):
+    data = c.custom_data or {}
+    if feature == "welcome":
+        e = c.welcome_embed or {}
+        return {"enabled": c.welcome_enabled, "channel": str(c.welcome_channel or ""), "message": c.welcome_message,
+                "embed": e if premium else None}
+    if feature == "leave":
+        e = c.leave_embed or {}
+        return {"enabled": c.leave_enabled, "channel": str(c.leave_channel or ""), "message": c.leave_message,
+                "embed": e if premium else None}
+    if feature == "moderation":
+        return {"log_channel": str(data.get("mod_log_channel") or ""), "warn_dm": bool(data.get("warn_dm"))}
+    if feature == "automod":
+        return {"enabled": c.automod_enabled, "anti_spam": c.anti_spam, "anti_links": c.anti_links}
+    if feature == "security":
+        return {"security_level": c.security_level, "verification_level": sec.verification_level,
+                "raid_protection": sec.raid_protection, "invite_filter": sec.invite_filter,
+                "mention_limit": sec.mention_limit}
+    if feature in {"suggestions", "polls", "announcements"}:
+        key = {"suggestions":"suggestion_channel","polls":"poll_channel","announcements":"announcement_channel"}[feature]
+        return {"channel": str(getattr(c, key, None) or data.get(key) or "")}
+    if feature == "levels":
+        return {"enabled": bool(data.get("xp_enabled", True)), "xp_per_message": int(data.get("xp_per_message", 10))}
+    if feature == "general":
+        return {"public_page": bool(c.public_page)}
+    if feature == "tickets":
+        t = data.get("tickets", {}) if isinstance(data.get("tickets", {}), dict) else {}
+        out = dict(t)
+        out.update({"enabled": c.ticket_enabled, "description": c.ticket_description,
+                    "title": c.ticket_title, "category": str(c.ticket_category or "")})
+        if not premium:
+            for k in ("header","footer","color","button_text","support_roles","transcript_channel","ai_enabled","claim_enabled"):
+                out.pop(k, None)
+        return out
+    if feature == "ai":
+        return data.get("friday_ai", {}) if premium else {"locked": True}
+    return {}
+
+
+def _apply_feature(c, sec, feature, payload, premium):
+    data = dict(c.custom_data or {})
+    if feature == "welcome":
+        c.welcome_enabled = bool(payload.get("enabled", c.welcome_enabled))
+        c.welcome_channel = int(payload["channel"]) if str(payload.get("channel","")).isdigit() else None
+        c.welcome_message = str(payload.get("message", c.welcome_message))[:4000]
+        if premium and isinstance(payload.get("embed"), dict):
+            c.welcome_embed = payload["embed"]
+    elif feature == "leave":
+        c.leave_enabled = bool(payload.get("enabled", c.leave_enabled))
+        c.leave_channel = int(payload["channel"]) if str(payload.get("channel","")).isdigit() else None
+        c.leave_message = str(payload.get("message", c.leave_message))[:4000]
+        if premium and isinstance(payload.get("embed"), dict):
+            c.leave_embed = payload["embed"]
+    elif feature == "moderation":
+        data["mod_log_channel"] = payload.get("log_channel") if str(payload.get("log_channel","")).isdigit() else ""
+        data["warn_dm"] = bool(payload.get("warn_dm"))
+    elif feature == "automod":
+        c.automod_enabled = bool(payload.get("enabled", c.automod_enabled))
+        c.anti_spam = bool(payload.get("anti_spam", c.anti_spam))
+        c.anti_links = bool(payload.get("anti_links", c.anti_links))
+    elif feature == "security":
+        c.security_level = str(payload.get("security_level", c.security_level))[:30]
+        sec.verification_level = str(payload.get("verification_level", sec.verification_level))[:30]
+        sec.raid_protection = bool(payload.get("raid_protection"))
+        sec.invite_filter = bool(payload.get("invite_filter"))
+        sec.mention_limit = max(1, min(int(payload.get("mention_limit", sec.mention_limit)), 100))
+    elif feature in {"suggestions","polls","announcements"}:
+        key = {"suggestions":"suggestion_channel","polls":"poll_channel","announcements":"announcement_channel"}[feature]
+        value = payload.get("channel")
+        if key == "suggestion_channel":
+            c.suggestion_channel = int(value) if str(value).isdigit() else None
+        elif key == "announcement_channel":
+            c.announcement_channel = int(value) if str(value).isdigit() else None
+        else:
+            data[key] = value if str(value).isdigit() else ""
+    elif feature == "levels":
+        data["xp_enabled"] = bool(payload.get("enabled", True))
+        data["xp_per_message"] = max(1, min(int(payload.get("xp_per_message", 10)), 1000))
+    elif feature == "general":
+        c.public_page = bool(payload.get("public_page", c.public_page))
+    elif feature == "tickets":
+        c.ticket_enabled = bool(payload.get("enabled", c.ticket_enabled))
+        c.ticket_title = str(payload.get("title", c.ticket_title))[:200]
+        c.ticket_description = str(payload.get("description", c.ticket_description))[:4096]
+        if "category" in payload:
+            c.ticket_category = int(payload["category"]) if str(payload["category"]).isdigit() else None
+        t = dict(data.get("tickets", {}) or {})
+        allowed = {"definitions","dropdown_enabled","panel_channel","header","color","button_text","footer","support_roles","transcript_channel","ai_enabled","claim_enabled"}
+        for k in allowed:
+            if k in payload and (premium or k in {"definitions","dropdown_enabled","panel_channel"}):
+                t[k] = payload[k]
+        if not premium:
+            t.pop("header", None); t.pop("footer", None); t.pop("color", None); t.pop("button_text", None)
+            t.pop("support_roles", None); t.pop("transcript_channel", None); t.pop("ai_enabled", None); t.pop("claim_enabled", None)
+        data["tickets"] = t
+    elif feature == "ai" and premium:
+        data["friday_ai"] = payload
+    c.custom_data = data
+
+
 @mobile_api.get("/auth/start")
 def auth_start():
     if not DISCORD_CLIENT_ID or not DISCORD_CLIENT_SECRET:
         return jsonify(error="Discord OAuth is not configured."), 503
     state = secrets.token_urlsafe(32)
     with SessionLocal() as db:
-        db.add(MobileAuthCode(
-            code_hash=_hash(state), user_id=0,
-            expires_at=datetime.now(timezone.utc) + timedelta(minutes=10),
-        ))
+        db.add(MobileAuthCode(code_hash=_hash(state), user_id=0,
+                              expires_at=datetime.now(timezone.utc) + timedelta(minutes=10)))
         db.commit()
-    params = {
-        "client_id": DISCORD_CLIENT_ID,
-        "redirect_uri": MOBILE_REDIRECT_URI,
-        "response_type": "code",
-        "scope": "identify guilds",
-        "state": state,
-    }
+    params = {"client_id": DISCORD_CLIENT_ID, "redirect_uri": MOBILE_REDIRECT_URI,
+              "response_type": "code", "scope": "identify guilds", "state": state}
     return jsonify(authorization_url="https://discord.com/oauth2/authorize?" + urlencode(params))
 
 
 @mobile_api.get("/auth/callback")
 def auth_callback():
-    state = request.args.get("state", "")
-    code = request.args.get("code", "")
+    state, code = request.args.get("state", ""), request.args.get("code", "")
     if not state or not code:
         return "WoodsClub mobile sign-in was cancelled or incomplete.", 400
-
     with SessionLocal() as db:
-        state_row = db.query(MobileAuthCode).filter_by(
-            code_hash=_hash(state), user_id=0, used=False
-        ).first()
-        if not state_row or _utc(state_row.expires_at) <= datetime.now(timezone.utc):
+        row = db.query(MobileAuthCode).filter_by(code_hash=_hash(state), user_id=0, used=False).first()
+        if not row or _utc(row.expires_at) <= datetime.now(timezone.utc):
             return "Invalid or expired mobile sign-in request.", 400
-        state_row.used = True
+        row.used = True
         db.commit()
-
     token = requests.post("https://discord.com/api/oauth2/token", data={
-        "client_id": DISCORD_CLIENT_ID,
-        "client_secret": DISCORD_CLIENT_SECRET,
-        "grant_type": "authorization_code",
-        "code": code,
-        "redirect_uri": MOBILE_REDIRECT_URI,
+        "client_id": DISCORD_CLIENT_ID, "client_secret": DISCORD_CLIENT_SECRET,
+        "grant_type": "authorization_code", "code": code, "redirect_uri": MOBILE_REDIRECT_URI,
     }, timeout=15)
     if not token.ok:
         return "Discord sign-in could not be completed.", 502
-
     access = token.json().get("access_token")
     if not access:
         return "Discord did not return an access token.", 502
-
-    headers = {"Authorization": f"Bearer {access}"}
-    me = requests.get(DISCORD_API + "/users/@me", headers=headers, timeout=15)
+    me = requests.get(DISCORD_API + "/users/@me", headers={"Authorization": f"Bearer {access}"}, timeout=15)
     if not me.ok:
         return "Discord account information could not be loaded.", 502
-
-    user = me.json()
-    uid = int(user["id"])
+    user = me.json(); uid = int(user["id"])
     display_name = user.get("global_name") or user.get("username") or "Woods Member"
-
     with SessionLocal() as db:
         row = db.get(User, uid)
         if row:
-            row.username = display_name
-            row.discord_username = user.get("username")
-            row.avatar = user.get("avatar")
-            row.profile_fetched_at = datetime.now(timezone.utc)
+            row.username = display_name; row.discord_username = user.get("username")
+            row.avatar = user.get("avatar"); row.profile_fetched_at = datetime.now(timezone.utc)
         else:
-            db.add(User(
-                id=uid,
-                username=display_name,
-                discord_username=user.get("username"),
-                avatar=user.get("avatar"),
-                profile_fetched_at=datetime.now(timezone.utc),
-            ))
+            db.add(User(id=uid, username=display_name, discord_username=user.get("username"),
+                        avatar=user.get("avatar"), profile_fetched_at=datetime.now(timezone.utc)))
         if not db.get(EconomyAccount, uid):
             db.add(EconomyAccount(user_id=uid, balance=0, bank=0))
         db.commit()
-
         one_time = secrets.token_urlsafe(48)
-        db.add(MobileAuthCode(
-            code_hash=_hash(one_time), user_id=uid,
-            expires_at=datetime.now(timezone.utc) + timedelta(minutes=2),
-        ))
+        db.add(MobileAuthCode(code_hash=_hash(one_time), user_id=uid,
+                              expires_at=datetime.now(timezone.utc) + timedelta(minutes=2)))
         db.commit()
-
     return redirect(APP_SCHEME + "?code=" + one_time)
 
 
@@ -147,155 +326,226 @@ def auth_exchange():
     code = str(payload.get("code", "")).strip()
     if not code:
         return jsonify(error="Missing sign-in code."), 400
-
     with SessionLocal() as db:
-        row = db.query(MobileAuthCode).filter_by(
-            code_hash=_hash(code), used=False
-        ).first()
+        row = db.query(MobileAuthCode).filter_by(code_hash=_hash(code), used=False).first()
         if not row or row.user_id == 0 or _utc(row.expires_at) <= datetime.now(timezone.utc):
             return jsonify(error="Invalid or expired sign-in code."), 401
-        uid = int(row.user_id)
-        row.used = True
+        uid = int(row.user_id); row.used = True
         raw_token = secrets.token_urlsafe(64)
-        db.add(MobileSession(
-            token_hash=_hash(raw_token), user_id=uid,
-            expires_at=datetime.now(timezone.utc) + timedelta(days=60),
-        ))
-        user = db.get(User, uid)
-        premium = _premium_active(db, uid)
-        db.commit()
-
-    return jsonify(
-        token=raw_token,
-        expires_in=60 * 24 * 60 * 60,
-        user={
-            "username": user.username if user else "Woods Member",
-            "discord_username": user.discord_username if user else None,
-            "avatar": (
-                f"https://cdn.discordapp.com/avatars/{uid}/{user.avatar}.{'gif' if str(user.avatar).startswith('a_') else 'png'}?size=256"
-                if user and user.avatar else None
-            ),
-        },
-        premium=premium,
-    )
+        db.add(MobileSession(token_hash=_hash(raw_token), user_id=uid,
+                             expires_at=datetime.now(timezone.utc) + timedelta(days=60)))
+        user = db.get(User, uid); premium = _premium_active(db, uid); db.commit()
+    return jsonify(token=raw_token, expires_in=5184000,
+                   user={"username": user.username if user else "Woods Member",
+                         "discord_username": user.discord_username if user else None,
+                         "avatar": _avatar(uid, user.avatar if user else None)},
+                   premium=premium)
 
 
 @mobile_api.get("/me")
 @_token_user
 def mobile_me():
-    uid = request.woods_user_id
     with SessionLocal() as db:
-        user = db.get(User, uid)
-        account = db.get(EconomyAccount, uid)
-        progress = db.get(PlayerProgress, uid)
-        premium = db.get(PremiumUser, uid)
+        return jsonify(**_user_payload(db, request.woods_user_id))
 
-        expires = None
-        if premium and premium.expires_at:
-            expires = _utc(premium.expires_at).isoformat()
 
-    return jsonify(
-        user={
-            "username": user.username if user else "Woods Member",
-            "discord_username": user.discord_username if user else None,
-            "avatar": (
-                f"https://cdn.discordapp.com/avatars/{uid}/{user.avatar}.{'gif' if str(user.avatar).startswith('a_') else 'png'}?size=256"
-                if user and user.avatar else None
-            ),
-        },
-        economy={
-            "wallet": int(account.balance or 0) if account else 0,
-            "bank": int(account.bank or 0) if account else 0,
-            "network": int((account.balance or 0) + (account.bank or 0)) if account else 0,
-        },
-        progression={
-            "xp": int(progress.xp or 0) if progress else 0,
-            "level": int(progress.level or 1) if progress else 1,
-            "messages": int(progress.messages or 0) if progress else 0,
-        },
-        premium={
-            "active": _premium_active(db, uid),
-            "expires_at": expires,
-        },
-    )
+@mobile_api.get("/servers")
+@_token_user
+def mobile_servers():
+    return jsonify(servers=_manageable_servers(request.woods_user_id))
+
+
+@mobile_api.get("/servers/<int:gid>")
+@_token_user
+def mobile_server(gid):
+    uid = request.woods_user_id
+    access = _server_access(uid, gid)
+    if not access:
+        return jsonify(error="You do not have permission to manage this server."), 403
+    with SessionLocal() as db:
+        c = db.get(ServerConfig, gid) or ServerConfig(guild_id=gid)
+        sec = db.get(SecurityConfig, gid) or SecurityConfig(guild_id=gid)
+        stats = {
+            "members": access.get("member_count") or 0,
+            "open_tickets": db.query(Ticket).filter_by(guild_id=gid, status="open").count(),
+            "pending_suggestions": db.query(Suggestion).filter_by(guild_id=gid, status="pending").count(),
+            "activity": db.query(AnalyticsEvent).filter_by(guild_id=gid).count(),
+        }
+        premium = _premium_active(db, uid)
+        return jsonify(server=access, stats=stats, premium=premium,
+                       channels=_channels(gid), roles=_roles(gid))
+
+
+@mobile_api.get("/servers/<int:gid>/features/<feature>")
+@_token_user
+def mobile_feature_get(gid, feature):
+    allowed = {"welcome","leave","moderation","automod","security","tickets","suggestions","polls",
+               "announcements","levels","roles","general","ai","custom-commands","giveaways","events",
+               "birthdays","analytics","audit","leaderboard"}
+    if feature not in allowed:
+        return jsonify(error="Unknown feature."), 404
+    if not _server_access(request.woods_user_id, gid):
+        return jsonify(error="Permission denied."), 403
+    if feature == "leaderboard":
+        return _server_leaderboard(gid)
+    if feature in {"roles","custom-commands","giveaways","events","birthdays","analytics","audit"}:
+        return _managed_records(gid, feature)
+    with SessionLocal() as db:
+        c = db.get(ServerConfig, gid) or ServerConfig(guild_id=gid)
+        sec = db.get(SecurityConfig, gid) or SecurityConfig(guild_id=gid)
+        premium = _premium_active(db, request.woods_user_id)
+        return jsonify(feature=feature, premium=premium, config=_safe_feature_config(c, sec, feature, premium),
+                       channels=_channels(gid), roles=_roles(gid))
+
+
+@mobile_api.put("/servers/<int:gid>/features/<feature>")
+@_token_user
+def mobile_feature_put(gid, feature):
+    if feature not in {"welcome","leave","moderation","automod","security","tickets","suggestions","polls",
+                       "announcements","levels","general","ai"}:
+        return jsonify(error="This feature is read-only or unsupported from mobile."), 400
+    if not _server_access(request.woods_user_id, gid):
+        return jsonify(error="Permission denied."), 403
+    payload = request.get_json(silent=True) or {}
+    with SessionLocal() as db:
+        c = db.get(ServerConfig, gid) or ServerConfig(guild_id=gid)
+        sec = db.get(SecurityConfig, gid) or SecurityConfig(guild_id=gid)
+        premium = _premium_active(db, request.woods_user_id)
+        if feature == "ai" and not premium:
+            return jsonify(error="FRIDAY AI is a Premium-only feature."), 403
+        _apply_feature(c, sec, feature, payload, premium)
+        db.add(c); db.add(sec); db.commit()
+        return jsonify(status="ok", feature=feature, config=_safe_feature_config(c, sec, feature, premium))
+
+
+def _managed_records(gid, feature):
+    with SessionLocal() as db:
+        if feature == "custom-commands":
+            rows = db.query(CustomCommand).filter_by(guild_id=gid).order_by(CustomCommand.trigger).limit(200).all()
+            data = [{"id":x.id,"trigger":x.trigger,"response":x.response,"enabled":x.enabled} for x in rows]
+        elif feature == "giveaways":
+            rows = db.query(Giveaway).filter_by(guild_id=gid).order_by(Giveaway.id.desc()).limit(100).all()
+            data = [{"id":x.id,"prize":x.prize,"status":x.status,"ends_at":_utc(x.ends_at).isoformat() if x.ends_at else None} for x in rows]
+        elif feature == "events":
+            rows = db.query(Event).filter_by(guild_id=gid).order_by(Event.id.desc()).limit(100).all()
+            data = [{"id":x.id,"title":x.title,"description":x.description,"starts_at":_utc(x.starts_at).isoformat() if x.starts_at else None} for x in rows]
+        elif feature == "birthdays":
+            rows = db.query(Birthday).filter_by(guild_id=gid).limit(100).all()
+            data = [{"user":str(x.user_id),"month":x.month,"day":x.day} for x in rows]
+        elif feature == "analytics":
+            rows = db.query(AnalyticsEvent).filter_by(guild_id=gid).order_by(AnalyticsEvent.created_at.desc()).limit(100).all()
+            data = [{"event":x.event,"created_at":_utc(x.created_at).isoformat() if x.created_at else None} for x in rows]
+        elif feature == "audit":
+            rows = db.query(AuditLog).filter_by(guild_id=gid).order_by(AuditLog.created_at.desc()).limit(100).all()
+            data = [{"action":x.action,"details":x.details,"created_at":_utc(x.created_at).isoformat() if x.created_at else None} for x in rows]
+        else:
+            data = []
+        return jsonify(feature=feature, records=data)
+
+
+def _server_leaderboard(gid):
+    with SessionLocal() as db:
+        rows = db.query(LevelProfile).filter_by(guild_id=gid).order_by(
+            LevelProfile.level.desc(), LevelProfile.xp.desc(), LevelProfile.user_id.asc()
+        ).limit(100).all()
+        data = []
+        for rank, row in enumerate(rows, 1):
+            u = db.get(User, row.user_id)
+            data.append({"rank":rank,"username":u.username if u else "Unknown User",
+                         "avatar":_avatar(row.user_id, u.avatar if u else None),
+                         "level":int(row.level or 0),"xp":int(row.xp or 0),"messages":int(row.messages or 0)})
+        return jsonify(scope="server", guild_id=str(gid), leaderboard=data)
+
+
+@mobile_api.get("/leaderboard")
+@_token_user
+def mobile_leaderboard():
+    with SessionLocal() as db:
+        accounts = db.query(EconomyAccount).all()
+        accounts.sort(key=lambda x: (int(x.balance or 0)+int(x.bank or 0), -int(x.user_id)))
+        accounts = accounts[:100]
+        data=[]
+        for rank, a in enumerate(accounts,1):
+            u=db.get(User,a.user_id)
+            data.append({"rank":rank,"username":u.username if u else "Unknown User",
+                         "avatar":_avatar(a.user_id,u.avatar if u else None),
+                         "wallet":int(a.balance or 0),"bank":int(a.bank or 0),
+                         "network":int(a.balance or 0)+int(a.bank or 0)})
+        return jsonify(scope="global",leaderboard=data)
+
+
+@mobile_api.get("/bank/history")
+@_token_user
+def bank_history():
+    with SessionLocal() as db:
+        rows=db.query(BankTransaction).filter_by(user_id=request.woods_user_id).order_by(BankTransaction.created_at.desc()).limit(100).all()
+        return jsonify(history=[{"type":x.transaction_type,"amount":int(x.amount),"balance_after":int(x.balance_after),
+                                "created_at":_utc(x.created_at).isoformat()} for x in rows])
+
+
+@mobile_api.get("/shop")
+@_token_user
+def shop():
+    with SessionLocal() as db:
+        items=db.query(ShopItem).order_by(ShopItem.price.asc()).all()
+        return jsonify(items=[{"id":x.id,"name":x.name,"description":x.description,"price":int(x.price),"stock":int(x.stock)} for x in items])
+
+
+@mobile_api.get("/inventory")
+@_token_user
+def inventory():
+    with SessionLocal() as db:
+        rows=db.query(InventoryItem).filter_by(user_id=request.woods_user_id).all()
+        items=[]
+        for x in rows:
+            item=db.get(ShopItem,x.item_id)
+            if item: items.append({"id":x.id,"item_id":item.id,"name":item.name,"quantity":int(x.quantity)})
+        return jsonify(items=items)
 
 
 @mobile_api.get("/notifications")
 @_token_user
 def notifications():
-    uid = request.woods_user_id
-    try:
-        limit = min(max(int(request.args.get("limit", 50)), 1), 100)
-    except (TypeError, ValueError):
-        limit = 50
-
+    uid=request.woods_user_id
+    try: limit=min(max(int(request.args.get("limit",50)),1),100)
+    except (TypeError,ValueError): limit=50
     with SessionLocal() as db:
-        premium = _premium_active(db, uid)
-        audience = "premium" if premium else "free"
-        rows = db.query(AppNotification).filter(
-            (AppNotification.audience == "all") |
-            (AppNotification.audience == audience) |
-            (AppNotification.audience == f"user:{uid}")
+        premium=_premium_active(db,uid); audience="premium" if premium else "free"
+        rows=db.query(AppNotification).filter(
+            (AppNotification.audience=="all")|(AppNotification.audience==audience)|(AppNotification.audience==f"user:{uid}")
         ).order_by(AppNotification.created_at.desc()).limit(limit).all()
-
-        read_ids = {
-            int(x[0]) for x in db.query(AppNotificationRead.notification_id).filter(
-                AppNotificationRead.user_id == uid,
-                AppNotificationRead.notification_id.in_([r.id for r in rows] or [-1]),
-            ).all()
-        }
-
-        return jsonify(
-            notifications=[{
-                "id": row.id,
-                "title": row.title,
-                "message": row.message,
-                "category": row.category,
-                "action_url": row.action_url,
-                "created_at": _utc(row.created_at).isoformat(),
-                "read": row.id in read_ids,
-            } for row in rows],
-            unread_count=sum(1 for row in rows if row.id not in read_ids),
-        )
+        read_ids={int(x[0]) for x in db.query(AppNotificationRead.notification_id).filter(
+            AppNotificationRead.user_id==uid,AppNotificationRead.notification_id.in_([r.id for r in rows] or [-1])
+        ).all()}
+        return jsonify(notifications=[{"id":r.id,"title":r.title,"message":r.message,"category":r.category,
+                                       "action_url":r.action_url,"created_at":_utc(r.created_at).isoformat(),"read":r.id in read_ids} for r in rows],
+                       unread_count=sum(1 for r in rows if r.id not in read_ids))
 
 
 @mobile_api.post("/notifications/<int:notification_id>/read")
 @_token_user
 def notification_read(notification_id):
-    uid = request.woods_user_id
+    uid=request.woods_user_id
     with SessionLocal() as db:
-        row = db.get(AppNotification, notification_id)
-        if not row:
-            return jsonify(error="Notification not found."), 404
-        db_row = db.query(AppNotificationRead).filter_by(
-            notification_id=notification_id, user_id=uid
-        ).first()
-        if not db_row:
-            db.add(AppNotificationRead(notification_id=notification_id, user_id=uid))
-            db.commit()
+        row=db.get(AppNotification,notification_id)
+        if not row:return jsonify(error="Notification not found."),404
+        if not db.query(AppNotificationRead).filter_by(notification_id=notification_id,user_id=uid).first():
+            db.add(AppNotificationRead(notification_id=notification_id,user_id=uid));db.commit()
     return jsonify(status="ok")
 
 
 @mobile_api.post("/notifications/read-all")
 @_token_user
 def notifications_read_all():
-    uid = request.woods_user_id
+    uid=request.woods_user_id
     with SessionLocal() as db:
-        premium = _premium_active(db, uid)
-        audience = "premium" if premium else "free"
-        rows = db.query(AppNotification.id).filter(
-            (AppNotification.audience == "all") |
-            (AppNotification.audience == audience) |
-            (AppNotification.audience == f"user:{uid}")
+        premium=_premium_active(db,uid);audience="premium" if premium else "free"
+        rows=db.query(AppNotification.id).filter(
+            (AppNotification.audience=="all")|(AppNotification.audience==audience)|(AppNotification.audience==f"user:{uid}")
         ).all()
-        existing = {
-            int(x[0]) for x in db.query(AppNotificationRead.notification_id).filter(
-                AppNotificationRead.user_id == uid
-            ).all()
-        }
+        existing={int(x[0]) for x in db.query(AppNotificationRead.notification_id).filter_by(user_id=uid).all()}
         for (nid,) in rows:
-            if int(nid) not in existing:
-                db.add(AppNotificationRead(notification_id=nid, user_id=uid))
+            if int(nid) not in existing: db.add(AppNotificationRead(notification_id=nid,user_id=uid))
         db.commit()
     return jsonify(status="ok")
 
@@ -303,33 +553,22 @@ def notifications_read_all():
 @mobile_api.post("/device")
 @_token_user
 def register_device():
-    payload = request.get_json(silent=True) or {}
-    token = str(payload.get("fcm_token", "")).strip()
-    if not token:
-        return jsonify(error="Missing FCM token."), 400
-    uid = request.woods_user_id
-    platform = str(payload.get("platform", "android")).strip()[:20] or "android"
-    app_version = str(payload.get("app_version", "1.0.0")).strip()[:40] or "1.0.0"
-    now = datetime.now(timezone.utc)
+    payload=request.get_json(silent=True) or {}; token=str(payload.get("fcm_token","")).strip()
+    if not token:return jsonify(error="Missing FCM token."),400
+    uid=request.woods_user_id; platform=str(payload.get("platform","android")).strip()[:20] or "android"
+    version=str(payload.get("app_version","1.0.0")).strip()[:40] or "1.0.0"; now=datetime.now(timezone.utc)
     with SessionLocal() as db:
-        row = db.query(MobileDevice).filter_by(fcm_token=token).first()
-        if row:
-            row.user_id = uid
-            row.platform = platform
-            row.app_version = app_version
-            row.active = True
-            row.last_seen_at = now
-        else:
-            db.add(MobileDevice(user_id=uid, fcm_token=token, platform=platform, app_version=app_version, active=True, last_seen_at=now))
+        row=db.query(MobileDevice).filter_by(fcm_token=token).first()
+        if row: row.user_id=uid;row.platform=platform;row.app_version=version;row.active=True;row.last_seen_at=now
+        else: db.add(MobileDevice(user_id=uid,fcm_token=token,platform=platform,app_version=version,active=True,last_seen_at=now))
         db.commit()
     return jsonify(status="ok")
+
 
 @mobile_api.post("/auth/logout")
 @_token_user
 def logout():
-    header = request.headers.get("Authorization", "")
-    raw = header.split(" ", 1)[1].strip()
+    header=request.headers.get("Authorization","");raw=header.split(" ",1)[1].strip()
     with SessionLocal() as db:
-        db.query(MobileSession).filter_by(token_hash=_hash(raw)).delete()
-        db.commit()
+        db.query(MobileSession).filter_by(token_hash=_hash(raw)).delete();db.commit()
     return jsonify(status="ok")
