@@ -56,15 +56,19 @@ jobs:
           from pathlib import Path
           p=Path("android/app/build.gradle.kts")
           s=p.read_text()
+
           if "isCoreLibraryDesugaringEnabled = true" not in s:
-              marker="        compileOptions {"
+              marker="android {"
               if marker not in s:
-                  raise SystemExit("compileOptions block not found")
-              s=s.replace(
-                  marker,
-                  marker + "\n            isCoreLibraryDesugaringEnabled = true",
-                  1,
-              )
+                  raise SystemExit("android block not found")
+              block='''android {
+              compileOptions {
+                  isCoreLibraryDesugaringEnabled = true
+                  sourceCompatibility = JavaVersion.VERSION_11
+                  targetCompatibility = JavaVersion.VERSION_11
+              }'''
+              s=s.replace(marker, block, 1)
+
           if 'coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:' not in s:
               marker="dependencies {"
               if marker not in s:
@@ -74,6 +78,7 @@ jobs:
                   marker + '\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")',
                   1,
               )
+
           p.write_text(s)
           PY
 
