@@ -9,7 +9,7 @@ from flask import Blueprint, jsonify, redirect, request
 
 from shared.config import (
     DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET, DISCORD_TOKEN,
-    MOBILE_REDIRECT_URI, WEB_URL,
+    MOBILE_REDIRECT_URI, WEB_URL, OWNER_ID,
 )
 from database.core import SessionLocal
 from database.models import (
@@ -19,7 +19,7 @@ from database.models import (
     ShopItem, InventoryItem, CustomCommand, Suggestion, Ticket,
     AnalyticsEvent, AuditLog, Giveaway, Event, Birthday,
 )
-from website.notifications import _premium_active
+from website.notifications import _premium_active, create_notification
 
 mobile_api = Blueprint("mobile_api", __name__, url_prefix="/api/v1/mobile")
 DISCORD_API = "https://discord.com/api/v10"
@@ -107,40 +107,42 @@ def _user_payload(db, uid):
             "active": _premium_active(db, uid),
             "expires_at": expires,
         },
+        "owner": int(uid) == int(OWNER_ID),
     }
 
 
 def _manageable_servers(uid):
     # Mobile sessions do not retain the short-lived Discord OAuth access token.
-    # Use WoodsClub's durable bot guild inventory and Discord's bot-side member
-    # data to calculate the same Owner/Administrator/Manage Server access model
-    # used by the website.
+    # Use WoodsClub's durable bot guild inventory and live Discord bot-side
+    # permission data. The bot syncs this inventory on every ready event.
     with SessionLocal() as db:
         guild_rows = db.query(Server).order_by(Server.name.asc()).all()
     result = []
     for row in guild_rows:
         gid = int(row.id)
-        g = {"id": str(gid), "name": row.name, "icon": row.icon, "owner_id": row.owner_id}
-
+        g = _discord("GET", f"/guilds/{gid}?with_counts=true") or {}
+        if not g:
+            continue
         member = _discord("GET", f"/guilds/{gid}/members/{uid}") or {}
         roles = _discord("GET", f"/guilds/{gid}/roles") or []
         role_map = {str(x["id"]): int(x.get("permissions", 0)) for x in roles}
         permissions = 0
         for rid in member.get("roles", []):
             permissions |= role_map.get(str(rid), 0)
-        owner = int(g.get("owner_id", 0) or 0) == uid
+        owner_id = int(g.get("owner_id") or row.owner_id or 0)
+        owner = owner_id == uid
         administrator = bool(permissions & 0x8)
         manage_guild = bool(permissions & 0x20)
         if not (owner or administrator or manage_guild):
             continue
         result.append({
             "key": str(gid),
-            "name": g.get("name", "Server"),
-            "icon": _icon(gid, g.get("icon")),
+            "name": g.get("name") or row.name or "Server",
+            "icon": _icon(gid, g.get("icon") or row.icon),
             "owner": owner,
             "permissions": {"administrator": administrator, "manage_guild": manage_guild},
             "bot_present": True,
-            "member_count": g.get("approximate_member_count") or 0,
+            "member_count": int(g.get("approximate_member_count") or 0),
         })
     return result
 
@@ -347,6 +349,59 @@ def auth_exchange():
                          "discord_username": user.discord_username if user else None,
                          "avatar": _avatar(uid, user.avatar if user else None)},
                    premium=premium)
+
+
+@mobile_api.get("/admin")
+@_token_user
+def mobile_admin():
+    if int(request.woods_user_id) != int(OWNER_ID):
+        return jsonify(error="Owner access required."), 403
+    with SessionLocal() as db:
+        notifications = db.query(AppNotification).order_by(AppNotification.created_at.desc()).limit(50).all()
+        return jsonify(
+            owner=True,
+            users=db.query(User).count(),
+            premium_users=db.query(PremiumUser).count(),
+            installed_devices=db.query(MobileDevice).filter(MobileDevice.active.is_(True)).count(),
+            notifications=[{
+                "id": x.id,
+                "title": x.title,
+                "message": x.message,
+                "audience": x.audience,
+                "category": x.category,
+                "created_at": _utc(x.created_at).isoformat() if x.created_at else None,
+            } for x in notifications],
+        )
+
+
+@mobile_api.post("/admin/notifications")
+@_token_user
+def mobile_admin_notification_create():
+    if int(request.woods_user_id) != int(OWNER_ID):
+        return jsonify(error="Owner access required."), 403
+    payload = request.get_json(silent=True) or {}
+    audience = str(payload.get("audience", "all")).strip().lower()
+    if audience not in {"all", "premium", "free"}:
+        return jsonify(error="Audience must be all, premium or free."), 400
+    title = str(payload.get("title", "")).strip()
+    message = str(payload.get("message", "")).strip()
+    action_url = str(payload.get("action_url", "")).strip()[:500] or None
+    if not title or not message:
+        return jsonify(error="Notification title and message are required."), 400
+    try:
+        notification_id, recipients, pushed = create_notification(
+            title=title,
+            message=message,
+            audience=audience,
+            category="announcement",
+            created_by=int(request.woods_user_id),
+            action_url=action_url,
+        )
+        return jsonify(status="ok", notification_id=notification_id, recipients=recipients, pushed=pushed)
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+    except Exception:
+        return jsonify(error="Could not create notification."), 500
 
 
 @mobile_api.get("/me")
