@@ -222,6 +222,21 @@ def _migrate_legacy_schema():
                         f"ALTER TABLE tickets ADD COLUMN {column_name} {column_sql}"
                     ))
 
+    # users gained separate Discord username/cache metadata so the website can
+    # resolve leaderboard identities without hitting Discord on every page view.
+    if "users" in inspector.get_table_names():
+        columns = {column["name"] for column in inspector.get_columns("users")}
+        additions = [
+            ("discord_username", "VARCHAR(120)"),
+            ("profile_fetched_at", "TIMESTAMP WITH TIME ZONE" if engine.dialect.name == "postgresql" else "DATETIME"),
+        ]
+        for column_name, column_sql in additions:
+            if column_name not in columns:
+                with engine.begin() as connection:
+                    connection.execute(text(
+                        f"ALTER TABLE users ADD COLUMN {column_name} {column_sql}"
+                    ))
+
     # bot_status gained a safe FRIDAY readiness flag. The API key itself is never stored.
     if "bot_status" in inspector.get_table_names():
         columns = {column["name"] for column in inspector.get_columns("bot_status")}
