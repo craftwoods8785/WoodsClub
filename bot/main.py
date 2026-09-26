@@ -210,7 +210,18 @@ class WoodsBot(commands.Bot):
                 active_giveaways = db.query(Giveaway).filter(Giveaway.status == "running").all()
                 giveaway_data = [(row.id, row.guild_id, row.channel_id, row.message_id) for row in active_giveaways]
             for giveaway_id, guild_id, channel_id, message_id in giveaway_data:
-                self.add_view(GiveawayView(giveaway_id), message_id=message_id)
+                view = GiveawayView(giveaway_id)
+                self.add_view(view, message_id=message_id)
+                # Existing giveaways created before this release had no button.
+                # Re-attach the new interactive view to those messages too.
+                guild = self.get_guild(guild_id)
+                channel = guild.get_channel(channel_id) if guild else None
+                if channel:
+                    try:
+                        message = await channel.fetch_message(message_id)
+                        await message.edit(view=view)
+                    except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+                        pass
         except Exception:
             log.exception("Failed to restore active giveaway buttons")
 
