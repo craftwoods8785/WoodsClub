@@ -257,6 +257,13 @@ class _ManagementState extends State<ManagementFeature>{
   Future<void> birthdayCreate()async{final user=await ask('Birthday member','Discord user ID');if(user==null||user.isEmpty)return;final date=await ask('Birthday','Month/Day, e.g. 12/31');if(date==null)return;final p=date.split('/');if(p.length!=2)return;await run({'action':'birthday_save','user_id':user,'month':int.tryParse(p[0])??0,'day':int.tryParse(p[1])??0});}
   Future<void> giveawayCreate()async{final prize=await ask('Giveaway prize','Prize');if(prize==null||prize.isEmpty)return;final minutes=await ask('Giveaway duration','Minutes');if(minutes==null)return;final winners=await ask('Winner count','Number of winners',initial:'1');if(winners==null)return;final channels=((widget.serverInfo['channels']as List?)??[]).where((x)=>x['type']==0).toList();if(channels.isEmpty)return;await run({'action':'giveaway_create','prize':prize,'minutes':int.tryParse(minutes)??0,'winners':int.tryParse(winners)??1,'channel_id':channels.first['key'].toString()});}
   Future<void> pollCreate()async{final q=await ask('Poll question','Question');if(q==null||q.isEmpty)return;final raw=await ask('Poll options','Separate options with |');if(raw==null)return;final options=raw.split('|').map((x)=>x.trim()).where((x)=>x.isNotEmpty).toList();final channels=((widget.serverInfo['channels']as List?)??[]).where((x)=>x['type']==0).toList();if(options.length<2||channels.isEmpty)return;await run({'action':'poll_create','question':q,'options':options,'channel_id':channels.first['key'].toString()});}
+  Future<void> roleEdit(Map<String,dynamic> x)async{
+    final name=await ask('Edit role','Role name',initial:(x['name']??'').toString());if(name==null||name.isEmpty)return;
+    await run({'action':'role_edit','role_id':x['key'],'name':name});
+  }
+  Future<void> customToggle(Map<String,dynamic> x)async=>run({'action':'custom_command_toggle','id':x['id'],'enabled':x['enabled']!=true});
+  Future<void> customDelete(Map<String,dynamic> x)async=>run({'action':'custom_command_delete','id':x['id']});
+  Future<void> roleDelete(Map<String,dynamic> x)async=>run({'action':'role_delete','role_id':x['key']});
   @override Widget build(BuildContext c){
     final f=widget.module;final records=(data?['records']as List?)?.cast<Map<String,dynamic>>()??[];final lb=(data?['leaderboard']as List?)?.cast<Map<String,dynamic>>()??[];
     final title={'roles':'Roles','custom-commands':'Custom Commands','giveaways':'Giveaways','events':'Events','birthdays':'Birthdays','suggestions':'Suggestions','polls':'Polls','tickets':'Tickets','analytics':'Analytics','audit':'Audit Log','leaderboard':'Server Leaderboard'}[f]??'Management';
@@ -265,10 +272,10 @@ class _ManagementState extends State<ManagementFeature>{
       const SizedBox(height:14),
       if(f=='roles')...[
         SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:busy?null:roleCreate,icon:const Icon(Icons.add),label:const Text('Create role'))),
-        const SizedBox(height:12),for(final x in records)_record(c,x['name']??'Role','Position ${x['position']??0}',null),
+        const SizedBox(height:12),for(final x in records)_record(c,x['name']??'Role','Position ${x['position']??0} • ${x['managed']==true?'Managed':'Editable'}',x['key'],action:x['managed']==true?null:()=>roleDelete(x),button:'Delete'),
       ] else if(f=='custom-commands')...[
         SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:busy?null:customCreate,icon:const Icon(Icons.add),label:const Text('Create custom command'))),
-        const SizedBox(height:12),for(final x in records)_record(c,'!${x['trigger']??''}',x['response']??'',x['id']),
+        const SizedBox(height:12),for(final x in records)_record(c,'!${x['trigger']??''}',x['response']??' • ${x['enabled']==true?'Enabled':'Disabled'}',x['id'],action:()=>customToggle(x),button:x['enabled']==true?'Disable':'Enable'),
       ] else if(f=='giveaways')...[
         SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:busy?null:giveawayCreate,icon:const Icon(Icons.card_giftcard),label:const Text('Create giveaway'))),
         const SizedBox(height:12),for(final x in records)_record(c,x['prize']??'Giveaway','${x['status']??''} • ${x['winners']??1} winner(s)',x['id'],action:x['status']=='running'?()=>run({'action':'giveaway_end','id':x['id']}):null,button:'End'),
