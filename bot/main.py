@@ -10,6 +10,9 @@ from database.models import *
 from bot.services.ai_service import handle_message, moderation_suggestion, welcome_assistant
 
 logging.basicConfig(level=getattr(logging, LOG_LEVEL.upper(), logging.INFO), format="%(asctime)s | %(levelname)s | %(name)s | %(message)s")
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("httpcore").setLevel(logging.WARNING)
+logging.getLogger("woodsclub.friday").setLevel(logging.WARNING)
 log=logging.getLogger("woodsclub")
 PHASE1_XP_COOLDOWN=60
 WOODSCLUB_WEB = "https://woodsclub.onrender.com"
@@ -86,7 +89,14 @@ def _award_phase1_xp_sync(user_id):
             if db.query(UserAchievement).filter_by(user_id=user_id,achievement_id=ach.id).first(): continue
             ok=((ach.code=="first_steps" and p.messages>=1) or (ach.code=="woods_explorer" and p.xp>=100) or (ach.code=="woods_member" and p.messages>=7) or (ach.code=="active_member" and p.messages>=100) or (ach.code=="community_builder" and p.xp>=500) or (ach.code=="woods_warrior" and p.level>=10) or (ach.code=="woods_legend" and p.level>=25) or (ach.code=="forest_master" and p.xp>=10000))
             if ok:
-                db.add(UserAchievement(user_id=user_id,achievement_id=ach.id))
+                try:
+                    with db.begin_nested():
+                        db.add(UserAchievement(user_id=user_id,achievement_id=ach.id))
+                        db.flush()
+                except Exception as exc:
+                    if exc.__class__.__name__ not in {"IntegrityError", "UniqueViolation"}:
+                        log.exception("Achievement unlock failed user=%s achievement=%s", user_id, ach.id)
+                    continue
                 p.xp+=ach.xp_reward
                 if ach.coin_reward: account(db,user_id).balance+=ach.coin_reward
         db.commit()
