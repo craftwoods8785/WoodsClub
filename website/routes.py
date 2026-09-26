@@ -1012,8 +1012,10 @@ def admin_notifications(audience="all"):
         total_devices = db.query(MobileDevice).filter(MobileDevice.active.is_(True)).count()
         notification_count = db.query(AppNotification).count()
         recent = db.query(AppNotification).order_by(AppNotification.created_at.desc()).limit(30).all()
-        premium_count = db.query(PremiumUser).count()
-        free_count = max(0, db.query(MobileDevice.user_id).distinct().count() - premium_count)
+        now_utc = datetime.now(timezone.utc)
+        premium_count = sum(1 for row in db.query(PremiumUser).all() if row.expires_at and ((row.expires_at.replace(tzinfo=timezone.utc) if row.expires_at.tzinfo is None else row.expires_at) > now_utc))
+        installed_users = db.query(MobileDevice.user_id).filter(MobileDevice.active.is_(True)).distinct().count()
+        free_count = max(0, installed_users - premium_count)
     return render_template(
         "admin_notifications.html",
         **base_context(
