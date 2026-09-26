@@ -15,7 +15,7 @@ from database.core import SessionLocal
 from database.models import (
     AppNotification, AppNotificationRead, EconomyAccount, MobileAuthCode,
     MobileSession, MobileDevice, PlayerProgress, PremiumUser, User,
-    ServerConfig, SecurityConfig, LevelProfile, BankTransaction,
+    Server, ServerConfig, SecurityConfig, LevelProfile, BankTransaction,
     ShopItem, InventoryItem, CustomCommand, Suggestion, Ticket,
     AnalyticsEvent, AuditLog, Giveaway, Event, Birthday,
 )
@@ -111,10 +111,17 @@ def _user_payload(db, uid):
 
 
 def _manageable_servers(uid):
-    guilds = _discord("GET", "/users/@me/guilds") or []
+    # Mobile sessions do not retain the short-lived Discord OAuth access token.
+    # Use WoodsClub's durable bot guild inventory and Discord's bot-side member
+    # data to calculate the same Owner/Administrator/Manage Server access model
+    # used by the website.
+    with SessionLocal() as db:
+        guild_rows = db.query(Server).order_by(Server.name.asc()).all()
     result = []
-    for g in guilds:
-        gid = int(g["id"])
+    for row in guild_rows:
+        gid = int(row.id)
+        g = {"id": str(gid), "name": row.name, "icon": row.icon, "owner_id": row.owner_id}
+
         member = _discord("GET", f"/guilds/{gid}/members/{uid}") or {}
         roles = _discord("GET", f"/guilds/{gid}/roles") or []
         role_map = {str(x["id"]): int(x.get("permissions", 0)) for x in roles}
