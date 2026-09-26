@@ -396,7 +396,7 @@ class WoodsBot(commands.Bot):
         if ai_welcome:
             ai_channel, ai_text = ai_welcome
             if ai_text:
-                await ai_channel.send(ai_text)
+                await ai_channel.send(\n                    ai_text,\n                    allowed_mentions=discord.AllowedMentions.none(),\n                )
         elif c and c.welcome_enabled and c.welcome_channel:
             ch=member.guild.get_channel(c.welcome_channel)
             if ch:
@@ -566,7 +566,7 @@ class WoodsBot(commands.Bot):
                 ai_cfg = db.get(AIConfig, message.guild.id) if message.guild else None
             answer = await handle_message(message, ai_cfg)
             if answer:
-                await message.channel.send(answer, reference=message, mention_author=False)
+                await message.channel.send(\n                    answer,\n                    reference=message,\n                    mention_author=False,\n                    allowed_mentions=discord.AllowedMentions.none(),\n                )
             suggestion = await moderation_suggestion(message)
             if suggestion:
                 mod_channel, mod_text = suggestion
