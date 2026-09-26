@@ -164,6 +164,10 @@ def _migrate_legacy_schema():
                     connection.execute(text(
                         "ALTER TABLE mystery_chest_claims ADD COLUMN claimed_at DATETIME"
                     ))
+            with engine.begin() as connection:
+                connection.execute(text(
+                    "UPDATE mystery_chest_claims SET claimed_at = CURRENT_TIMESTAMP WHERE claimed_at IS NULL"
+                ))
 
     # custom_commands gained creator ownership so Premium expiry can disable
     # only the commands created by the expired Premium user.
