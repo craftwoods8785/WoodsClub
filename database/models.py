@@ -79,6 +79,16 @@ class EconomyAccount(Base):
     last_work: Mapped[datetime|None]=mapped_column(DateTime(timezone=True),nullable=True)
 
 
+class BankTransaction(Base):
+    __tablename__="bank_transactions"
+    id: Mapped[int]=mapped_column(Integer,primary_key=True,autoincrement=True)
+    user_id: Mapped[int]=mapped_column(BigInteger,index=True)
+    transaction_type: Mapped[str]=mapped_column(String(20))
+    amount: Mapped[int]=mapped_column(Integer)
+    balance_after: Mapped[int]=mapped_column(Integer)
+    created_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=now,index=True)
+
+
 class EconomyCooldown(Base):
     __tablename__="economy_cooldowns"
     user_id: Mapped[int]=mapped_column(BigInteger,primary_key=True)
