@@ -25,7 +25,7 @@ jobs:
           cache: true
 
       - name: Generate Android project
-        run: flutter create --platforms=android --project-name woodsclub .
+        run: flutter create --platforms=android --org com.woodsclub --project-name woodsclub .
 
       - name: Restore Android Firebase configuration
         env:
