@@ -27,6 +27,29 @@ jobs:
       - name: Generate Android project
         run: flutter create --platforms=android --org com.woodsclub --project-name woodsclub .
 
+      - name: Restore Firebase Android configuration
+        env:
+          FIREBASE_ANDROID_CONFIG_B64: ${{ secrets.FIREBASE_ANDROID_CONFIG_B64 }}
+        run: |
+          test -n "$FIREBASE_ANDROID_CONFIG_B64"
+          echo "$FIREBASE_ANDROID_CONFIG_B64" | base64 --decode > android/app/google-services.json
+
+      - name: Configure Google Services plugin
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          p=Path("android/settings.gradle.kts")
+          s=p.read_text()
+          if 'com.google.gms.google-services' not in s:
+              s=s.replace('plugins {', 'plugins {\n    id("com.google.gms.google-services") version "4.4.2" apply false', 1)
+              p.write_text(s)
+          p=Path("android/app/build.gradle.kts")
+          s=p.read_text()
+          if 'id("com.google.gms.google-services")' not in s:
+              s=s.replace('plugins {', 'plugins {\n    id("com.google.gms.google-services")', 1)
+              p.write_text(s)
+          PY
+
       - name: Install dependencies
         run: flutter pub get
 
