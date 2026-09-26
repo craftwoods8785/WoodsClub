@@ -1,4 +1,5 @@
 import json
+import json
 import logging
 from datetime import datetime, timezone, timedelta
 
@@ -104,6 +105,58 @@ def _automation_already_sent(db, user_id, key, day):
         NotificationAutomationLog.automation_key == key,
         NotificationAutomationLog.run_date == day,
     ).first() is not None
+
+def _firebase_app():
+    import os
+    try:
+        import firebase_admin
+        from firebase_admin import credentials
+    except ImportError:
+        log.warning("Firebase Admin SDK is not installed; push notifications are disabled.")
+        return None
+    raw = (os.getenv("FIREBASE_SERVICE_ACCOUNT_JSON") or "").strip()
+    if not raw:
+        log.warning("FIREBASE_SERVICE_ACCOUNT_JSON is not configured; push notifications are disabled.")
+        return None
+    try:
+        return firebase_admin.get_app()
+    except ValueError:
+        try:
+            return firebase_admin.initialize_app(credentials.Certificate(json.loads(raw)))
+        except Exception:
+            log.exception("Could not initialize Firebase Admin SDK.")
+            return None
+
+def _push(title, message, tokens, action_url=None):
+    if not tokens:
+        return 0
+    app = _firebase_app()
+    if app is None:
+        return 0
+    from firebase_admin import messaging
+    sent = 0
+    for start in range(0, len(tokens), 500):
+        batch = tokens[start:start + 500]
+        try:
+            payload = messaging.MulticastMessage(
+                notification=messaging.Notification(title=title, body=message),
+                data={"action_url": action_url or "", "category": "woodsclub"},
+                tokens=batch,
+            )
+            response = messaging.send_each_for_multicast(payload, app=app)
+            sent += response.success_count
+        except Exception:
+            log.exception("FCM multicast send failed.")
+    return sent
+
+def _device_tokens(db, user_ids):
+    if not user_ids:
+        return []
+    rows = db.query(MobileDevice.fcm_token).filter(
+        MobileDevice.user_id.in_(list(user_ids)),
+        MobileDevice.active.is_(True),
+    ).all()
+    return [str(x[0]) for x in rows if x[0]]
 
 def create_notification(title, message, audience="all", category="announcement",
                         created_by=None, action_url=None, user_ids=None):
