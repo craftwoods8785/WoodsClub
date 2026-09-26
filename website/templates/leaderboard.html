@@ -23,6 +23,7 @@
         <th>Member</th>
         <th>{% if global_board %}Wallet{% else %}Level{% endif %}</th>
         <th>{% if global_board %}Bank{% else %}XP{% endif %}</th>
+        {% if global_board %}<th>Network</th>{% endif %}
       </tr>
     </thead>
     <tbody>
@@ -48,9 +49,10 @@
           </td>
           <td><b>{% if global_board %}{{'{:,}'.format(row.balance)}} WC{% else %}Level {{row.level}}{% endif %}</b></td>
           <td>{% if global_board %}{{'{:,}'.format(row.bank)}} WC{% else %}{{row.xp}} XP{% endif %}</td>
+          {% if global_board %}<td><b>{{'{:,}'.format(row.balance + row.bank)}} WC</b></td>{% endif %}
         </tr>
       {% else %}
-        <tr><td colspan="4"><div class="empty">No ranking data yet.</div></td></tr>
+        <tr><td colspan="{% if global_board %}5{% else %}4{% endif %}"><div class="empty">No ranking data yet.</div></td></tr>
       {% endfor %}
     </tbody>
   </table>
