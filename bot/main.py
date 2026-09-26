@@ -390,10 +390,43 @@ class WoodsBot(commands.Bot):
             ch=member.guild.get_channel(c.welcome_channel)
             if ch:
                 e_data=c.welcome_embed or {}
-                desc=c.welcome_message.replace("{mention}",member.mention).replace("{user}",member.display_name).replace("{server}",member.guild.name)
-                e=discord.Embed(title=e_data.get("title","Welcome to WoodsClub"),description=e_data.get("description") or desc,color=discord.Color.from_str(e_data.get("color","#8b5cf6")))
-                if e_data.get("thumbnail"): e.set_thumbnail(url=e_data["thumbnail"])
-                e.set_footer(text=e_data.get("footer","WoodsClub • Made by Himanshu"))
+
+                # Resolve all WoodsClub welcome placeholders at send time.
+                # This applies to both the normal message and Premium embed
+                # descriptions/titles/footers, so placeholders never appear
+                # literally in Discord.
+                joined_at = member.joined_at or discord.utils.utcnow()
+                placeholder_values = {
+                    "{mention}": member.mention,
+                    "{user}": member.display_name,
+                    "{server}": member.guild.name,
+                    "{server_join_date}": discord.utils.format_dt(joined_at, style="D"),
+                }
+
+                def format_welcome(value):
+                    text = str(value or "")
+                    for placeholder, replacement in placeholder_values.items():
+                        text = text.replace(placeholder, replacement)
+                    return text
+
+                message_description = format_welcome(c.welcome_message)
+                embed_title = format_welcome(e_data.get("title") or "Welcome to WoodsClub")
+                embed_description = format_welcome(e_data.get("description") or message_description)
+                embed_footer = format_welcome(e_data.get("footer") or "WoodsClub • Made by Himanshu")
+
+                try:
+                    embed_color = discord.Color.from_str(e_data.get("color","#8b5cf6"))
+                except (ValueError, TypeError):
+                    embed_color = discord.Color.blurple()
+
+                e=discord.Embed(
+                    title=embed_title,
+                    description=embed_description,
+                    color=embed_color,
+                )
+                if e_data.get("thumbnail"):
+                    e.set_thumbnail(url=format_welcome(e_data["thumbnail"]))
+                e.set_footer(text=embed_footer)
                 await ch.send(embed=e)
 
     async def on_member_remove(self,member):
