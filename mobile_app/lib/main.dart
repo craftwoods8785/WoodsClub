@@ -1,27 +1,12 @@
 import 'dart:async';
 import 'package:app_links/app_links.dart';
-import 'package:firebase_core/firebase_core.dart';
-import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'api.dart';
 
 const bg=Color(0xFF05070C), panel=Color(0xFF0D1018), gold=Color(0xFFD6AE65), purple=Color(0xFF7652D8);
-final localNotifications=FlutterLocalNotificationsPlugin();
-
-Future<void> _bg(RemoteMessage message) async { await Firebase.initializeApp(); }
-
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  try {
-    await Firebase.initializeApp();
-    FirebaseMessaging.onBackgroundMessage(_bg);
-    const android=AndroidInitializationSettings('ic_launcher');
-    await localNotifications.initialize(const InitializationSettings(android:android));
-    const channel=AndroidNotificationChannel('woodsclub_updates','WoodsClub Updates',description:'WoodsClub app notifications',importance:Importance.high);
-    await localNotifications.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()?.createNotificationChannel(channel);
-  } catch (_) {}
   runApp(const WoodsClubApp());
 }
 
@@ -43,31 +28,14 @@ class _RootState extends State<RootPage> {
     try { final initial=await links.getInitialLink(); if(initial!=null) await handle(initial); } catch(_){}
     sub=links.uriLinkStream.listen(handle);
     if(await api.token()!=null){try{me=await api.me();}catch(_){await api.clearToken();}}
-    await pushSetup();
     if(mounted)setState(()=>loading=false);
   }
   Future<void> handle(Uri uri) async {
     if(uri.scheme!='woodsclub'||uri.host!='auth')return;
     final code=uri.queryParameters['code']; if(code==null||code.isEmpty)return;
-    try{setState(()=>loading=true);await api.exchange(code);me=await api.me();await pushSetup();}
+    try{setState(()=>loading=true);await api.exchange(code);me=await api.me();}
     catch(e){error=e.toString();}
     finally{if(mounted)setState(()=>loading=false);}
-  }
-  Future<void> pushSetup() async {
-    try{
-      final permission=await FirebaseMessaging.instance.requestPermission(alert:true,badge:true,sound:true);
-      if(permission.authorizationStatus==AuthorizationStatus.denied)return;
-      final token=await FirebaseMessaging.instance.getToken();
-      if(token!=null&&await api.token()!=null)await api.registerDevice(token,'1.0.0');
-      messageSub ??= FirebaseMessaging.onMessage.listen((message)async{
-        final n=message.notification;
-        if(n==null)return;
-        await localNotifications.show(n.hashCode,n.title,n.body,const NotificationDetails(
-          android:AndroidNotificationDetails('woodsclub_updates','WoodsClub Updates',channelDescription:'WoodsClub app notifications',importance:Importance.high,priority:Priority.high),
-        ));
-      });
-      FirebaseMessaging.instance.onTokenRefresh.listen((v)async{if(await api.token()!=null)await api.registerDevice(v,'1.0.0');});
-    }catch(_){}
   }
   @override void dispose(){sub?.cancel();messageSub?.cancel();super.dispose();}
   @override Widget build(BuildContext context){
