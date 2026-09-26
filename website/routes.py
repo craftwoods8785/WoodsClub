@@ -2,6 +2,7 @@ from functools import wraps
 from datetime import datetime, timezone, timedelta
 from urllib.parse import urlencode
 import secrets
+import logging
 import re
 import requests
 from flask import Blueprint, render_template, redirect, url_for, session, request, abort, jsonify, flash
@@ -22,6 +23,7 @@ def login_required(view):
 
 
 bp = Blueprint("main", __name__)
+log = logging.getLogger("woodsclub.website")
 DISCORD_API = "https://discord.com/api/v10"
 
 
