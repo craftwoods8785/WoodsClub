@@ -158,6 +158,8 @@ class Giveaway(Base):
     winners: Mapped[int]=mapped_column(Integer,default=1)
     ends_at: Mapped[datetime]=mapped_column(DateTime(timezone=True))
     status: Mapped[str]=mapped_column(String(20),default="running")
+    required_role_id: Mapped[int|None]=mapped_column(BigInteger,nullable=True)
+    custom_message: Mapped[str|None]=mapped_column(String(1000),nullable=True)
 
 class GiveawayEntry(Base):
     __tablename__="giveaway_entries"
