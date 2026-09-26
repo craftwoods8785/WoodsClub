@@ -161,13 +161,17 @@ async def giveaway_loop():
 
         mentions = ", ".join(f"<@{uid}>" for uid in selected)
         if selected:
-            result = f"🎉 **Giveaway ended!**
-Prize: **{prize}**
-Winner{'s' if len(selected) != 1 else ''}: {mentions}"
+            result = (
+                f"🎉 **Giveaway ended!**\n"
+                f"Prize: **{prize}**\n"
+                f"Winner{'s' if len(selected) != 1 else ''}: {mentions}"
+            )
         else:
-            result = f"🎉 **Giveaway ended!**
-Prize: **{prize}**
-No valid entries were received."
+            result = (
+                f"🎉 **Giveaway ended!**\n"
+                f"Prize: **{prize}**\n"
+                "No valid entries were received."
+            )
 
         try:
             message = await channel.fetch_message(message_id)
