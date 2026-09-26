@@ -1,0 +1,103 @@
+{% extends 'base.html' %}
+{% block title %}Notifications — WoodsClub Owner{% endblock %}
+{% block content %}
+<style>
+.nx-wrap{max-width:1180px;margin:0 auto;padding:28px 18px 80px}
+.nx-hero{display:flex;justify-content:space-between;gap:24px;align-items:flex-end;margin-bottom:24px}
+.nx-kicker{letter-spacing:.18em;font-size:11px;color:#c9a96e;font-weight:800}
+.nx-hero h1{font-size:clamp(34px,6vw,58px);margin:7px 0 8px;line-height:1}
+.nx-hero p{color:#9ba4b5;max-width:680px}
+.nx-status{border:1px solid rgba(201,169,110,.28);background:linear-gradient(135deg,rgba(255,255,255,.08),rgba(115,70,190,.08));padding:14px 17px;border-radius:18px;white-space:nowrap}
+.nx-tabs{display:flex;gap:10px;flex-wrap:wrap;margin:18px 0}
+.nx-tab{padding:12px 16px;border-radius:13px;border:1px solid rgba(255,255,255,.09);color:#cbd2df;text-decoration:none;background:rgba(255,255,255,.035)}
+.nx-tab.active{border-color:rgba(201,169,110,.6);color:#fff;background:rgba(201,169,110,.1)}
+.nx-grid{display:grid;grid-template-columns:1.25fr .75fr;gap:18px}
+.nx-card{background:linear-gradient(145deg,rgba(18,20,30,.94),rgba(8,10,16,.94));border:1px solid rgba(255,255,255,.08);box-shadow:0 24px 70px rgba(0,0,0,.28);border-radius:24px;padding:24px}
+.nx-card h2{margin:0 0 5px}
+.nx-sub{color:#8f98aa;font-size:13px;margin-bottom:20px}
+.nx-form label{display:block;color:#cbd2df;font-size:13px;font-weight:700;margin:13px 0 7px}
+.nx-form input,.nx-form textarea{width:100%;box-sizing:border-box;background:#080a10;color:#f5f7fb;border:1px solid rgba(255,255,255,.1);border-radius:13px;padding:13px 14px;outline:none}
+.nx-form textarea{min-height:150px;resize:vertical}
+.nx-form input:focus,.nx-form textarea:focus{border-color:rgba(125,91,220,.8);box-shadow:0 0 0 3px rgba(125,91,220,.12)}
+.nx-send{margin-top:16px;width:100%;border:0;border-radius:13px;padding:14px 18px;font-weight:900;color:#fff;background:linear-gradient(100deg,#6240ad,#8e63df);cursor:pointer}
+.nx-metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.nx-metric{padding:16px;border-radius:16px;background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.07)}
+.nx-metric b{font-size:25px;display:block}.nx-metric span{font-size:11px;color:#8992a4}
+.nx-note{padding:15px;border-left:2px solid #c9a96e;background:rgba(201,169,110,.06);color:#aeb6c5;border-radius:0 13px 13px 0;margin-top:18px;font-size:13px}
+.nx-history{display:grid;gap:10px;margin-top:14px}
+.nx-item{padding:15px;border-radius:15px;background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.06)}
+.nx-item strong{display:block}.nx-item small{color:#7f889a}.nx-item p{color:#aeb6c5;margin:8px 0 0;white-space:pre-wrap}
+@media(max-width:850px){.nx-grid{grid-template-columns:1fr}.nx-hero{align-items:flex-start;flex-direction:column}.nx-metrics{grid-template-columns:1fr 1fr}}
+</style>
+<div class="nx-wrap">
+  <div class="nx-hero">
+    <div>
+      <div class="nx-kicker">WOODSCLUB • OWNER COMMUNICATIONS</div>
+      <h1>Notification Studio</h1>
+      <p>Send polished announcements to the WoodsClub app. Messages are stored in the app notification center and, when Firebase is configured, delivered as native push notifications.</p>
+    </div>
+    <div class="nx-status">OWNER VERIFIED · SECURE</div>
+  </div>
+
+  <div class="nx-tabs">
+    <a class="nx-tab {% if audience=='all' %}active{% endif %}" href="{{url_for('main.admin_notifications',audience='all')}}">All users</a>
+    <a class="nx-tab {% if audience=='premium' %}active{% endif %}" href="{{url_for('main.admin_notifications',audience='premium')}}">Premium users</a>
+    <a class="nx-tab {% if audience=='free' %}active{% endif %}" href="{{url_for('main.admin_notifications',audience='free')}}">Free users</a>
+  </div>
+
+  <div class="nx-grid">
+    <section class="nx-card">
+      <div class="nx-kicker">MANUAL BROADCAST</div>
+      <h2>{% if audience=='all' %}All-user notification{% elif audience=='premium' %}Premium notification{% else %}Free-user notification{% endif %}</h2>
+      <div class="nx-sub">Audience is locked to the selected page to prevent accidental targeting.</div>
+      <form method="post" action="{{url_for('main.admin_notifications_send')}}" class="nx-form">
+        <input type="hidden" name="csrf" value="{{csrf}}">
+        <input type="hidden" name="audience" value="{{audience}}">
+        <label>Notification title</label>
+        <input name="title" maxlength="200" required placeholder="{% if audience=='premium' %}Premium update{% elif audience=='free' %}Discover Premium{% else %}WoodsClub update{% endif %}">
+        <label>Notification message</label>
+        <textarea name="message" maxlength="4000" required placeholder="Write the message users should see..."></textarea>
+        <label>Optional action URL</label>
+        <input name="action_url" maxlength="500" placeholder="https://woodsclub.onrender.com/premium">
+        <button class="nx-send" type="submit">Send {{audience|title}} Notification</button>
+      </form>
+      <div class="nx-note">Push delivery is optional. Even without Firebase, every installed app user receives the message inside the WoodsClub notification panel.</div>
+    </section>
+
+    <aside>
+      <section class="nx-card">
+        <div class="nx-kicker">LIVE REACH</div>
+        <div class="nx-metrics">
+          <div class="nx-metric"><b>{{total_devices}}</b><span>ACTIVE DEVICES</span></div>
+          <div class="nx-metric"><b>{{premium_count}}</b><span>PREMIUM RECORDS</span></div>
+          <div class="nx-metric"><b>{{notification_count}}</b><span>STORED NOTIFICATIONS</span></div>
+        </div>
+      </section>
+
+      <section class="nx-card" style="margin-top:18px">
+        <div class="nx-kicker">AUTOMATION</div>
+        <h2>Smart membership reminders</h2>
+        <div class="nx-sub">Daily copy rotates automatically instead of repeating one message.</div>
+        <div class="nx-item"><strong>Premium ending soon</strong><small>5-day window</small><p>Premium users receive a daily reminder during the final five days, with the remaining time included.</p></div>
+        <div class="nx-item" style="margin-top:10px"><strong>Free-user Premium discovery</strong><small>Daily rotation</small><p>Free users receive rotating Premium discovery messages so the app does not show the exact same copy every day.</p></div>
+      </section>
+    </aside>
+  </div>
+
+  <section class="nx-card" style="margin-top:18px">
+    <div class="nx-kicker">RECENT ACTIVITY</div>
+    <h2>Notification history</h2>
+    <div class="nx-history">
+      {% for item in recent %}
+      <div class="nx-item">
+        <strong>{{item.title}}</strong>
+        <small>{{item.audience|upper}} · {{item.category}} · {{item.created_at.strftime('%d %b %Y, %H:%M UTC')}}</small>
+        <p>{{item.message}}</p>
+      </div>
+      {% else %}
+      <div class="nx-note">No notifications have been created yet.</div>
+      {% endfor %}
+    </div>
+  </section>
+</div>
+{% endblock %}
