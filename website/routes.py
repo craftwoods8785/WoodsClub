@@ -1009,18 +1009,18 @@ def admin_notifications(audience="all"):
     if audience not in {"all", "premium", "free"}:
         abort(404)
     with SessionLocal() as db:
-        total_devices = db.query(MobileDevice).filter(MobileDevice.active.is_(True)).count()
+        total_users = db.query(User).count()
         notification_count = db.query(AppNotification).count()
         recent = db.query(AppNotification).order_by(AppNotification.created_at.desc()).limit(30).all()
         now_utc = datetime.now(timezone.utc)
         premium_count = sum(1 for row in db.query(PremiumUser).all() if row.expires_at and ((row.expires_at.replace(tzinfo=timezone.utc) if row.expires_at.tzinfo is None else row.expires_at) > now_utc))
-        installed_users = db.query(MobileDevice.user_id).filter(MobileDevice.active.is_(True)).distinct().count()
-        free_count = max(0, installed_users - premium_count)
+        total_users = db.query(User).count()
+        free_count = max(0, total_users - premium_count)
     return render_template(
         "admin_notifications.html",
         **base_context(
             audience=audience,
-            total_devices=total_devices,
+            total_users=total_users,
             notification_count=notification_count,
             premium_count=premium_count,
             free_count=free_count,
@@ -1049,7 +1049,7 @@ def admin_notifications_send():
         return redirect(url_for("main.admin_notifications", audience=audience))
 
     try:
-        notification_id, recipients, pushed = create_notification(
+        notification_id, recipients = create_notification(
             title=title,
             message=message,
             audience=audience,
@@ -1059,7 +1059,7 @@ def admin_notifications_send():
         )
         flash(
             f"Notification #{notification_id} created for {recipients:,} eligible users. "
-            f"{pushed:,} device push notifications sent.",
+            "It is available in the WoodsClub notification center.",
             "success",
         )
     except Exception:
