@@ -112,38 +112,56 @@ def _user_payload(db, uid):
 
 
 def _manageable_servers(uid):
-    # Mobile sessions do not retain the short-lived Discord OAuth access token.
-    # Use WoodsClub's durable bot guild inventory and live Discord bot-side
-    # permission data. The bot syncs this inventory on every ready event.
+    # Build candidates from both durable DB inventory and Discord's live bot
+    # guild list so newly joined servers appear without a bot restart.
     with SessionLocal() as db:
         guild_rows = db.query(Server).order_by(Server.name.asc()).all()
+    known = {int(x.id): x for x in guild_rows}
+    live_guilds = _discord("GET", "/users/@me/guilds") or []
+    for g in live_guilds:
+        try:
+            gid = int(g.get("id"))
+        except (TypeError, ValueError):
+            continue
+        if gid not in known:
+            class LiveRow:
+                pass
+            row = LiveRow()
+            row.id = gid
+            row.name = g.get("name") or "Server"
+            row.icon = g.get("icon")
+            row.owner_id = int(g.get("owner_id") or 0)
+            known[gid] = row
+
     result = []
-    for row in guild_rows:
-        gid = int(row.id)
+    for gid, row in known.items():
         g = _discord("GET", f"/guilds/{gid}?with_counts=true") or {}
         if not g:
             continue
-        member = _discord("GET", f"/guilds/{gid}/members/{uid}") or {}
+        member = _discord("GET", f"/guilds/{gid}/members/{uid}")
+        if not member:
+            continue
         roles = _discord("GET", f"/guilds/{gid}/roles") or []
-        role_map = {str(x["id"]): int(x.get("permissions", 0)) for x in roles}
+        role_map = {str(x["id"]): int(x.get("permissions", 0) or 0) for x in roles}
         permissions = 0
         for rid in member.get("roles", []):
             permissions |= role_map.get(str(rid), 0)
-        owner_id = int(g.get("owner_id") or row.owner_id or 0)
-        owner = owner_id == uid
+        owner_id = int(g.get("owner_id") or getattr(row, "owner_id", 0) or 0)
+        owner = owner_id == int(uid)
         administrator = bool(permissions & 0x8)
         manage_guild = bool(permissions & 0x20)
         if not (owner or administrator or manage_guild):
             continue
         result.append({
             "key": str(gid),
-            "name": g.get("name") or row.name or "Server",
-            "icon": _icon(gid, g.get("icon") or row.icon),
+            "name": g.get("name") or getattr(row, "name", None) or "Server",
+            "icon": _icon(gid, g.get("icon") or getattr(row, "icon", None)),
             "owner": owner,
             "permissions": {"administrator": administrator, "manage_guild": manage_guild},
             "bot_present": True,
-            "member_count": int(g.get("approximate_member_count") or 0),
+            "member_count": int(g.get("approximate_member_count") or g.get("member_count") or 0),
         })
+    result.sort(key=lambda x: (x["name"].lower(), int(x["key"])))
     return result
 
 
@@ -524,16 +542,24 @@ def _server_leaderboard(gid):
 def mobile_leaderboard():
     with SessionLocal() as db:
         accounts = db.query(EconomyAccount).all()
-        accounts.sort(key=lambda x: (int(x.balance or 0)+int(x.bank or 0), -int(x.user_id)))
-        accounts = accounts[:100]
-        data=[]
-        for rank, a in enumerate(accounts,1):
-            u=db.get(User,a.user_id)
-            data.append({"rank":rank,"username":u.username if u else "Unknown User",
-                         "avatar":_avatar(a.user_id,u.avatar if u else None),
-                         "wallet":int(a.balance or 0),"bank":int(a.bank or 0),
-                         "network":int(a.balance or 0)+int(a.bank or 0)})
-        return jsonify(scope="global",leaderboard=data)
+        # Network = wallet + bank. Sort descending by Network, then by user ID
+        # so equal balances always have a stable order.
+        accounts.sort(key=lambda x: (-int(x.balance or 0) - int(x.bank or 0), int(x.user_id)))
+        data = []
+        for rank, a in enumerate(accounts[:100], 1):
+            u = db.get(User, a.user_id)
+            wallet = int(a.balance or 0)
+            bank = int(a.bank or 0)
+            data.append({
+                "rank": rank,
+                "username": u.username if u else "Unknown User",
+                "discord_username": u.discord_username if u else None,
+                "avatar": _avatar(a.user_id, u.avatar if u else None),
+                "wallet": wallet,
+                "bank": bank,
+                "network": wallet + bank,
+            })
+        return jsonify(scope="global", leaderboard=data)
 
 
 @mobile_api.get("/bank/history")
@@ -772,8 +798,6 @@ def mobile_server_action(gid):
             return jsonify(status="ok")
 
         if action == "giveaway_create":
-            if not premium:
-                return jsonify(error="Giveaways are available in the community tools; Premium is only required for advanced controls.")
             prize = str(payload.get("prize", "")).strip()[:200]
             try: minutes, winners = int(payload.get("minutes", 0)), int(payload.get("winners", 1))
             except (TypeError, ValueError): minutes, winners = 0, 0
