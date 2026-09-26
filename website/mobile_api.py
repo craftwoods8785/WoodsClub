@@ -13,7 +13,7 @@ from shared.config import (
 from database.core import SessionLocal
 from database.models import (
     AppNotification, AppNotificationRead, EconomyAccount, MobileAuthCode,
-    MobileSession, PlayerProgress, PremiumUser, User,
+    MobileSession, MobileDevice, PlayerProgress, PremiumUser, User,
 )
 from website.notifications import _premium_active
 
@@ -299,6 +299,30 @@ def notifications_read_all():
         db.commit()
     return jsonify(status="ok")
 
+
+@mobile_api.post("/device")
+@_token_user
+def register_device():
+    payload = request.get_json(silent=True) or {}
+    token = str(payload.get("fcm_token", "")).strip()
+    if not token:
+        return jsonify(error="Missing FCM token."), 400
+    uid = request.woods_user_id
+    platform = str(payload.get("platform", "android")).strip()[:20] or "android"
+    app_version = str(payload.get("app_version", "1.0.0")).strip()[:40] or "1.0.0"
+    now = datetime.now(timezone.utc)
+    with SessionLocal() as db:
+        row = db.query(MobileDevice).filter_by(fcm_token=token).first()
+        if row:
+            row.user_id = uid
+            row.platform = platform
+            row.app_version = app_version
+            row.active = True
+            row.last_seen_at = now
+        else:
+            db.add(MobileDevice(user_id=uid, fcm_token=token, platform=platform, app_version=app_version, active=True, last_seen_at=now))
+        db.commit()
+    return jsonify(status="ok")
 
 @mobile_api.post("/auth/logout")
 @_token_user
