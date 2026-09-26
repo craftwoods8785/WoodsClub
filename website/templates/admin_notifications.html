@@ -34,7 +34,7 @@
     <div>
       <div class="nx-kicker">WOODSCLUB • OWNER COMMUNICATIONS</div>
       <h1>Notification Studio</h1>
-      <p>Send polished announcements to the WoodsClub app. Messages are stored in the app notification center and, when Firebase is configured, delivered as native push notifications.</p>
+      <p>Send polished announcements to the WoodsClub app. Messages are stored in the WoodsClub app notification center. WoodsClub does not use external push services.</p>
     </div>
     <div class="nx-status">OWNER VERIFIED · SECURE</div>
   </div>
@@ -61,14 +61,14 @@
         <input name="action_url" maxlength="500" placeholder="https://woodsclub.onrender.com/premium">
         <button class="nx-send" type="submit">Send {{audience|title}} Notification</button>
       </form>
-      <div class="nx-note">Push delivery is optional. Even without Firebase, every installed app user receives the message inside the WoodsClub notification panel.</div>
+      <div class="nx-note">Notifications are delivered inside the WoodsClub app notification center. No external push service or phone push notification is used.</div>
     </section>
 
     <aside>
       <section class="nx-card">
         <div class="nx-kicker">LIVE REACH</div>
         <div class="nx-metrics">
-          <div class="nx-metric"><b>{{total_devices}}</b><span>ACTIVE DEVICES</span></div>
+          <div class="nx-metric"><b>{{total_users}}</b><span>WOODSCLUB USERS</span></div>
           <div class="nx-metric"><b>{{premium_count}}</b><span>PREMIUM RECORDS</span></div>
           <div class="nx-metric"><b>{{notification_count}}</b><span>STORED NOTIFICATIONS</span></div>
         </div>
