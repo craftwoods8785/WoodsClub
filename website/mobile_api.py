@@ -838,7 +838,25 @@ def mobile_server_action(gid):
                            required_role_id=int(role_id) if role_id.isdigit() else None,
                            custom_message=custom or None)
             db.add(row); db.flush()
-            # The bot rehydrates active giveaway views on startup.
+            # Attach the same persistent component used by GiveawayView so a
+            # mobile-created giveaway is interactive immediately, not only
+            # after the next bot restart.
+            components = [{
+                "type": 1,
+                "components": [{
+                    "type": 2,
+                    "style": 3,
+                    "label": "Join Giveaway",
+                    "emoji": {"name": "🎉"},
+                    "custom_id": f"woodsclub:giveaway:{row.id}:join"
+                }]
+            }]
+            requests.patch(
+                DISCORD_API + f"/channels/{channel_id}/messages/{message['id']}",
+                headers={"Authorization": f"Bot {DISCORD_TOKEN}", "Content-Type": "application/json"},
+                json={"components": components},
+                timeout=15,
+            )
             _mobile_audit(db, gid, uid, "mobile_giveaway_create", f"id={row.id};channel={channel_id}")
             db.commit()
             return jsonify(status="ok", id=row.id)
