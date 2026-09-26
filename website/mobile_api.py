@@ -655,8 +655,12 @@ def mobile_server_action(gid):
             if not rid.isdigit():
                 return jsonify(error="A valid role is required."), 400
             if action == "role_delete":
-                ok = _discord("DELETE", f"/guilds/{gid}/roles/{rid}")
-                if ok is None:
+                response = requests.delete(
+                    DISCORD_API + f"/guilds/{gid}/roles/{rid}",
+                    headers={"Authorization": f"Bot {DISCORD_TOKEN}"},
+                    timeout=15,
+                )
+                if not response.ok:
                     return jsonify(error="Discord could not delete that role. The bot must be above it."), 400
                 _mobile_audit(db, gid, uid, "mobile_role_delete", f"role={rid}")
             else:
@@ -677,21 +681,20 @@ def mobile_server_action(gid):
             role_id = str(payload.get("role_id", "")).strip()
             if not member_id.isdigit() or not role_id.isdigit():
                 return jsonify(error="A valid member and role are required."), 400
-            method = "PUT" if action == "role_assign" else "DELETE"
-            result = _discord(method, f"/guilds/{gid}/members/{member_id}/roles/{role_id}")
-            if result is None and action == "role_assign":
-                # Discord returns an empty body on success; _discord returns None for it.
-                response = requests.put(DISCORD_API + f"/guilds/{gid}/members/{member_id}/roles/{role_id}",
-                                         headers={"Authorization": f"Bot {DISCORD_TOKEN}"}, timeout=15)
-                if not response.ok:
-                    return jsonify(error="Discord could not change that member's role."), 400
-            elif result is None and action == "role_remove":
-                response = requests.delete(DISCORD_API + f"/guilds/{gid}/members/{member_id}/roles/{role_id}",
-                                           headers={"Authorization": f"Bot {DISCORD_TOKEN}"}, timeout=15)
-                if not response.ok:
-                    return jsonify(error="Discord could not change that member's role."), 400
-            _mobile_audit(db, gid, uid, "mobile_role_assign" if action == "role_assign" else "mobile_role_remove",
-                          f"user={member_id};role={role_id}")
+            method = "put" if action == "role_assign" else "delete"
+            response = requests.request(
+                method,
+                DISCORD_API + f"/guilds/{gid}/members/{member_id}/roles/{role_id}",
+                headers={"Authorization": f"Bot {DISCORD_TOKEN}"},
+                timeout=15,
+            )
+            if not response.ok:
+                return jsonify(error="Discord could not change that member's role."), 400
+            _mobile_audit(
+                db, gid, uid,
+                "mobile_role_assign" if action == "role_assign" else "mobile_role_remove",
+                f"user={member_id};role={role_id}",
+            )
             db.commit()
             return jsonify(status="ok")
 
