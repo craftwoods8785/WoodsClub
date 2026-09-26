@@ -365,16 +365,6 @@ def _repair_user_achievement_fk():
                         f'ALTER TABLE user_achievements DROP CONSTRAINT "{row["constraint_name"]}"'
                     ))
 
-            remaining = connection.execute(text(
-                """
-                SELECT 1
-                FROM information_schema.table_constraints
-                WHERE table_schema = current_schema()
-                  AND table_name = 'user_achievements'
-                  AND constraint_name = 'fk_user_achievements_achievement_id'
-                """
-            )).first()
-
             # Remove orphaned unlock rows before adding the correct FK.
             connection.execute(text(
                 """
@@ -386,7 +376,22 @@ def _repair_user_achievement_fk():
                 """
             ))
 
-            if not remaining:
+            correct_fk = connection.execute(text(
+                """
+                SELECT 1
+                FROM information_schema.table_constraints AS tc
+                JOIN information_schema.constraint_column_usage AS ccu
+                  ON tc.constraint_name = ccu.constraint_name
+                 AND tc.table_schema = ccu.table_schema
+                WHERE tc.table_schema = current_schema()
+                  AND tc.table_name = 'user_achievements'
+                  AND tc.constraint_type = 'FOREIGN KEY'
+                  AND ccu.table_name = 'achievements'
+                LIMIT 1
+                """
+            )).first()
+
+            if not correct_fk:
                 connection.execute(text(
                     """
                     ALTER TABLE user_achievements
