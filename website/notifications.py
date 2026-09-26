@@ -1,12 +1,12 @@
+import json
 import logging
-import hashlib
 from datetime import datetime, timezone, timedelta
 
 from sqlalchemy import and_, or_
 
 from database.core import SessionLocal
 from database.models import (
-    AppNotification, AppNotificationRead, NotificationAutomationLog,
+    AppNotification, AppNotificationRead, MobileDevice, NotificationAutomationLog,
     PremiumUser, User,
 )
 
@@ -40,6 +40,71 @@ def _premium_active(db, user_id):
         expires = expires.replace(tzinfo=timezone.utc)
     return expires > _now()
 
+def _firebase_app():
+    try:
+        import firebase_admin
+        from firebase_admin import credentials
+    except ImportError:
+        log.warning("Firebase Admin SDK is not installed; push notifications are disabled.")
+        return None
+
+    raw = ( __import__("os").getenv("FIREBASE_SERVICE_ACCOUNT_JSON") or "").strip()
+    if not raw:
+        log.warning("FIREBASE_SERVICE_ACCOUNT_JSON is not configured; push notifications are disabled.")
+        return None
+
+    try:
+        app = firebase_admin.get_app()
+        return app
+    except ValueError:
+        try:
+            service_account = json.loads(raw)
+            return firebase_admin.initialize_app(credentials.Certificate(service_account))
+        except Exception:
+            log.exception("Could not initialize Firebase Admin SDK.")
+            return None
+
+def _push(title, message, tokens, action_url=None):
+    if not tokens:
+        return 0
+
+    app = _firebase_app()
+    if app is None:
+        return 0
+
+    from firebase_admin import messaging
+
+    sent = 0
+    for start in range(0, len(tokens), 500):
+        batch = tokens[start:start + 500]
+        try:
+            payload = messaging.MulticastMessage(
+                notification=messaging.Notification(title=title, body=message),
+                data={"action_url": action_url or "", "category": "woodsclub"},
+                tokens=batch,
+            )
+            response = messaging.send_each_for_multicast(payload, app=app)
+            sent += response.success_count
+        except Exception:
+            log.exception("FCM multicast send failed for %d device(s).", len(batch))
+    return sent
+
+def _device_tokens(db, user_ids):
+    if not user_ids:
+        return []
+    rows = db.query(MobileDevice.fcm_token).filter(
+        MobileDevice.user_id.in_(list(user_ids)),
+        MobileDevice.active.is_(True),
+    ).all()
+    return [str(x[0]) for x in rows if x[0]]
+
+def _automation_already_sent(db, user_id, key, day):
+    return db.query(NotificationAutomationLog.id).filter(
+        NotificationAutomationLog.user_id == int(user_id),
+        NotificationAutomationLog.automation_key == key,
+        NotificationAutomationLog.run_date == day,
+    ).first() is not None
+
 def create_notification(title, message, audience="all", category="announcement",
                         created_by=None, action_url=None, user_ids=None):
     title = (title or "").strip()[:200]
@@ -61,26 +126,15 @@ def create_notification(title, message, audience="all", category="announcement",
             target_ids = {int(x[0]) for x in users}
 
         if audience == "premium":
-            target_ids = {
-                uid for uid in target_ids
-                if _premium_active(db, uid)
-            }
+            target_ids = {uid for uid in target_ids if _premium_active(db, uid)}
         elif audience == "free":
-            target_ids = {
-                uid for uid in target_ids
-                if not _premium_active(db, uid)
-            }
+            target_ids = {uid for uid in target_ids if not _premium_active(db, uid)}
 
+        tokens = _device_tokens(db, target_ids)
         db.commit()
 
-    return row.id, len(target_ids)
-
-def _automation_already_sent(db, user_id, key, day):
-    return db.query(NotificationAutomationLog.id).filter(
-        NotificationAutomationLog.user_id == int(user_id),
-        NotificationAutomationLog.automation_key == key,
-        NotificationAutomationLog.run_date == day,
-    ).first() is not None
+    pushed = _push(title, message, tokens, action_url)
+    return row.id, len(target_ids), pushed
 
 def run_daily_automations():
     now = _now()
@@ -107,12 +161,10 @@ def run_daily_automations():
                 key = f"premium_expiry_{days_left}"
                 if not _automation_already_sent(db, uid, key, day_start):
                     title, body = PREMIUM_MESSAGES[(today.toordinal() + days_left) % len(PREMIUM_MESSAGES)]
+                    body = f"{body} Approximately {days_left} day(s) remain."
                     row = AppNotification(
-                        title=title,
-                        message=f"{body} Approximately {days_left} day(s) remain.",
-                        audience=f"user:{uid}",
-                        category="premium_expiry",
-                        created_by=None,
+                        title=title, message=body, audience=f"user:{uid}",
+                        category="premium_expiry", created_by=None,
                     )
                     db.add(row)
                     db.flush()
@@ -120,6 +172,7 @@ def run_daily_automations():
                         user_id=uid, automation_key=key, run_date=day_start
                     ))
                     db.commit()
+                    _push(title, body, _device_tokens(db, {uid}))
                     created += 1
                     continue
 
@@ -128,11 +181,8 @@ def run_daily_automations():
                 if not _automation_already_sent(db, uid, key, day_start):
                     title, body = FREE_MESSAGES[today.toordinal() % len(FREE_MESSAGES)]
                     row = AppNotification(
-                        title=title,
-                        message=body,
-                        audience=f"user:{uid}",
-                        category="premium_offer",
-                        created_by=None,
+                        title=title, message=body, audience=f"user:{uid}",
+                        category="premium_offer", created_by=None,
                     )
                     db.add(row)
                     db.flush()
@@ -140,6 +190,7 @@ def run_daily_automations():
                         user_id=uid, automation_key=key, run_date=day_start
                     ))
                     db.commit()
+                    _push(title, body, _device_tokens(db, {uid}))
                     created += 1
 
     return created
