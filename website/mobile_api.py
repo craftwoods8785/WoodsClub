@@ -117,39 +117,33 @@ def _manageable_servers(uid):
     with SessionLocal() as db:
         guild_rows = db.query(Server).order_by(Server.name.asc()).all()
     known = {int(x.id): x for x in guild_rows}
-    live_guilds = _discord("GET", "/users/@me/guilds") or []
-    for g in live_guilds:
-        try:
-            gid = int(g.get("id"))
-        except (TypeError, ValueError):
-            continue
-        if gid not in known:
-            class LiveRow:
-                pass
-            row = LiveRow()
-            row.id = gid
-            row.name = g.get("name") or "Server"
-            row.icon = g.get("icon")
-            row.owner_id = int(g.get("owner_id") or 0)
-            known[gid] = row
-
+    # The bot token cannot use the OAuth-only /users/@me/guilds endpoint.
+    # The durable Server table is populated by the Discord bot on_ready/on_guild_join.
+    # Use it as the authoritative inventory, then verify each guild directly.
     result = []
     for gid, row in known.items():
         g = _discord("GET", f"/guilds/{gid}?with_counts=true") or {}
         if not g:
             continue
-        member = _discord("GET", f"/guilds/{gid}/members/{uid}")
-        if not member:
-            continue
-        roles = _discord("GET", f"/guilds/{gid}/roles") or []
-        role_map = {str(x["id"]): int(x.get("permissions", 0) or 0) for x in roles}
-        permissions = 0
-        for rid in member.get("roles", []):
-            permissions |= role_map.get(str(rid), 0)
         owner_id = int(g.get("owner_id") or getattr(row, "owner_id", 0) or 0)
         owner = owner_id == int(uid)
-        administrator = bool(permissions & 0x8)
-        manage_guild = bool(permissions & 0x20)
+
+        # Owners do not need a member-role lookup; this also makes the mobile
+        # server list reliable even when Discord temporarily fails that lookup.
+        if owner:
+            administrator = True
+            manage_guild = True
+        else:
+            member = _discord("GET", f"/guilds/{gid}/members/{uid}")
+            if not member:
+                continue
+            roles = _discord("GET", f"/guilds/{gid}/roles") or []
+            role_map = {str(x["id"]): int(x.get("permissions", 0) or 0) for x in roles}
+            permissions = 0
+            for rid in member.get("roles", []):
+                permissions |= role_map.get(str(rid), 0)
+            administrator = bool(permissions & 0x8)
+            manage_guild = bool(permissions & 0x20)
         if not (owner or administrator or manage_guild):
             continue
         result.append({
