@@ -468,7 +468,7 @@ def mobile_feature_get(gid, feature):
         return jsonify(error="Permission denied."), 403
     if feature == "leaderboard":
         return _server_leaderboard(gid)
-    if feature in {"roles","custom-commands","giveaways","events","birthdays","analytics","audit"}:
+    if feature in {"roles","custom-commands","giveaways","events","birthdays","analytics","audit","suggestions","polls","tickets"}:
         return _managed_records(gid, feature)
     with SessionLocal() as db:
         c = db.get(ServerConfig, gid) or ServerConfig(guild_id=gid)
@@ -500,24 +500,42 @@ def mobile_feature_put(gid, feature):
 
 def _managed_records(gid, feature):
     with SessionLocal() as db:
-        if feature == "custom-commands":
+        if feature == "roles":
+            data = _roles(gid)
+        elif feature == "custom-commands":
             rows = db.query(CustomCommand).filter_by(guild_id=gid).order_by(CustomCommand.trigger).limit(200).all()
             data = [{"id":x.id,"trigger":x.trigger,"response":x.response,"enabled":x.enabled} for x in rows]
         elif feature == "giveaways":
             rows = db.query(Giveaway).filter_by(guild_id=gid).order_by(Giveaway.id.desc()).limit(100).all()
-            data = [{"id":x.id,"prize":x.prize,"status":x.status,"ends_at":_utc(x.ends_at).isoformat() if x.ends_at else None} for x in rows]
+            data = [{"id":x.id,"prize":x.prize,"status":x.status,"winners":x.winners,
+                     "channel_id":str(x.channel_id),"ends_at":_utc(x.ends_at).isoformat() if x.ends_at else None} for x in rows]
         elif feature == "events":
-            rows = db.query(Event).filter_by(guild_id=gid).order_by(Event.id.desc()).limit(100).all()
-            data = [{"id":x.id,"title":x.title,"description":x.description,"starts_at":_utc(x.starts_at).isoformat() if x.starts_at else None} for x in rows]
+            rows = db.query(Event).filter_by(guild_id=gid).order_by(Event.starts_at.asc()).limit(100).all()
+            data = [{"id":x.id,"title":x.title,"description":x.description,"channel_id":str(x.channel_id or ""),
+                     "starts_at":_utc(x.starts_at).isoformat() if x.starts_at else None} for x in rows]
         elif feature == "birthdays":
-            rows = db.query(Birthday).filter_by(guild_id=gid).limit(100).all()
-            data = [{"user":str(x.user_id),"month":x.month,"day":x.day} for x in rows]
+            rows = db.query(Birthday).filter_by(guild_id=gid).order_by(Birthday.month, Birthday.day).limit(200).all()
+            data = [{"user_id":str(x.user_id),"month":x.month,"day":x.day} for x in rows]
+        elif feature == "suggestions":
+            rows = db.query(Suggestion).filter_by(guild_id=gid).order_by(Suggestion.id.desc()).limit(100).all()
+            data = [{"id":x.id,"user_id":str(x.user_id),"content":x.content,"status":x.status,
+                     "created_at":_utc(x.created_at).isoformat() if x.created_at else None} for x in rows]
+        elif feature == "polls":
+            Poll = __import__("database.models", fromlist=["Poll"]).Poll
+            rows = db.query(Poll).filter_by(guild_id=gid).order_by(Poll.id.desc()).limit(100).all()
+            data = [{"id":x.id,"question":x.question,"options":x.options,"votes":x.votes,"active":x.active,
+                     "channel_id":str(x.channel_id),"message_id":str(x.message_id)} for x in rows]
+        elif feature == "tickets":
+            rows = db.query(Ticket).filter_by(guild_id=gid).order_by(Ticket.id.desc()).limit(100).all()
+            data = [{"id":x.id,"channel_id":str(x.channel_id),"user_id":str(x.user_id),"status":x.status,
+                     "claimed_by":str(x.claimed_by or ""),"created_at":_utc(x.created_at).isoformat() if x.created_at else None} for x in rows]
         elif feature == "analytics":
             rows = db.query(AnalyticsEvent).filter_by(guild_id=gid).order_by(AnalyticsEvent.created_at.desc()).limit(100).all()
-            data = [{"event":x.event,"created_at":_utc(x.created_at).isoformat() if x.created_at else None} for x in rows]
+            data = [{"event":x.event,"user_id":str(x.user_id or ""),"created_at":_utc(x.created_at).isoformat() if x.created_at else None} for x in rows]
         elif feature == "audit":
             rows = db.query(AuditLog).filter_by(guild_id=gid).order_by(AuditLog.created_at.desc()).limit(100).all()
-            data = [{"action":x.action,"details":x.details,"created_at":_utc(x.created_at).isoformat() if x.created_at else None} for x in rows]
+            data = [{"action":x.action,"actor_id":str(x.actor_id),"details":x.details,
+                     "created_at":_utc(x.created_at).isoformat() if x.created_at else None} for x in rows]
         else:
             data = []
         return jsonify(feature=feature, records=data)
