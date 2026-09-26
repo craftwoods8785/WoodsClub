@@ -1,6 +1,4 @@
-import json
 import logging
-import os
 import hashlib
 from datetime import datetime, timezone, timedelta
 
@@ -8,7 +6,7 @@ from sqlalchemy import and_, or_
 
 from database.core import SessionLocal
 from database.models import (
-    AppNotification, AppNotificationRead, MobileDevice, NotificationAutomationLog,
+    AppNotification, AppNotificationRead, NotificationAutomationLog,
     PremiumUser, User,
 )
 
@@ -42,49 +40,8 @@ def _premium_active(db, user_id):
         expires = expires.replace(tzinfo=timezone.utc)
     return expires > _now()
 
-def _firebase_app():
-    try:
-        import firebase_admin
-        from firebase_admin import credentials
-        if firebase_admin._apps:
-            return firebase_admin.get_app()
-        raw = os.getenv("FIREBASE_SERVICE_ACCOUNT_JSON", "").strip()
-        if not raw:
-            log.warning("FIREBASE_SERVICE_ACCOUNT_JSON is not configured; push notifications are disabled.")
-            return None
-        cred = credentials.Certificate(json.loads(raw))
-        return firebase_admin.initialize_app(cred)
-    except Exception:
-        log.exception("Firebase initialization failed; push notifications are disabled.")
-        return None
-
-def _push(title, message, tokens, data=None):
-    if not tokens:
-        return 0
-    app = _firebase_app()
-    if not app:
-        return 0
-    try:
-        from firebase_admin import messaging
-        sent = 0
-        for start in range(0, len(tokens), 500):
-            chunk = tokens[start:start + 500]
-            response = messaging.send_each_for_multicast(
-                messaging.MulticastMessage(
-                    notification=messaging.Notification(title=title, body=message),
-                    data={str(k): str(v) for k, v in (data or {}).items()},
-                    tokens=chunk,
-                ),
-                app=app,
-            )
-            sent += response.success_count
-        return sent
-    except Exception:
-        log.exception("FCM push delivery failed.")
-        return 0
-
 def create_notification(title, message, audience="all", category="announcement",
-                        created_by=None, action_url=None, user_ids=None, push=True):
+                        created_by=None, action_url=None, user_ids=None):
     title = (title or "").strip()[:200]
     message = (message or "").strip()[:4000]
     if not title or not message:
@@ -114,17 +71,9 @@ def create_notification(title, message, audience="all", category="announcement",
                 if not _premium_active(db, uid)
             }
 
-        tokens = [
-            x.fcm_token
-            for x in db.query(MobileDevice).filter(
-                MobileDevice.active.is_(True),
-                MobileDevice.user_id.in_(list(target_ids) or [-1]),
-            ).all()
-        ]
         db.commit()
 
-    sent = _push(title, message, tokens, {"notification_id": row.id, "category": category}) if push else 0
-    return row.id, len(target_ids), sent
+    return row.id, len(target_ids)
 
 def _automation_already_sent(db, user_id, key, day):
     return db.query(NotificationAutomationLog.id).filter(
@@ -140,10 +89,10 @@ def run_daily_automations():
     created = 0
 
     with SessionLocal() as db:
-        installed = db.query(MobileDevice.user_id).filter(MobileDevice.active.is_(True)).distinct().all()
-        installed_ids = [int(x[0]) for x in installed]
+        users = db.query(User.id).all()
+        user_ids = [int(x[0]) for x in users]
 
-        for uid in installed_ids:
+        for uid in user_ids:
             premium = db.get(PremiumUser, uid)
             expires = None
             if premium and premium.expires_at:
@@ -170,14 +119,7 @@ def run_daily_automations():
                     db.add(NotificationAutomationLog(
                         user_id=uid, automation_key=key, run_date=day_start
                     ))
-                    tokens = [
-                        x.fcm_token for x in db.query(MobileDevice).filter(
-                            MobileDevice.user_id == uid, MobileDevice.active.is_(True)
-                        ).all()
-                    ]
                     db.commit()
-                    _push(title, f"{body} Approximately {days_left} day(s) remain.", tokens,
-                          {"notification_id": row.id, "category": "premium_expiry"})
                     created += 1
                     continue
 
@@ -197,13 +139,7 @@ def run_daily_automations():
                     db.add(NotificationAutomationLog(
                         user_id=uid, automation_key=key, run_date=day_start
                     ))
-                    tokens = [
-                        x.fcm_token for x in db.query(MobileDevice).filter(
-                            MobileDevice.user_id == uid, MobileDevice.active.is_(True)
-                        ).all()
-                    ]
                     db.commit()
-                    _push(title, body, tokens, {"notification_id": row.id, "category": "premium_offer"})
                     created += 1
 
     return created
