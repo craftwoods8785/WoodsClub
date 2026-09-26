@@ -198,7 +198,8 @@ class _FeatureState extends State<FeaturePage>{
   Widget toggle(String k,String label)=>SwitchListTile(contentPadding:EdgeInsets.zero,value:checks[k]==true,onChanged:(v)=>setState(()=>checks[k]=v),title:Text(label));
   Widget selectChannel(String label){final ch=((widget.serverInfo['channels']as List?)??[]).where((x)=>x['type']==0||x['type']==5).toList();return DropdownButtonFormField<String>(value:selectedChannel==''?null:selectedChannel,decoration:InputDecoration(labelText:label),items:[const DropdownMenuItem(value:'',child:Text('No channel')),...ch.map((x)=>DropdownMenuItem(value:x['key'].toString(),child:Text('# ${x['name']}')))],onChanged:(v)=>setState(()=>selectedChannel=v??''));}
   @override Widget build(BuildContext c){if(loading)return const Scaffold(body:Center(child:CircularProgressIndicator()));final f=widget.module[0];final premium=data?['premium']==true;final config=(data?['config']as Map?)??{};return Scaffold(appBar:AppBar(title:Text(widget.module[2])),body:ListView(padding:const EdgeInsets.all(18),children:[
-    if(f=='roles'||f=='custom-commands'||f=='giveaways'||f=='events'||f=='birthdays'||f=='analytics'||f=='audit'||f=='leaderboard')RecordFeature(data:data),
+    if(['roles','custom-commands','giveaways','events','birthdays','suggestions','polls','tickets','analytics','audit','leaderboard'].contains(f))
+      ManagementFeature(api:widget.api,guildId:widget.guildId,module:f,data:data,serverInfo:widget.serverInfo),
     if(f=='welcome')...[
       toggle('enabled','Enable welcome system'),selectChannel('Welcome channel'),field('message','Welcome message',max:4),const Text('Placeholders: {mention} • {user} • {server} • {server_join_date}',style:TextStyle(color:Colors.white54)),
       if(premium) ...[const SizedBox(height:15),const Text('Premium Embed Studio',style:TextStyle(color:gold,fontSize:18,fontWeight:FontWeight.w800)),field('title','Embed title'),field('description','Embed description',max:4),field('color','Accent color'),field('footer','Footer'),field('thumbnail','Thumbnail URL')]
@@ -228,6 +229,77 @@ class _FeatureState extends State<FeaturePage>{
   ]));}
 }
 
+class ManagementFeature extends StatefulWidget{
+  final WoodsApi api; final int guildId; final String module; final Map<String,dynamic>? data; final Map<String,dynamic> serverInfo;
+  const ManagementFeature({super.key,required this.api,required this.guildId,required this.module,this.data,required this.serverInfo});
+  @override State<ManagementFeature> createState()=>_ManagementState();
+}
+class _ManagementState extends State<ManagementFeature>{
+  bool busy=false; Map<String,dynamic>? data;
+  @override void initState(){super.initState();data=widget.data;refresh();}
+  Future<void> refresh()async{try{data=await widget.api.feature(widget.guildId,widget.module);}catch(_){}if(mounted)setState((){});}
+  Future<void> run(Map<String,dynamic> body)async{
+    setState(()=>busy=true);
+    try{await widget.api.action(widget.guildId,body);await refresh();if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('WoodsClub updated successfully.')));}
+    catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
+    finally{if(mounted)setState(()=>busy=false);}
+  }
+  Future<String?> ask(String title,String label,{String initial=''})async{
+    final ctl=TextEditingController(text:initial);
+    final value=await showDialog<String>(context:context,builder:(c)=>AlertDialog(
+      title:Text(title),content:TextField(controller:ctl,autofocus:true,maxLines:4,decoration:InputDecoration(labelText:label)),
+      actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(c,ctl.text.trim()),child:const Text('Save'))]));
+    ctl.dispose();return value;
+  }
+  Future<void> roleCreate()async{final name=await ask('Create role','Role name');if(name==null||name.isEmpty)return;await run({'action':'role_create','name':name});}
+  Future<void> customCreate()async{final trigger=await ask('Custom command','Trigger (without !)');if(trigger==null||trigger.isEmpty)return;final response=await ask('Custom command response','Response');if(response==null||response.isEmpty)return;await run({'action':'custom_command_save','trigger':trigger,'response':response});}
+  Future<void> eventCreate()async{final title=await ask('Create event','Event title');if(title==null||title.isEmpty)return;final minutes=await ask('Event timing','Minutes from now');if(minutes==null)return;await run({'action':'event_create','title':title,'minutes':int.tryParse(minutes)??0});}
+  Future<void> birthdayCreate()async{final user=await ask('Birthday member','Discord user ID');if(user==null||user.isEmpty)return;final date=await ask('Birthday','Month/Day, e.g. 12/31');if(date==null)return;final p=date.split('/');if(p.length!=2)return;await run({'action':'birthday_save','user_id':user,'month':int.tryParse(p[0])??0,'day':int.tryParse(p[1])??0});}
+  Future<void> giveawayCreate()async{final prize=await ask('Giveaway prize','Prize');if(prize==null||prize.isEmpty)return;final minutes=await ask('Giveaway duration','Minutes');if(minutes==null)return;final winners=await ask('Winner count','Number of winners',initial:'1');if(winners==null)return;final channels=((widget.serverInfo['channels']as List?)??[]).where((x)=>x['type']==0).toList();if(channels.isEmpty)return;await run({'action':'giveaway_create','prize':prize,'minutes':int.tryParse(minutes)??0,'winners':int.tryParse(winners)??1,'channel_id':channels.first['key'].toString()});}
+  Future<void> pollCreate()async{final q=await ask('Poll question','Question');if(q==null||q.isEmpty)return;final raw=await ask('Poll options','Separate options with |');if(raw==null)return;final options=raw.split('|').map((x)=>x.trim()).where((x)=>x.isNotEmpty).toList();final channels=((widget.serverInfo['channels']as List?)??[]).where((x)=>x['type']==0).toList();if(options.length<2||channels.isEmpty)return;await run({'action':'poll_create','question':q,'options':options,'channel_id':channels.first['key'].toString()});}
+  @override Widget build(BuildContext c){
+    final f=widget.module;final records=(data?['records']as List?)?.cast<Map<String,dynamic>>()??[];final lb=(data?['leaderboard']as List?)?.cast<Map<String,dynamic>>()??[];
+    final title={'roles':'Roles','custom-commands':'Custom Commands','giveaways':'Giveaways','events':'Events','birthdays':'Birthdays','suggestions':'Suggestions','polls':'Polls','tickets':'Tickets','analytics':'Analytics','audit':'Audit Log','leaderboard':'Server Leaderboard'}[f]??'Management';
+    return ListView(padding:const EdgeInsets.only(bottom:20),children:[
+      Row(children:[Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(title,style:const TextStyle(fontSize:30,fontWeight:FontWeight.w900)),const SizedBox(height:5),Text(_subtitle(f),style:const TextStyle(color:Colors.white54))])),IconButton(onPressed:busy?null:refresh,icon:const Icon(Icons.refresh_rounded,color:gold))]),
+      const SizedBox(height:14),
+      if(f=='roles')...[
+        SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:busy?null:roleCreate,icon:const Icon(Icons.add),label:const Text('Create role'))),
+        const SizedBox(height:12),for(final x in records)_record(c,x['name']??'Role','Position ${x['position']??0}',null),
+      ] else if(f=='custom-commands')...[
+        SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:busy?null:customCreate,icon:const Icon(Icons.add),label:const Text('Create custom command'))),
+        const SizedBox(height:12),for(final x in records)_record(c,'!${x['trigger']??''}',x['response']??'',x['id']),
+      ] else if(f=='giveaways')...[
+        SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:busy?null:giveawayCreate,icon:const Icon(Icons.card_giftcard),label:const Text('Create giveaway'))),
+        const SizedBox(height:12),for(final x in records)_record(c,x['prize']??'Giveaway','${x['status']??''} • ${x['winners']??1} winner(s)',x['id'],action:x['status']=='running'?()=>run({'action':'giveaway_end','id':x['id']}):null,button:'End'),
+      ] else if(f=='events')...[
+        SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:busy?null:eventCreate,icon:const Icon(Icons.add),label:const Text('Schedule event'))),
+        const SizedBox(height:12),for(final x in records)_record(c,x['title']??'Event',x['description']??'',x['id'],action:()=>run({'action':'event_delete','id':x['id']}),button:'Delete'),
+      ] else if(f=='birthdays')...[
+        SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:busy?null:birthdayCreate,icon:const Icon(Icons.cake_outlined),label:const Text('Add birthday'))),
+        const SizedBox(height:12),for(final x in records)_record(c,'User ${x['user_id']??''}','${x['month']??0}/${x['day']??0}',x['user_id'],action:()=>run({'action':'birthday_delete','user_id':x['user_id']}),button:'Delete'),
+      ] else if(f=='suggestions')...[
+        for(final x in records)_record(c,'Suggestion #${x['id']??''}',x['content']??'','${x['id']??''}',action:()=>run({'action':'suggestion_status','id':x['id'],'status':x['status']=='approved'?'rejected':'approved'}),button:x['status']=='approved'?'Reject':'Approve'),
+      ] else if(f=='polls')...[
+        SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:busy?null:pollCreate,icon:const Icon(Icons.add_chart),label:const Text('Create poll'))),
+        const SizedBox(height:12),for(final x in records)_record(c,x['question']??'Poll','${x['options']??[]} • ${x['active']==true?'Active':'Closed'}',x['id'],action:()=>run({'action':'poll_toggle','id':x['id'],'active':x['active']!=true}),button:x['active']==true?'Close':'Reopen'),
+      ] else if(f=='tickets')...[
+        for(final x in records)_record(c,'Ticket #${x['id']??''}','${x['status']??''} • User ${x['user_id']??''}',x['id'],action:x['status']=='open'?()=>run({'action':'ticket_close','id':x['id']}):null,button:'Close'),
+      ] else if(f=='leaderboard')...[
+        for(final x in lb)_leader(c,x),
+      ] else if(f=='analytics')...[
+        _analytics(c,records),const SizedBox(height:12),for(final x in records.take(50))_record(c,x['event']??'Event','${x['created_at']??''} • User ${x['user_id']??''}',null),
+      ] else if(f=='audit')...[
+        for(final x in records)_record(c,x['action']??'Action','${x['details']??''}\\n${x['created_at']??''}',null),
+      ],
+      if(busy)const Padding(padding:EdgeInsets.all(18),child:Center(child:CircularProgressIndicator())),
+    ]);
+  }
+  String _subtitle(String f)=>const {'roles':'Manage live Discord roles and server members.','custom-commands':'Create, edit and control Premium custom commands.','giveaways':'Create and end interactive community giveaways.','events':'Schedule and remove community events.','birthdays':'Maintain server birthday records.','suggestions':'Review and approve or reject community suggestions.','polls':'Create and close community polls.','tickets':'Monitor and close support tickets.','analytics':'Review WoodsClub activity and usage events.','audit':'Review administrative actions.','leaderboard':'XP, levels and messages ordered from highest to lowest.'}[f]??'Manage WoodsClub from your phone.';
+  Widget _record(BuildContext c,String title,String sub,dynamic id,{VoidCallback? action,String button='Manage'})=>Padding(padding:const EdgeInsets.only(bottom:10),child:glass(c,Row(children:[Container(width:44,height:44,decoration:BoxDecoration(shape:BoxShape.circle,color:purple.withOpacity(.18)),child:Center(child:Text(id?.toString()??'•',style:const TextStyle(color:gold,fontWeight:FontWeight.w900,fontSize:11)))),const SizedBox(width:12),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(title,style:const TextStyle(fontWeight:FontWeight.w800)),const SizedBox(height:4),Text(sub,style:const TextStyle(color:Colors.white54,fontSize:12,height:1.3),maxLines:4,overflow:TextOverflow.ellipsis)])),if(action!=null)TextButton(onPressed:busy?null:action,child:Text(button))])));
+  Widget _leader(BuildContext c,Map<String,dynamic> x)=>Padding(padding:const EdgeInsets.only(bottom:10),child:glass(c,Row(children:[SizedBox(width:38,child:Text('#${x['rank']}',style:const TextStyle(color:gold,fontWeight:FontWeight.w900))),ClipRRect(borderRadius:BorderRadius.circular(22),child:x['avatar']!=null?Image.network(x['avatar'],width:44,height:44,fit:BoxFit.cover):const LogoMark(size:44)),const SizedBox(width:12),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(x['username']??'Unknown User',style:const TextStyle(fontWeight:FontWeight.w800)),Text('Level ${x['level']??0} • ${x['xp']??0} XP • ${x['messages']??0} messages',style:const TextStyle(color:Colors.white54,fontSize:12))]))])));
+  Widget _analytics(BuildContext c,List<Map<String,dynamic>> rows){final counts=<String,int>{};for(final x in rows){final k=(x['event']??'unknown').toString();counts[k]=(counts[k]??0)+1;}return glass(c,Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Activity overview',style:TextStyle(fontSize:19,fontWeight:FontWeight.w800)),const SizedBox(height:10),Text('Total tracked events: ${rows.length}',style:const TextStyle(color:Colors.white54)),const SizedBox(height:8),for(final e in counts.entries.take(10))Padding(padding:const EdgeInsets.only(bottom:6),child:Row(children:[Expanded(child:Text(e.key)),Text('${e.value}',style:const TextStyle(color:gold,fontWeight:FontWeight.w800))]))]));}
+}
 class RecordFeature extends StatelessWidget{
   final Map<String,dynamic>? data;const RecordFeature({super.key,this.data});
   @override Widget build(BuildContext c){final list=(data?['records']as List?)?.cast<Map<String,dynamic>>()??[];final lb=(data?['leaderboard']as List?)?.cast<Map<String,dynamic>>()??[];final roles=(data?['roles']as List?)?.cast<Map<String,dynamic>>()??[];return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
