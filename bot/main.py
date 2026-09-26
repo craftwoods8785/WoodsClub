@@ -1377,8 +1377,10 @@ async def giveaway(
     role: discord.Role | None = None,
     message: str | None = None,
 ):
+    await interaction.response.defer()
     if not isinstance(interaction.user, discord.Member) or not interaction.user.guild_permissions.manage_guild:
-        return await interaction.response.send_message(
+        return await send_interaction(
+            interaction,
             "You need Manage Server permission to create a giveaway.",
             ephemeral=True,
         )
@@ -1386,9 +1388,10 @@ async def giveaway(
     prize = prize.strip()
     custom_message = (message or "").strip()
     if not prize:
-        return await interaction.response.send_message("Prize cannot be empty.", ephemeral=True)
+        return await send_interaction(interaction, "Prize cannot be empty.", ephemeral=True)
     if minutes < 1 or minutes > 10080:
-        return await interaction.response.send_message(
+        return await send_interaction(
+            interaction,
             "Duration must be between 1 minute and 7 days.",
             ephemeral=True,
         )
