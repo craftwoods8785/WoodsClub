@@ -399,19 +399,17 @@ class LeaderboardView extends StatelessWidget{final Map<String,dynamic>? data;co
     const Text('Global Leaderboard',style:TextStyle(fontSize:30,fontWeight:FontWeight.w900)),
     const SizedBox(height:7),const Text('Ranked by Network — Wallet + Bank.',style:TextStyle(color:Colors.white54)),
     const SizedBox(height:18),
-    for(int i=0;i<list.length;i++)...[
-      final x=list[i],
+    for(int i=0;i<list.length;i++)
       Padding(padding:const EdgeInsets.only(bottom:10),child:glass(c,Row(children:[
         SizedBox(width:42,child:Text('#${i+1}',style:const TextStyle(color:gold,fontWeight:FontWeight.w900))),
-        ClipRRect(borderRadius:BorderRadius.circular(22),child:x['avatar']!=null?Image.network(x['avatar'],width:44,height:44,fit:BoxFit.cover):const LogoMark(size:44)),
+        ClipRRect(borderRadius:BorderRadius.circular(22),child:list[i]['avatar']!=null?Image.network(list[i]['avatar'],width:44,height:44,fit:BoxFit.cover):const LogoMark(size:44)),
         const SizedBox(width:12),
         Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          Text(x['username']??'Unknown User',style:const TextStyle(fontWeight:FontWeight.w800)),
-          Text('Wallet ${x['wallet']??0} • Bank ${x['bank']??0}',style:const TextStyle(color:Colors.white54,fontSize:12))
+          Text(list[i]['username']??'Unknown User',style:const TextStyle(fontWeight:FontWeight.w800)),
+          Text('Wallet ${list[i]['wallet']??0} • Bank ${list[i]['bank']??0}',style:const TextStyle(color:Colors.white54,fontSize:12))
         ])),
-        Text('${x['network']??0} WC',style:const TextStyle(color:gold,fontWeight:FontWeight.w900))
+        Text('${list[i]['network']??0} WC',style:const TextStyle(color:gold,fontWeight:FontWeight.w900))
       ])))
-    ]
   ]);
 }}
 
