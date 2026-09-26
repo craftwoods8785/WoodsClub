@@ -569,7 +569,12 @@ class WoodsBot(commands.Bot):
                 ai_cfg = db.get(AIConfig, message.guild.id) if message.guild else None
             answer = await handle_message(message, ai_cfg)
             if answer:
-                await message.channel.send(\n                    answer,\n                    reference=message,\n                    mention_author=False,\n                    allowed_mentions=discord.AllowedMentions.none(),\n                )
+                await message.channel.send(
+                    answer,
+                    reference=message,
+                    mention_author=False,
+                    allowed_mentions=discord.AllowedMentions.none(),
+                )
             suggestion = await moderation_suggestion(message)
             if suggestion:
                 mod_channel, mod_text = suggestion
