@@ -86,7 +86,12 @@ class _HomeState extends State<HomePage>{
   int tab=0;Map<String,dynamic>? feed;Map<String,dynamic>? servers;Map<String,dynamic>? leaderboard;bool loading=false;
   @override void initState(){super.initState();load();_push();}
   Future<void> _push()async{try{final t=await FirebaseMessaging.instance.getToken();if(t!=null)await widget.api.registerDevice(t,'1.1.0');FirebaseMessaging.instance.onTokenRefresh.listen((x)=>widget.api.registerDevice(x,'1.1.0'));FirebaseMessaging.onMessage.listen((m)async{final n=m.notification;if(n!=null)await notificationsPlugin.show(id:n.hashCode,title:n.title,body:n.body,notificationDetails:const NotificationDetails(android:AndroidNotificationDetails('woodsclub_default','WoodsClub',importance:Importance.high,priority:Priority.high)));await load();});}catch(_){}}
-  Future<void> load()async{try{feed=await widget.api.notifications();servers=await widget.api.servers();leaderboard=await widget.api.leaderboard();if(mounted)setState((){});}catch(_){}}
+  Future<void> load()async{
+    try{feed=await widget.api.notifications();}catch(_){}
+    try{servers=await widget.api.servers();}catch(_){}
+    try{leaderboard=await widget.api.leaderboard();}catch(_){}
+    if(mounted)setState((){});
+  }
   @override Widget build(BuildContext c)=>Scaffold(
     appBar:AppBar(backgroundColor:Colors.transparent,title:const Row(children:[LogoMark(size:34),SizedBox(width:10),Text('WoodsClub',style:TextStyle(fontWeight:FontWeight.w800))]),actions:[IconButton(onPressed:load,icon:const Icon(Icons.refresh_rounded)),IconButton(onPressed:()async{await widget.api.logout();widget.onLogout();},icon:const Icon(Icons.logout_rounded))]),
     body:RefreshIndicator(onRefresh:load,child:ListView(padding:const EdgeInsets.fromLTRB(18,8,18,110),children:[
@@ -102,7 +107,11 @@ class _HomeState extends State<HomePage>{
       Text(pr['active']==true?'Premium member':'Free member',style:TextStyle(color:pr['active']==true?gold:Colors.white54,fontWeight:FontWeight.w700)),const SizedBox(height:22),
       stat(c,'Network','${e['network']??0} WC',Icons.account_balance_rounded),Row(children:[Expanded(child:mini('Wallet','${e['wallet']??0} WC')),const SizedBox(width:12),Expanded(child:mini('Bank','${e['bank']??0} WC'))]),
       stat(c,'Progression','Level ${p['level']??1} • ${p['xp']??0} XP',Icons.auto_awesome_rounded),const SizedBox(height:4),
-      glass(c,Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('MOBILE CONTROL CENTER',style:TextStyle(color:gold,fontWeight:FontWeight.w800,letterSpacing:1.2)),const SizedBox(height:8),const Text('Manage your Discord servers, configure WoodsClub systems, view rankings and use your economy from one luxury dashboard.',style:TextStyle(color:Colors.white60,height:1.4))]))
+      glass(c,Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('MOBILE CONTROL CENTER',style:TextStyle(color:gold,fontWeight:FontWeight.w800,letterSpacing:1.2)),const SizedBox(height:8),const Text('Manage your Discord servers, configure WoodsClub systems, view rankings and use your economy from one luxury dashboard.',style:TextStyle(color:Colors.white60,height:1.4))])),
+      if(widget.me['owner']==true)...[
+        const SizedBox(height:12),
+        InkWell(borderRadius:BorderRadius.circular(22),onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>OwnerAdminPage(api:widget.api))),child:glass(c,Row(children:[Container(width:48,height:48,decoration:BoxDecoration(shape:BoxShape.circle,color:gold.withOpacity(.12)),child:const Icon(Icons.admin_panel_settings_rounded,color:gold)),const SizedBox(width:14),const Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('Owner Admin Panel',style:TextStyle(fontSize:17,fontWeight:FontWeight.w800)),SizedBox(height:4),Text('Manage global app notifications and view mobile statistics.',style:TextStyle(color:Colors.white54,fontSize:12))])),const Icon(Icons.chevron_right_rounded,color:gold)])))
+      ]
     ]);}
   Widget stat(BuildContext c,String a,String b,IconData i)=>Padding(padding:const EdgeInsets.only(bottom:12),child:glass(c,Row(children:[Container(width:46,height:46,decoration:BoxDecoration(shape:BoxShape.circle,color:purple.withOpacity(.18)),child:Icon(i,color:gold)),const SizedBox(width:14),Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(a,style:const TextStyle(color:Colors.white54,fontSize:12)),Text(b,style:const TextStyle(fontSize:20,fontWeight:FontWeight.w900))])])));
   Widget mini(String a,String b)=>glass(context,Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(a,style:const TextStyle(color:Colors.white54,fontSize:12)),const SizedBox(height:5),Text(b,style:const TextStyle(fontWeight:FontWeight.w800))]));
@@ -250,7 +259,72 @@ class LeaderboardView extends StatelessWidget{final Map<String,dynamic>? data;co
 class EconomyView extends StatefulWidget{final WoodsApi api;final Map<String,dynamic> me;const EconomyView({super.key,required this.api,required this.me});@override State<EconomyView> createState()=>_EconomyState();}
 class _EconomyState extends State<EconomyView>{Map<String,dynamic>? bank,shop,inventory;@override void initState(){super.initState();load();}Future<void> load()async{try{bank=await widget.api.bankHistory();shop=await widget.api.shop();inventory=await widget.api.inventory();}catch(_){}if(mounted)setState((){});} @override Widget build(BuildContext c){final e=(widget.me['economy']as Map?)??{};return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Economy',style:TextStyle(fontSize:30,fontWeight:FontWeight.w900)),const SizedBox(height:15),Row(children:[Expanded(child:mini('Wallet','${e['wallet']??0} WC')),const SizedBox(width:10),Expanded(child:mini('Bank','${e['bank']??0} WC'))]),mini('Network','${e['network']??0} WC'),const SizedBox(height:10),glass(c,Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Bank History',style:TextStyle(fontSize:18,fontWeight:FontWeight.w800)),const SizedBox(height:10),for(final x in ((bank?['history']as List?)??[]).take(10))Padding(padding:const EdgeInsets.only(bottom:7),child:Text('${x['type']} • ${x['amount']} WC • balance ${x['balance_after']}',style:const TextStyle(color:Colors.white60,fontSize:12))),if(((bank?['history']as List?)??[]).isEmpty)const Text('No bank transactions yet.',style:TextStyle(color:Colors.white54))])),const SizedBox(height:12),glass(c,Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Inventory',style:TextStyle(fontSize:18,fontWeight:FontWeight.w800)),for(final x in ((inventory?['items']as List?)??[]))ListTile(contentPadding:EdgeInsets.zero,title:Text(x['name']??''),trailing:Text('×${x['quantity']}'))])),const SizedBox(height:12),glass(c,Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Global Shop',style:TextStyle(fontSize:18,fontWeight:FontWeight.w800)),for(final x in ((shop?['items']as List?)??[]))ListTile(contentPadding:EdgeInsets.zero,title:Text(x['name']??''),subtitle:Text(x['description']??'',style:const TextStyle(color:Colors.white54)),trailing:Text('${x['price']} WC',style:const TextStyle(color:gold,fontWeight:FontWeight.w800))) ]))]);}Widget mini(String a,String b)=>Padding(padding:const EdgeInsets.only(bottom:10),child:glass(context,Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(a,style:const TextStyle(color:Colors.white54,fontSize:12)),const SizedBox(height:5),Text(b,style:const TextStyle(fontWeight:FontWeight.w800))])));}
 
-class NotificationView extends StatelessWidget{final WoodsApi api;final Map<String,dynamic>? feed;final Future<void> Function() onReload;const NotificationView({super.key,required this.api,required this.feed,required this.onReload});@override Widget build(BuildContext c){final list=(feed?['notifications']as List?)?.cast<Map<String,dynamic>>()??[];return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Notification Center',style:TextStyle(fontSize:30,fontWeight:FontWeight.w900)),Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[Text('${feed?['unread_count']??0} unread',style:const TextStyle(color:Colors.white54)),TextButton(onPressed:()async{await api.readAll();await onReload();},child:const Text('Mark all read'))]),for(final n in list)Padding(padding:const EdgeInsets.only(bottom:10),child:InkWell(onTap:()async{await api.readNotification(n['id']);await onReload();},child:glass(c,Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(n['title']??'',style:const TextStyle(fontWeight:FontWeight.w800,fontSize:16)),const SizedBox(height:5),Text(n['message']??'',style:const TextStyle(color:Colors.white54,height:1.35)),const SizedBox(height:7),Text(n['created_at']??'',style:const TextStyle(color:Colors.white30,fontSize:11))]))))]);}}
+class OwnerAdminPage extends StatefulWidget{
+  final WoodsApi api;
+  const OwnerAdminPage({super.key,required this.api});
+  @override State<OwnerAdminPage> createState()=>_OwnerAdminState();
+}
+
+class _OwnerAdminState extends State<OwnerAdminPage>{
+  Map<String,dynamic>? data;
+  String audience='all';
+  final title=TextEditingController(),message=TextEditingController(),action=TextEditingController();
+  bool sending=false;
+  @override void initState(){super.initState();load();}
+  Future<void> load()async{try{data=await widget.api.admin();}catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}if(mounted)setState((){});}
+  Future<void> send()async{
+    if(title.text.trim().isEmpty||message.text.trim().isEmpty){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Enter a notification title and message.')));return;}
+    setState(()=>sending=true);
+    try{
+      final r=await widget.api.adminSendNotification(audience,title.text.trim(),message.text.trim(),actionUrl:action.text.trim());
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Notification sent to ${r['recipients']??0} users • ${r['pushed']??0} push devices.')));
+      title.clear();message.clear();action.clear();await load();
+    }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
+    finally{if(mounted)setState(()=>sending=false);}
+  }
+  @override Widget build(BuildContext c){
+    final list=(data?['notifications']as List?)?.cast<Map<String,dynamic>>()??[];
+    return Scaffold(appBar:AppBar(title:const Text('Owner Admin Panel')),body:ListView(padding:const EdgeInsets.all(18),children:[
+      const Text('Global Control',style:TextStyle(fontSize:30,fontWeight:FontWeight.w900)),const SizedBox(height:7),
+      const Text('Owner-only WoodsClub mobile administration.',style:TextStyle(color:Colors.white54)),
+      const SizedBox(height:18),
+      Row(children:[
+        Expanded(child:adminStat(c,'Users','${data?['users']??0}')),
+        const SizedBox(width:10),Expanded(child:adminStat(c,'Premium','${data?['premium_users']??0}')),
+      ]),
+      Row(children:[
+        Expanded(child:adminStat(c,'Devices','${data?['installed_devices']??0}')),
+        const SizedBox(width:10),Expanded(child:adminStat(c,'Alerts','${list.length}')),
+      ]),
+      const SizedBox(height:18),
+      glass(c,Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        const Text('Send Notification',style:TextStyle(fontSize:20,fontWeight:FontWeight.w800)),const SizedBox(height:12),
+        DropdownButtonFormField<String>(value:audience,decoration:const InputDecoration(labelText:'Audience'),items:const[
+          DropdownMenuItem(value:'all',child:Text('All Users')),
+          DropdownMenuItem(value:'premium',child:Text('Premium Users')),
+          DropdownMenuItem(value:'free',child:Text('Free Users')),
+        ],onChanged:(v)=>setState(()=>audience=v??'all')),
+        const SizedBox(height:10),
+        TextField(controller:title,decoration:const InputDecoration(labelText:'Notification title')),
+        const SizedBox(height:10),
+        TextField(controller:message,maxLines:5,decoration:const InputDecoration(labelText:'Notification message')),
+        const SizedBox(height:10),
+        TextField(controller:action,decoration:const InputDecoration(labelText:'Action URL (optional)')),
+        const SizedBox(height:14),
+        SizedBox(width:double.infinity,height:52,child:FilledButton(onPressed:sending?null:send,child:sending?const CircularProgressIndicator():const Text('Send notification',style:TextStyle(fontWeight:FontWeight.w800))))
+      ])),
+      const SizedBox(height:22),const Text('Notification History',style:TextStyle(fontSize:20,fontWeight:FontWeight.w800)),const SizedBox(height:10),
+      for(final n in list)Padding(padding:const EdgeInsets.only(bottom:10),child:glass(c,Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Row(children:[Expanded(child:Text(n['title']??'',style:const TextStyle(fontWeight:FontWeight.w800))),Text((n['audience']??'all').toString().toUpperCase(),style:const TextStyle(color:gold,fontSize:10,fontWeight:FontWeight.w800))]),
+        const SizedBox(height:6),Text(n['message']??'',style:const TextStyle(color:Colors.white60,height:1.35)),
+        const SizedBox(height:6),Text(n['created_at']??'',style:const TextStyle(color:Colors.white30,fontSize:11)),
+      ])))
+    ]));
+  }
+  Widget adminStat(BuildContext c,String a,String b)=>glass(c,Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(a,style:const TextStyle(color:Colors.white54,fontSize:11)),const SizedBox(height:5),Text(b,style:const TextStyle(fontSize:20,fontWeight:FontWeight.w900))]));
+}
+
+${marker}{final WoodsApi api;final Map<String,dynamic>? feed;final Future<void> Function() onReload;const NotificationView({super.key,required this.api,required this.feed,required this.onReload});@override Widget build(BuildContext c){final list=(feed?['notifications']as List?)?.cast<Map<String,dynamic>>()??[];return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Notification Center',style:TextStyle(fontSize:30,fontWeight:FontWeight.w900)),Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[Text('${feed?['unread_count']??0} unread',style:const TextStyle(color:Colors.white54)),TextButton(onPressed:()async{await api.readAll();await onReload();},child:const Text('Mark all read'))]),for(final n in list)Padding(padding:const EdgeInsets.only(bottom:10),child:InkWell(onTap:()async{await api.readNotification(n['id']);await onReload();},child:glass(c,Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(n['title']??'',style:const TextStyle(fontWeight:FontWeight.w800,fontSize:16)),const SizedBox(height:5),Text(n['message']??'',style:const TextStyle(color:Colors.white54,height:1.35)),const SizedBox(height:7),Text(n['created_at']??'',style:const TextStyle(color:Colors.white30,fontSize:11))]))))]);}}
 
 Widget glass(BuildContext c,Widget child)=>Container(padding:const EdgeInsets.all(18),decoration:BoxDecoration(color:panel.withOpacity(.88),borderRadius:BorderRadius.circular(22),border:Border.all(color:Colors.white10),boxShadow:[BoxShadow(color:Colors.black.withOpacity(.28),blurRadius:28,offset:const Offset(0,12))]),child:child);
 
