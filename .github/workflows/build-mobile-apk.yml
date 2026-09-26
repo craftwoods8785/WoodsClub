@@ -27,14 +27,6 @@ jobs:
       - name: Generate Android project
         run: flutter create --platforms=android --org com.woodsclub --project-name woodsclub .
 
-      - name: Restore Android Firebase configuration
-        env:
-          FIREBASE_ANDROID_CONFIG_B64: ${{ secrets.FIREBASE_ANDROID_CONFIG_B64 }}
-        run: |
-          if [ -n "$FIREBASE_ANDROID_CONFIG_B64" ]; then
-            echo "$FIREBASE_ANDROID_CONFIG_B64" | base64 --decode > android/app/google-services.json
-          fi
-
       - name: Install dependencies
         run: flutter pub get
 
