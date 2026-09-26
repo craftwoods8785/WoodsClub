@@ -19,7 +19,7 @@
     <div class="eyebrow">01 · OVERVIEW</div><h2>Welcome to WoodsClub.</h2>
     <p>WoodsClub is a premium Discord management platform combining a powerful bot with a cinematic web dashboard. Server configuration lives on the website while global systems remain connected to your Discord identity.</p>
     <div class="docs-grid">
-      {% for icon,title,text in [('🎫','Tickets','Flexible support panels, claims, call support and transcripts.'),('🛡️','Moderation','Warnings, timeout, kick, ban and server protection.'),('🤖','FRIDAY AI','Premium AI assistance powered through your WoodsClub configuration.'),('💰','Global Economy','One persistent wallet, shop and inventory across servers.'),('📊','Analytics','Activity, audit and server insights from one dashboard.'),('⚡','Automation','Welcome, leave, custom commands and community systems.')] %}
+      {% for icon,title,text in [('🎫','Tickets','Flexible support panels, claims, call support and transcripts.'),('🛡️','Moderation','Warnings, timeout, kick, ban and server protection.'),('🤖','FRIDAY AI','Premium AI assistance powered through your WoodsClub configuration.'),('💰','Global Economy','One persistent wallet, bank, shop and inventory across servers.'),('📊','Analytics','Activity, audit and server insights from one dashboard.'),('⚡','Automation','Welcome, leave, custom commands and community systems.')] %}
       <div class="docs-card"><b>{{icon}}</b><h3>{{title}}</h3><p>{{text}}</p></div>
       {% endfor %}
     </div>
@@ -55,7 +55,7 @@
     <a class="btn primary" href="{{url_for('main.premium')}}">Explore Premium ↗</a>
   {% elif doc_section=='commands' %}
     <div class="eyebrow">06 · COMMANDS</div><h2>Core Discord commands.</h2>
-    <div class="command-grid">{% for group,cmds in [('Core','/help · /ping · /profile · /achievements · /chest'),('Economy','/balance · /daily · /weekly · /work · /pay · /shop · /inventory · /rank · /leaderboard'),('Games','/coinflip · /dice · /slots · /highlow · /blackjack · /mines · /rob · /duel'),('Moderation','/warn · /warnings · /timeout · /untimeout · /kick · /ban · /unban · /purge'),('Community','/suggest · /poll · /giveaway · /announce · /serverinfo · /avatar · /userinfo'),('Setup','/setup · /ticket-panel')] %}<div class="command-card"><span>{{group}}</span><code>{{cmds}}</code></div>{% endfor %}</div>
+    <div class="command-grid">{% for group,cmds in [('Core','/help · /ping · /profile · /achievements · /chest'),('Economy','/balance · /bank · /bank history · /deposit · /withdraw · /daily · /weekly · /work · /pay · /shop · /inventory · /rank · /leaderboard'),('Games','/coinflip · /dice · /slots · /highlow · /blackjack · /mines · /rob · /duel'),('Moderation','/warn · /warnings · /timeout · /untimeout · /kick · /ban · /unban · /purge'),('Community','/suggest · /poll · /giveaway · /announce · /serverinfo · /avatar · /userinfo'),('Setup','/setup · /ticket-panel')] %}<div class="command-card"><span>{{group}}</span><code>{{cmds}}</code></div>{% endfor %}</div>
   {% else %}
     <div class="eyebrow">07 · TROUBLESHOOTING</div><h2>Quick fixes before contacting support.</h2>
     <div class="faq-list">
