@@ -331,9 +331,105 @@ def _seed_phase1_data():
         db.commit()
 
 
+def _repair_user_achievement_fk():
+    """
+    Repair the achievement foreign key on upgraded databases.
+
+    An older WoodsClub schema pointed user_achievements.achievement_id at
+    legacy_achievements. The current ORM correctly points at achievements,
+    but PostgreSQL keeps the old constraint after create_all(). Repair it
+    once at startup so achievement unlocks cannot break message processing
+    or commands such as /daily.
+    """
+    if "user_achievements" not in inspect(engine).get_table_names():
+        return
+
+    if engine.dialect.name == "postgresql":
+        with engine.begin() as connection:
+            constraints = connection.execute(text(
+                """
+                SELECT tc.constraint_name, ccu.table_name AS foreign_table_name
+                FROM information_schema.table_constraints AS tc
+                JOIN information_schema.constraint_column_usage AS ccu
+                  ON tc.constraint_name = ccu.constraint_name
+                 AND tc.table_schema = ccu.table_schema
+                WHERE tc.table_schema = current_schema()
+                  AND tc.table_name = 'user_achievements'
+                  AND tc.constraint_type = 'FOREIGN KEY'
+                """
+            )).mappings().all()
+
+            for row in constraints:
+                if row["foreign_table_name"] != "achievements":
+                    connection.execute(text(
+                        f'ALTER TABLE user_achievements DROP CONSTRAINT "{row["constraint_name"]}"'
+                    ))
+
+            remaining = connection.execute(text(
+                """
+                SELECT 1
+                FROM information_schema.table_constraints
+                WHERE table_schema = current_schema()
+                  AND table_name = 'user_achievements'
+                  AND constraint_name = 'fk_user_achievements_achievement_id'
+                """
+            )).first()
+
+            # Remove orphaned unlock rows before adding the correct FK.
+            connection.execute(text(
+                """
+                DELETE FROM user_achievements ua
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM achievements a
+                    WHERE a.id = ua.achievement_id
+                )
+                """
+            ))
+
+            if not remaining:
+                connection.execute(text(
+                    """
+                    ALTER TABLE user_achievements
+                    ADD CONSTRAINT fk_user_achievements_achievement_id
+                    FOREIGN KEY (achievement_id) REFERENCES achievements(id)
+                    """
+                ))
+        return
+
+    # SQLite cannot drop a foreign-key constraint in place. Rebuild the
+    # table only when an old deployment actually points at legacy_achievements.
+    foreign_keys = inspect(engine).get_foreign_keys("user_achievements")
+    if any(fk.get("referred_table") != "achievements" for fk in foreign_keys):
+        with engine.begin() as connection:
+            connection.execute(text("PRAGMA foreign_keys=OFF"))
+            connection.execute(text(
+                """
+                CREATE TABLE user_achievements_fixed (
+                    user_id INTEGER NOT NULL,
+                    achievement_id INTEGER NOT NULL,
+                    unlocked_at DATETIME,
+                    PRIMARY KEY (user_id, achievement_id),
+                    FOREIGN KEY (achievement_id) REFERENCES achievements(id)
+                )
+                """
+            ))
+            connection.execute(text(
+                """
+                INSERT OR IGNORE INTO user_achievements_fixed (user_id, achievement_id, unlocked_at)
+                SELECT ua.user_id, ua.achievement_id, ua.unlocked_at
+                FROM user_achievements ua
+                JOIN achievements a ON a.id = ua.achievement_id
+                """
+            ))
+            connection.execute(text("DROP TABLE user_achievements"))
+            connection.execute(text("ALTER TABLE user_achievements_fixed RENAME TO user_achievements"))
+            connection.execute(text("PRAGMA foreign_keys=ON"))
+
+
 def init_db():
     from . import models  # noqa: F401
 
     Base.metadata.create_all(engine)
     _migrate_legacy_schema()
     _seed_phase1_data()
+    _repair_user_achievement_fk()
