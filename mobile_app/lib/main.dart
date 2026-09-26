@@ -383,7 +383,37 @@ class RecordFeature extends StatelessWidget{
     );
   }
 }
-class LeaderboardView extends StatelessWidget{final Map<String,dynamic>? data;const LeaderboardView({super.key,this.data});@override Widget build(BuildContext c){final list=(data?['leaderboard']as List?)?.cast<Map<String,dynamic>>()??[];return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Global Leaderboard',style:TextStyle(fontSize:30,fontWeight:FontWeight.w900)),const SizedBox(height:7),const Text('Ranked by Network — Wallet + Bank.',style:TextStyle(color:Colors.white54)),const SizedBox(height:18),for(final x in list)Padding(padding:const EdgeInsets.only(bottom:10),child:glass(c,Row(children:[SizedBox(width:42,child:Text('#${x['rank']}',style:const TextStyle(color:gold,fontWeight:FontWeight.w900))),ClipRRect(borderRadius:BorderRadius.circular(22),child:x['avatar']!=null?Image.network(x['avatar'],width:44,height:44,fit:BoxFit.cover):const LogoMark(size:44)),const SizedBox(width:12),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(x['username']??'Unknown User',style:const TextStyle(fontWeight:FontWeight.w800)),Text('Wallet ${x['wallet']} • Bank ${x['bank']}',style:const TextStyle(color:Colors.white54,fontSize:12))])),Text('${x['network']} WC',style:const TextStyle(color:gold,fontWeight:FontWeight.w900))])))]);}}
+class LeaderboardView extends StatelessWidget{final Map<String,dynamic>? data;const LeaderboardView({super.key,this.data});@override Widget build(BuildContext c){
+  final list=((data?['leaderboard']as List?)??[]).cast<Map<String,dynamic>>().toList();
+  // Re-sort on-device as a final guard so an older backend response can never
+  // make the richest player appear below a poorer player.
+  list.sort((a,b){
+    final an=int.tryParse('${a['network']??0}')??0;
+    final bn=int.tryParse('${b['network']??0}')??0;
+    if(bn!=an)return bn.compareTo(an);
+    final au=(a['username']??'').toString().toLowerCase();
+    final bu=(b['username']??'').toString().toLowerCase();
+    return au.compareTo(bu);
+  });
+  return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    const Text('Global Leaderboard',style:TextStyle(fontSize:30,fontWeight:FontWeight.w900)),
+    const SizedBox(height:7),const Text('Ranked by Network — Wallet + Bank.',style:TextStyle(color:Colors.white54)),
+    const SizedBox(height:18),
+    for(int i=0;i<list.length;i++)...[
+      final x=list[i],
+      Padding(padding:const EdgeInsets.only(bottom:10),child:glass(c,Row(children:[
+        SizedBox(width:42,child:Text('#${i+1}',style:const TextStyle(color:gold,fontWeight:FontWeight.w900))),
+        ClipRRect(borderRadius:BorderRadius.circular(22),child:x['avatar']!=null?Image.network(x['avatar'],width:44,height:44,fit:BoxFit.cover):const LogoMark(size:44)),
+        const SizedBox(width:12),
+        Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Text(x['username']??'Unknown User',style:const TextStyle(fontWeight:FontWeight.w800)),
+          Text('Wallet ${x['wallet']??0} • Bank ${x['bank']??0}',style:const TextStyle(color:Colors.white54,fontSize:12))
+        ])),
+        Text('${x['network']??0} WC',style:const TextStyle(color:gold,fontWeight:FontWeight.w900))
+      ])))
+    ]
+  ]);
+}}
 
 class EconomyView extends StatefulWidget{
   final WoodsApi api;final Map<String,dynamic> me;
