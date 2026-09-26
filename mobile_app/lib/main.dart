@@ -142,7 +142,7 @@ class _HomeState extends State<HomePage>{
           const SizedBox(width:8),Expanded(child:quick(c,'Rankings',Icons.emoji_events_rounded,()=>setState(()=>tab=2))),
           const SizedBox(width:8),Expanded(child:quick(c,'Economy',Icons.account_balance_rounded,()=>setState(()=>tab=3)))
         ])
-      ]),
+      ])),
       if(widget.me['owner']==true)...[
         const SizedBox(height:12),
         InkWell(borderRadius:BorderRadius.circular(22),onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>OwnerAdminPage(api:widget.api))),child:glass(c,Row(children:[
