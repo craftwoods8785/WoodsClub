@@ -565,6 +565,248 @@ def inventory():
         return jsonify(items=items)
 
 
+
+def _mobile_audit(db, gid, uid, action, details=""):
+    db.add(AuditLog(guild_id=gid, actor_id=uid, action=action[:100], details=details[:4000]))
+
+
+def _discord_member_payload(gid, member):
+    uid = int(member.get("user", {}).get("id", 0) or 0)
+    user = member.get("user", {})
+    return {
+        "id": str(uid),
+        "username": user.get("global_name") or user.get("username") or "Unknown User",
+        "avatar": _avatar(uid, user.get("avatar")),
+        "nickname": member.get("nick"),
+        "roles": [str(x) for x in member.get("roles", [])],
+    }
+
+
+@mobile_api.get("/servers/<int:gid>/members")
+@_token_user
+def mobile_members(gid):
+    if not _server_access(request.woods_user_id, gid):
+        return jsonify(error="Permission denied."), 403
+    rows = _discord("GET", f"/guilds/{gid}/members?limit=1000") or []
+    members = [_discord_member_payload(gid, x) for x in rows if x.get("user")]
+    members.sort(key=lambda x: x["username"].lower())
+    return jsonify(members=members)
+
+
+@mobile_api.post("/servers/<int:gid>/actions")
+@_token_user
+def mobile_server_action(gid):
+    uid = int(request.woods_user_id)
+    access = _server_access(uid, gid)
+    if not access:
+        return jsonify(error="Permission denied."), 403
+    payload = request.get_json(silent=True) or {}
+    action = str(payload.get("action", "")).strip().lower()
+    now = datetime.now(timezone.utc)
+
+    with SessionLocal() as db:
+        premium = _premium_active(db, uid)
+
+        if action == "role_create":
+            name = str(payload.get("name", "")).strip()[:100]
+            if not name:
+                return jsonify(error="Role name is required."), 400
+            body = {
+                "name": name,
+                "color": max(0, min(int(payload.get("color", 0) or 0), 0xFFFFFF)),
+                "hoist": bool(payload.get("hoist", False)),
+                "mentionable": bool(payload.get("mentionable", False)),
+            }
+            role = _discord("POST", f"/guilds/{gid}/roles", json=body)
+            if not role:
+                return jsonify(error="Discord could not create the role. Check Manage Roles permission."), 400
+            _mobile_audit(db, gid, uid, "mobile_role_create", f"role={role.get('id')};name={name}")
+            db.commit()
+            return jsonify(status="ok", role=_roles(gid))
+
+        if action in {"role_edit", "role_delete"}:
+            rid = str(payload.get("role_id", "")).strip()
+            if not rid.isdigit():
+                return jsonify(error="A valid role is required."), 400
+            if action == "role_delete":
+                ok = _discord("DELETE", f"/guilds/{gid}/roles/{rid}")
+                if ok is None:
+                    return jsonify(error="Discord could not delete that role. The bot must be above it."), 400
+                _mobile_audit(db, gid, uid, "mobile_role_delete", f"role={rid}")
+            else:
+                body = {}
+                if "name" in payload: body["name"] = str(payload.get("name", "")).strip()[:100]
+                if "color" in payload: body["color"] = max(0, min(int(payload.get("color", 0) or 0), 0xFFFFFF))
+                if "hoist" in payload: body["hoist"] = bool(payload.get("hoist"))
+                if "mentionable" in payload: body["mentionable"] = bool(payload.get("mentionable"))
+                role = _discord("PATCH", f"/guilds/{gid}/roles/{rid}", json=body)
+                if not role:
+                    return jsonify(error="Discord could not update that role."), 400
+                _mobile_audit(db, gid, uid, "mobile_role_edit", f"role={rid}")
+            db.commit()
+            return jsonify(status="ok", roles=_roles(gid))
+
+        if action in {"role_assign", "role_remove"}:
+            member_id = str(payload.get("user_id", "")).strip()
+            role_id = str(payload.get("role_id", "")).strip()
+            if not member_id.isdigit() or not role_id.isdigit():
+                return jsonify(error="A valid member and role are required."), 400
+            method = "PUT" if action == "role_assign" else "DELETE"
+            result = _discord(method, f"/guilds/{gid}/members/{member_id}/roles/{role_id}")
+            if result is None and action == "role_assign":
+                # Discord returns an empty body on success; _discord returns None for it.
+                response = requests.put(DISCORD_API + f"/guilds/{gid}/members/{member_id}/roles/{role_id}",
+                                         headers={"Authorization": f"Bot {DISCORD_TOKEN}"}, timeout=15)
+                if not response.ok:
+                    return jsonify(error="Discord could not change that member's role."), 400
+            elif result is None and action == "role_remove":
+                response = requests.delete(DISCORD_API + f"/guilds/{gid}/members/{member_id}/roles/{role_id}",
+                                           headers={"Authorization": f"Bot {DISCORD_TOKEN}"}, timeout=15)
+                if not response.ok:
+                    return jsonify(error="Discord could not change that member's role."), 400
+            _mobile_audit(db, gid, uid, "mobile_role_assign" if action == "role_assign" else "mobile_role_remove",
+                          f"user={member_id};role={role_id}")
+            db.commit()
+            return jsonify(status="ok")
+
+        if action == "custom_command_save":
+            if not premium:
+                return jsonify(error="Custom Commands require Premium."), 403
+            trigger = str(payload.get("trigger", "")).strip().lstrip("!").lower()[:100]
+            response_text = str(payload.get("response", "")).strip()[:4000]
+            command_id = payload.get("id")
+            if not trigger or not response_text:
+                return jsonify(error="Trigger and response are required."), 400
+            row = db.get(CustomCommand, int(command_id)) if str(command_id or "").isdigit() else None
+            if row and row.guild_id != gid:
+                return jsonify(error="Command not found."), 404
+            if not row:
+                row = CustomCommand(guild_id=gid, created_by=uid, trigger=trigger, response=response_text, enabled=True)
+                db.add(row)
+            else:
+                row.trigger = trigger; row.response = response_text; row.enabled = bool(payload.get("enabled", row.enabled))
+            _mobile_audit(db, gid, uid, "mobile_custom_command_save", f"trigger={trigger}")
+            db.commit()
+            return jsonify(status="ok")
+
+        if action == "custom_command_delete":
+            if not premium:
+                return jsonify(error="Custom Commands require Premium."), 403
+            row = db.get(CustomCommand, int(payload.get("id", 0) or 0))
+            if not row or row.guild_id != gid:
+                return jsonify(error="Command not found."), 404
+            db.delete(row); _mobile_audit(db, gid, uid, "mobile_custom_command_delete", f"id={row.id}"); db.commit()
+            return jsonify(status="ok")
+
+        if action == "custom_command_toggle":
+            if not premium:
+                return jsonify(error="Custom Commands require Premium."), 403
+            row = db.get(CustomCommand, int(payload.get("id", 0) or 0))
+            if not row or row.guild_id != gid:
+                return jsonify(error="Command not found."), 404
+            row.enabled = bool(payload.get("enabled", not row.enabled)); db.commit()
+            return jsonify(status="ok")
+
+        if action == "event_create":
+            title = str(payload.get("title", "")).strip()[:200]
+            description = str(payload.get("description", "")).strip()[:2000]
+            try: minutes = int(payload.get("minutes", 0))
+            except (TypeError, ValueError): minutes = 0
+            if not title or not 1 <= minutes <= 525600:
+                return jsonify(error="Enter a title and a duration from 1 minute to 365 days."), 400
+            row = Event(guild_id=gid, title=title, description=description,
+                        starts_at=now + timedelta(minutes=minutes),
+                        channel_id=int(payload["channel_id"]) if str(payload.get("channel_id", "")).isdigit() else None)
+            db.add(row); db.flush()
+            _mobile_audit(db, gid, uid, "mobile_event_create", f"id={row.id};title={title}")
+            db.commit()
+            return jsonify(status="ok", id=row.id)
+
+        if action == "event_delete":
+            row = db.get(Event, int(payload.get("id", 0) or 0))
+            if not row or row.guild_id != gid: return jsonify(error="Event not found."), 404
+            db.delete(row); _mobile_audit(db, gid, uid, "mobile_event_delete", f"id={row.id}"); db.commit()
+            return jsonify(status="ok")
+
+        if action == "birthday_save":
+            member_id = str(payload.get("user_id", "")).strip()
+            try: month, day = int(payload.get("month")), int(payload.get("day"))
+            except (TypeError, ValueError): return jsonify(error="Invalid birthday."), 400
+            if not member_id.isdigit() or not 1 <= month <= 12 or not 1 <= day <= 31:
+                return jsonify(error="Invalid birthday."), 400
+            db.merge(Birthday(guild_id=gid, user_id=int(member_id), month=month, day=day))
+            _mobile_audit(db, gid, uid, "mobile_birthday_save", f"user={member_id};date={month:02d}/{day:02d}"); db.commit()
+            return jsonify(status="ok")
+
+        if action == "birthday_delete":
+            member_id = str(payload.get("user_id", "")).strip()
+            row = db.get(Birthday, (gid, int(member_id))) if member_id.isdigit() else None
+            if row: db.delete(row); _mobile_audit(db, gid, uid, "mobile_birthday_delete", f"user={member_id}"); db.commit()
+            return jsonify(status="ok")
+
+        if action == "suggestion_status":
+            row = db.get(Suggestion, int(payload.get("id", 0) or 0))
+            status = str(payload.get("status", "")).strip().lower()
+            if not row or row.guild_id != gid or status not in {"pending", "approved", "rejected"}:
+                return jsonify(error="Invalid suggestion or status."), 400
+            row.status = status; _mobile_audit(db, gid, uid, "mobile_suggestion_status", f"id={row.id};status={status}"); db.commit()
+            return jsonify(status="ok")
+
+        if action == "poll_create":
+            question = str(payload.get("question", "")).strip()[:200]
+            options = [str(x).strip()[:100] for x in (payload.get("options") or []) if str(x).strip()][:10]
+            channel_id = str(payload.get("channel_id", "")).strip()
+            if not question or len(options) < 2 or not channel_id.isdigit():
+                return jsonify(error="Question, at least two options and a channel are required."), 400
+            embed = {"title": question, "description": "\n".join(f"{i+1}. {x}" for i, x in enumerate(options)),
+                     "color": 0x38BDF8}
+            message = _discord("POST", f"/channels/{channel_id}/messages", json={"embeds":[embed]})
+            if not message:
+                return jsonify(error="Discord could not post the poll."), 400
+            db.add(__import__("database.models", fromlist=["Poll"]).Poll(
+                guild_id=gid, channel_id=int(channel_id), message_id=int(message["id"]),
+                question=question, options=options, votes={}
+            ))
+            _mobile_audit(db, gid, uid, "mobile_poll_create", f"channel={channel_id}")
+            db.commit()
+            return jsonify(status="ok")
+
+        if action == "giveaway_create":
+            if not premium:
+                return jsonify(error="Giveaways are available in the community tools; Premium is only required for advanced controls.")
+            prize = str(payload.get("prize", "")).strip()[:200]
+            try: minutes, winners = int(payload.get("minutes", 0)), int(payload.get("winners", 1))
+            except (TypeError, ValueError): minutes, winners = 0, 0
+            channel_id = str(payload.get("channel_id", "")).strip()
+            role_id = str(payload.get("required_role_id", "")).strip()
+            custom = str(payload.get("message", "")).strip()[:1000]
+            if not prize or not 1 <= minutes <= 10080 or not 1 <= winners <= 50 or not channel_id.isdigit():
+                return jsonify(error="Prize, duration, winners and channel are required."), 400
+            end = now + timedelta(minutes=minutes)
+            embed = {"title":"🎁 GIVEAWAY","description":f"**{prize}**\n\nReact to enter!\nWinners: **{winners}**\nEnds: <t:{int(end.timestamp())}:R>",
+                     "color":0xD6AE65}
+            if custom: embed["description"] += "\n\n" + custom
+            message = _discord("POST", f"/channels/{channel_id}/messages", json={"embeds":[embed]})
+            if not message: return jsonify(error="Discord could not post the giveaway."), 400
+            row = Giveaway(guild_id=gid, channel_id=int(channel_id), message_id=int(message["id"]), prize=prize,
+                           winners=winners, ends_at=end, status="running",
+                           required_role_id=int(role_id) if role_id.isdigit() else None,
+                           custom_message=custom or None)
+            db.add(row); db.flush()
+            # The bot rehydrates active giveaway views on startup.
+            _mobile_audit(db, gid, uid, "mobile_giveaway_create", f"id={row.id};channel={channel_id}")
+            db.commit()
+            return jsonify(status="ok", id=row.id)
+
+        if action == "giveaway_end":
+            row = db.get(Giveaway, int(payload.get("id", 0) or 0))
+            if not row or row.guild_id != gid: return jsonify(error="Giveaway not found."), 404
+            row.status = "ended"; db.commit()
+            return jsonify(status="ok")
+
+        return jsonify(error="Unknown server action."), 400
+
+
 @mobile_api.get("/notifications")
 @_token_user
 def notifications():
