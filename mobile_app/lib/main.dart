@@ -257,6 +257,11 @@ class _ManagementState extends State<ManagementFeature>{
   Future<void> birthdayCreate()async{final user=await ask('Birthday member','Discord user ID');if(user==null||user.isEmpty)return;final date=await ask('Birthday','Month/Day, e.g. 12/31');if(date==null)return;final p=date.split('/');if(p.length!=2)return;await run({'action':'birthday_save','user_id':user,'month':int.tryParse(p[0])??0,'day':int.tryParse(p[1])??0});}
   Future<void> giveawayCreate()async{final prize=await ask('Giveaway prize','Prize');if(prize==null||prize.isEmpty)return;final minutes=await ask('Giveaway duration','Minutes');if(minutes==null)return;final winners=await ask('Winner count','Number of winners',initial:'1');if(winners==null)return;final channels=((widget.serverInfo['channels']as List?)??[]).where((x)=>x['type']==0).toList();if(channels.isEmpty)return;await run({'action':'giveaway_create','prize':prize,'minutes':int.tryParse(minutes)??0,'winners':int.tryParse(winners)??1,'channel_id':channels.first['key'].toString()});}
   Future<void> pollCreate()async{final q=await ask('Poll question','Question');if(q==null||q.isEmpty)return;final raw=await ask('Poll options','Separate options with |');if(raw==null)return;final options=raw.split('|').map((x)=>x.trim()).where((x)=>x.isNotEmpty).toList();final channels=((widget.serverInfo['channels']as List?)??[]).where((x)=>x['type']==0).toList();if(options.length<2||channels.isEmpty)return;await run({'action':'poll_create','question':q,'options':options,'channel_id':channels.first['key'].toString()});}
+  Future<void> roleAssign()async{
+    final user=await ask('Assign role','Discord user ID');if(user==null||user.isEmpty)return;
+    final role=await ask('Role ID','Discord role ID');if(role==null||role.isEmpty)return;
+    await run({'action':'role_assign','user_id':user,'role_id':role});
+  }
   Future<void> roleEdit(Map<String,dynamic> x)async{
     final name=await ask('Edit role','Role name',initial:(x['name']??'').toString());if(name==null||name.isEmpty)return;
     await run({'action':'role_edit','role_id':x['key'],'name':name});
@@ -272,6 +277,7 @@ class _ManagementState extends State<ManagementFeature>{
       const SizedBox(height:14),
       if(f=='roles')...[
         SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:busy?null:roleCreate,icon:const Icon(Icons.add),label:const Text('Create role'))),
+        const SizedBox(height:8),SizedBox(width:double.infinity,child:OutlinedButton.icon(onPressed:busy?null:roleAssign,icon:const Icon(Icons.person_add_alt_1),label:const Text('Assign role to member'))),
         const SizedBox(height:12),for(final x in records)_record(c,x['name']??'Role','Position ${x['position']??0} • ${x['managed']==true?'Managed':'Editable'}',x['key'],action:x['managed']==true?null:()=>roleEdit(x),button:'Edit',secondary:x['managed']==true?null:()=>roleDelete(x),secondaryButton:'Delete'),
       ] else if(f=='custom-commands')...[
         SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:busy?null:customCreate,icon:const Icon(Icons.add),label:const Text('Create custom command'))),
