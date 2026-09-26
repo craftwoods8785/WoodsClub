@@ -85,7 +85,7 @@ class HomePage extends StatefulWidget{
 class _HomeState extends State<HomePage>{
   int tab=0;Map<String,dynamic>? feed;Map<String,dynamic>? servers;Map<String,dynamic>? leaderboard;bool loading=false;
   @override void initState(){super.initState();load();_push();}
-  Future<void> _push()async{try{final t=await FirebaseMessaging.instance.getToken();if(t!=null)await widget.api.registerDevice(t,'1.1.0');FirebaseMessaging.instance.onTokenRefresh.listen((x)=>widget.api.registerDevice(x,'1.1.0'));FirebaseMessaging.onMessage.listen((m)async{final n=m.notification;if(n!=null)await notificationsPlugin.show(id:n.hashCode,title:n.title,body:n.body,notificationDetails:const NotificationDetails(android:AndroidNotificationDetails('woodsclub_default','WoodsClub',importance:Importance.high,priority:Priority.high)));await load();});}catch(_){}}
+  Future<void> _push()async{try{final t=await FirebaseMessaging.instance.getToken();if(t!=null)await widget.api.registerDevice(t,'1.2.0');FirebaseMessaging.instance.onTokenRefresh.listen((x)=>widget.api.registerDevice(x,'1.2.0'));FirebaseMessaging.onMessage.listen((m)async{final n=m.notification;if(n!=null)await notificationsPlugin.show(id:n.hashCode,title:n.title,body:n.body,notificationDetails:const NotificationDetails(android:AndroidNotificationDetails('woodsclub_default','WoodsClub',importance:Importance.high,priority:Priority.high)));await load();});}catch(_){}}
   Future<void> load()async{
     try{feed=await widget.api.notifications();}catch(_){}
     try{servers=await widget.api.servers();}catch(_){}
