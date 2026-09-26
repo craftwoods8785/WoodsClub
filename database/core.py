@@ -169,6 +169,20 @@ def _migrate_legacy_schema():
                     "UPDATE mystery_chest_claims SET claimed_at = CURRENT_TIMESTAMP WHERE claimed_at IS NULL"
                 ))
 
+    # giveaways gained optional role restrictions and custom embed messages.
+    if "giveaways" in inspector.get_table_names():
+        columns = {column["name"] for column in inspector.get_columns("giveaways")}
+        additions = [
+            ("required_role_id", "BIGINT" if engine.dialect.name == "postgresql" else "INTEGER"),
+            ("custom_message", "VARCHAR(1000)"),
+        ]
+        for column_name, column_sql in additions:
+            if column_name not in columns:
+                with engine.begin() as connection:
+                    connection.execute(text(
+                        f"ALTER TABLE giveaways ADD COLUMN {column_name} {column_sql}"
+                    ))
+
     # custom_commands gained creator ownership so Premium expiry can disable
     # only the commands created by the expired Premium user.
     if "custom_commands" in inspector.get_table_names():
