@@ -1,4 +1,121 @@
-{% extends 'base.html' %}{% block title %}Dashboard — WoodsClub{% endblock %}{% block content %}<section class="page-head dashboard-head"><div><div class="eyebrow">CONTROL CENTER</div><h1>Welcome back, {{user.username}}.</h1><p>Manage your communities with a single premium workspace.</p></div>{% if premium_row %}<div class="premium-chip">✦ PREMIUM <small>until {{premium_row.expires_at.strftime('%d %b %Y')}}</small></div>{% endif %}</section>
-<section class="section compact"><div class="showcase-card"><div><div class="eyebrow">🚀 QUICK START</div><h2>New to WoodsClub?</h2><p>Use the guided setup to configure your server, publish your first ticket panel and test the bot before launch.</p></div><div class="hero-actions"><a class="btn primary" href="{{url_for('main.setup')}}">Open Quick Setup ↗</a><a class="btn glass" href="{{url_for('main.docs',section='getting-started')}}">Read Docs</a></div></div></section><section class="metric-grid"><a href="{{url_for('main.dashboard')}}" class="metric"><small>MANAGED SERVERS</small><strong>{{guilds|length}}</strong><span>Communities you can configure</span></a><a href="{{url_for('main.global_leaderboard')}}" class="metric link"><small>GLOBAL RANK</small><strong>{% if rank %}#{{rank}}{% else %}—{% endif %}</strong><span>Open global leaderboard →</span></a><a href="{{url_for('main.global_shop')}}" class="metric link"><small>GLOBAL WALLET</small><strong>{{'{:,}'.format(balance)}} WC</strong><span>Bank {{'{:,}'.format(bank)}} WC</span></a><a href="{{url_for('main.global_shop')}}" class="metric link"><small>GLOBAL SHOP</small><strong>{{shop_count}}</strong><span>Owner-managed inventory</span></a></section>
-<section class="section compact"><div class="section-head"><div><div class="eyebrow">YOUR COMMUNITIES</div><h2>Select a server.</h2></div><p>Only servers where you have Owner, Administrator or Manage Server access appear here.</p></div><div class="server-grid">{% for g in guilds %}<a class="server-card" href="{{url_for('main.server',gid=g.id)}}"><div class="server-cover"></div><div class="server-content">{% if g.icon_url %}<img class="server-icon" src="{{g.icon_url}}">{% else %}<div class="server-icon logo-fallback"><img src="{{url_for('static',filename='img/woodsclub-logo.png')}}"></div>{% endif %}<div class="server-info"><h3>{{g.name}}</h3><p>{% if g.member_count %}{{'{:,}'.format(g.member_count)}} members{% else %}Discord community{% endif %}</p><div><span class="status-dot"></span>{{'Bot connected' if g.bot_present else 'Bot not detected'}}</div></div><span class="open-arrow">↗</span></div></a>{% else %}<div class="empty wide-empty"><img src="{{url_for('static',filename='img/woodsclub-logo.png')}}"><h3>No manageable servers</h3><p>Invite WoodsClub to a server and grant Manage Server, Administrator, or Owner access.</p></div>{% endfor %}</div></section>
-<section class="section compact"><div class="section-head"><div><div class="eyebrow">GLOBAL FEATURES</div><h2>Your WoodsClub account.</h2></div></div><div class="feature-grid mini"> <a class="feature-card clickable" href="{{url_for('main.global_leaderboard')}}"><div class="icon">01</div><h3>Global Leaderboard</h3><p>See the network-wide economy ranking.</p><b>Open ranking →</b></a><a class="feature-card clickable" href="{{url_for('main.global_shop')}}"><div class="icon">02</div><h3>Global Shop</h3><p>Browse the owner-controlled WoodsClub shop.</p><b>Browse items →</b></a>{% if owner %}<a class="feature-card clickable gold-card" href="{{url_for('main.admin')}}"><div class="icon">✦</div><h3>Owner Panel</h3><p>Control Premium and the global economy.</p><b>Open owner panel →</b></a>{% endif %}</div></section>{% endblock %}
+{% extends 'base.html' %}
+{% block title %}Dashboard — Woods Club{% endblock %}
+{% block content %}
+<div class="wc-dashboard">
+  <section class="wc-dashboard-hero">
+    <div class="wc-hero-glow wc-glow-left"></div>
+    <div class="wc-hero-glow wc-glow-right"></div>
+    <div class="wc-brand-stage">
+      <div class="wc-logo-frame">
+        <img src="{{url_for('static',filename='img/woodsclub-logo.png')}}" alt="Woods Club logo">
+      </div>
+      <div class="wc-brand-title">Woods Club</div>
+      <div class="wc-brand-tagline">Global <span>•</span> AI <span>•</span> economy</div>
+      <div class="wc-brand-rule"><i></i><span>CONTROL CENTER</span><i></i></div>
+    </div>
+
+    <div class="wc-dashboard-welcome">
+      <div>
+        <div class="eyebrow">WELCOME BACK</div>
+        <h1>{{user.username}}</h1>
+        <p>Your cinematic Woods Club command center. Manage communities, global systems and your account from one place.</p>
+      </div>
+      <div class="wc-hero-actions">
+        <a class="btn primary" href="{{url_for('main.setup')}}">Quick Setup ↗</a>
+        <a class="btn glass" href="{{url_for('main.docs',section='getting-started')}}">Read Docs</a>
+        {% if premium_row %}<div class="premium-chip">✦ PREMIUM <small>until {{premium_row.expires_at.strftime('%d %b %Y')}}</small></div>{% endif %}
+      </div>
+    </div>
+  </section>
+
+  <section class="wc-metrics">
+    <a href="{{url_for('main.dashboard')}}" class="wc-metric">
+      <small>MANAGED SERVERS</small><strong>{{guilds|length}}</strong><span>Communities you can configure</span>
+    </a>
+    <a href="{{url_for('main.global_leaderboard')}}" class="wc-metric">
+      <small>GLOBAL RANK</small><strong>{% if rank %}#{{rank}}{% else %}—{% endif %}</strong><span>Open global leaderboard →</span>
+    </a>
+    <a href="{{url_for('main.global_shop')}}" class="wc-metric">
+      <small>GLOBAL WALLET</small><strong>{{'{:,}'.format(balance)}} WC</strong><span>Bank {{'{:,}'.format(bank)}} WC</span>
+    </a>
+    <a href="{{url_for('main.global_shop')}}" class="wc-metric">
+      <small>GLOBAL SHOP</small><strong>{{shop_count}}</strong><span>Owner-managed inventory</span>
+    </a>
+  </section>
+
+  <section class="section compact wc-section">
+    <div class="section-head">
+      <div><div class="eyebrow">YOUR COMMUNITIES</div><h2>Select a server.</h2></div>
+      <p>Only servers where you have Owner, Administrator or Manage Server access appear here.</p>
+    </div>
+    <div class="server-grid">
+      {% for g in guilds %}
+      <a class="server-card wc-server-card" href="{{url_for('main.server',gid=g.id)}}">
+        <div class="server-cover"></div>
+        <div class="wc-server-light"></div>
+        <div class="server-content">
+          {% if g.icon_url %}<img class="server-icon" src="{{g.icon_url}}" alt="">
+          {% else %}<div class="server-icon logo-fallback"><img src="{{url_for('static',filename='img/woodsclub-logo.png')}}" alt=""></div>{% endif %}
+          <div class="server-info">
+            <h3>{{g.name}}</h3>
+            <p>{% if g.member_count %}{{'{:,}'.format(g.member_count)}} members{% else %}Discord community{% endif %}</p>
+            <div><span class="status-dot"></span>{{'Bot connected' if g.bot_present else 'Bot not detected'}}</div>
+          </div>
+          <span class="open-arrow">↗</span>
+        </div>
+      </a>
+      {% else %}
+      <div class="empty wide-empty">
+        <img src="{{url_for('static',filename='img/woodsclub-logo.png')}}" alt="">
+        <h3>No manageable servers</h3>
+        <p>Invite WoodsClub to a server and grant Manage Server, Administrator, or Owner access.</p>
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+
+  <section class="section compact wc-section">
+    <div class="section-head">
+      <div><div class="eyebrow">GLOBAL SYSTEMS</div><h2>Everything connected to you.</h2></div>
+      <p>Your wallet, rank, inventory and Woods Club services stay connected across the network.</p>
+    </div>
+    <div class="feature-grid mini wc-feature-grid">
+      <a class="feature-card clickable wc-feature-card" href="{{url_for('main.global_leaderboard')}}">
+        <div class="icon">01</div><h3>Global Leaderboard</h3><p>See the network-wide economy ranking without exposing internal user IDs.</p><b>Open ranking →</b>
+      </a>
+      <a class="feature-card clickable wc-feature-card" href="{{url_for('main.global_shop')}}">
+        <div class="icon">02</div><h3>Global Shop</h3><p>Browse the owner-controlled Woods Club inventory and your global economy.</p><b>Browse items →</b>
+      </a>
+      <a class="feature-card clickable wc-feature-card" href="{{url_for('main.premium')}}">
+        <div class="icon">✦</div><h3>Woods Club Premium</h3><p>Account-wide Premium access including advanced automation and FRIDAY AI.</p><b>View Premium →</b>
+      </a>
+      {% if owner %}
+      <a class="feature-card clickable gold-card wc-feature-card" href="{{url_for('main.admin')}}">
+        <div class="icon">✦</div><h3>Owner Panel</h3><p>Control Premium, global economy, shop and owner-level systems.</p><b>Open owner panel →</b>
+      </a>
+      <a class="feature-card clickable gold-card wc-feature-card" href="{{url_for('main.admin_notifications',audience='all')}}">
+        <div class="icon">🔔</div><h3>Notifications</h3><p>Send and manage Woods Club mobile notification campaigns.</p><b>Open notifications →</b>
+      </a>
+      {% endif %}
+      <a class="feature-card clickable wc-feature-card" href="{{url_for('main.setup')}}">
+        <div class="icon">03</div><h3>Quick Setup</h3><p>Configure a community with the guided Woods Club launch workflow.</p><b>Open setup →</b>
+      </a>
+    </div>
+  </section>
+
+  <section class="section compact wc-section wc-footer-showcase">
+    <div class="showcase-card">
+      <div>
+        <div class="eyebrow">WOODS CLUB NETWORK</div>
+        <h2>One identity. Every community.</h2>
+        <p>Your Discord identity connects the dashboard, global economy, leaderboard, shop, inventory and Premium systems while server controls remain isolated per community.</p>
+        <div class="hero-actions">
+          <a class="btn primary" href="{{url_for('main.global_leaderboard')}}">Open Leaderboard</a>
+          <a class="btn glass" href="{{url_for('main.global_shop')}}">Open Global Shop</a>
+        </div>
+      </div>
+      <div class="mini-stat"><span>WOODS CLUB</span><strong>∞</strong><small>Global • AI • economy</small></div>
+    </div>
+  </section>
+</div>
+{% endblock %}
