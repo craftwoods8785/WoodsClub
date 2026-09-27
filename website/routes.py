@@ -175,11 +175,25 @@ def health():
 
 @bp.get("/auth/login")
 def login():
+    return render_template("login.html", **base_context())
+
+@bp.get("/auth/register")
+def register():
+    return render_template("register.html", **base_context())
+
+@bp.get("/auth/discord")
+def discord_login():
     if not DISCORD_CLIENT_ID or not DISCORD_CLIENT_SECRET:
         return "Discord OAuth is not configured. Add DISCORD_CLIENT_ID and DISCORD_CLIENT_SECRET to .env.", 503
-    state = secrets.token_urlsafe(32); session["oauth_state"] = state
-    params = {"client_id": DISCORD_CLIENT_ID, "redirect_uri": DISCORD_REDIRECT_URI,
-              "response_type": "code", "scope": "identify guilds", "state": state}
+    state = secrets.token_urlsafe(32)
+    session["oauth_state"] = state
+    params = {
+        "client_id": DISCORD_CLIENT_ID,
+        "redirect_uri": DISCORD_REDIRECT_URI,
+        "response_type": "code",
+        "scope": "identify guilds",
+        "state": state,
+    }
     return redirect("https://discord.com/oauth2/authorize?" + urlencode(params))
 
 
