@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from sqlalchemy import String, Integer, BigInteger, Boolean, DateTime, Text, ForeignKey, UniqueConstraint, JSON
+from sqlalchemy import String, Integer, BigInteger, Boolean, DateTime, Text, ForeignKey, UniqueConstraint, JSON, LargeBinary
 from sqlalchemy.orm import Mapped, mapped_column
 from .core import Base
 
@@ -407,3 +407,15 @@ class NotificationAutomationLog(Base):
     run_date: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     __table_args__ = (UniqueConstraint("user_id", "automation_key", "run_date", name="uq_notification_automation_day"),)
+
+
+class APKRelease(Base):
+    __tablename__ = "apk_releases"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    filename: Mapped[str] = mapped_column(String(255))
+    version: Mapped[str] = mapped_column(String(80), default="latest")
+    mime_type: Mapped[str] = mapped_column(String(120), default="application/vnd.android.package-archive")
+    file_data: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    file_size: Mapped[int] = mapped_column(Integer, default=0)
+    uploaded_by: Mapped[int] = mapped_column(BigInteger)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
