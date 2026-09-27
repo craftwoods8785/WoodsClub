@@ -90,7 +90,7 @@ jobs:
       - name: Restore WoodsClub logos
         run: |
           printf '%s' "$(tr -d '\r\n' < assets/woodsclub_logo.b64)" | base64 --decode > assets/woodsclub_logo.jpg
-          cp assets/woodsclub_launcher.b64 assets/woodsclub_launcher.jpg
+          cp assets/woodsclub_logo.jpg assets/woodsclub_launcher.jpg
           file assets/woodsclub_logo.jpg assets/woodsclub_launcher.jpg
 
       - name: Install dependencies
