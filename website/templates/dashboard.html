@@ -48,7 +48,7 @@
         <div class="wc-server-light"></div>
         <div class="server-content">
           {% if g.icon_url %}<img class="server-icon" src="{{g.icon_url}}" alt="">
-          {% else %}<div class="server-icon logo-fallback"><img src="{{url_for('static',filename='img/woodsclub-logo.png')}}" alt=""></div>{% endif %}
+          {% else %}<div class="server-icon logo-fallback"><img src="{{url_for('static',filename='img/woodsclub-logo.jpg')}}" alt=""></div>{% endif %}
           <div class="server-info">
             <h3>{{g.name}}</h3>
             <p>{% if g.member_count %}{{'{:,}'.format(g.member_count)}} members{% else %}Discord community{% endif %}</p>
@@ -59,7 +59,7 @@
       </a>
       {% else %}
       <div class="empty wide-empty">
-        <img src="{{url_for('static',filename='img/woodsclub-logo.png')}}" alt="">
+        <img src="{{url_for('static',filename='img/woodsclub-logo.jpg')}}" alt="">
         <h3>No manageable servers</h3>
         <p>Invite WoodsClub to a server and grant Manage Server, Administrator, or Owner access.</p>
       </div>
