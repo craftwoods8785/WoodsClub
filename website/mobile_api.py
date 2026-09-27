@@ -953,23 +953,69 @@ def economy_action():
             db.commit()
             return jsonify(status="ok", wallet=int(a.balance), bank=int(a.bank), network=int(a.balance + a.bank))
         if action == "buy":
-            try: item_id = int(payload.get("item_id", 0))
-            except (TypeError, ValueError): item_id = 0
-            quantity = max(1, min(int(payload.get("quantity", 1) or 1), 100))
+            try:
+                item_id = int(payload.get("item_id", 0))
+            except (TypeError, ValueError):
+                item_id = 0
+            try:
+                quantity = int(payload.get("quantity", 1) or 1)
+            except (TypeError, ValueError):
+                quantity = 1
+            quantity = max(1, min(quantity, 100))
+
             item = db.get(ShopItem, item_id)
-            if not item: return jsonify(error="Shop item not found."), 404
-            if item.stock == 0: return jsonify(error="That item is out of stock."), 400
-            if item.stock > 0 and quantity > item.stock: return jsonify(error="Not enough stock available."), 400
-            total = int(item.price) * quantity
-            if a.balance < total: return jsonify(error="Not enough wallet WC."), 400
-            a.balance -= total
-            inv = db.query(InventoryItem).filter_by(user_id=uid, item_id=item.id).first()
-            if inv: inv.quantity += quantity
-            else: db.add(InventoryItem(user_id=uid, item_id=item.id, quantity=quantity))
-            if item.stock > 0: item.stock -= quantity
-            _mobile_audit(db, None, uid, "mobile_shop_purchase", f"item={item.id};quantity={quantity};total={total}")
-            db.commit()
-            return jsonify(status="ok", wallet=int(a.balance), bank=int(a.bank), network=int(a.balance + a.bank))
+            if not item:
+                return jsonify(error="Shop item not found."), 404
+            if int(item.stock) == 0:
+                return jsonify(error="That item is out of stock."), 400
+            if int(item.stock) > 0 and quantity > int(item.stock):
+                return jsonify(error="Not enough stock available."), 400
+
+            price = int(item.price or 0)
+            if price < 0:
+                return jsonify(error="This shop item has an invalid price."), 400
+            total = price * quantity
+            if a.balance < total:
+                return jsonify(error="Not enough wallet WC."), 400
+
+            try:
+                a.balance -= total
+                inv = db.query(InventoryItem).filter_by(
+                    user_id=uid, item_id=item.id
+                ).first()
+                if inv:
+                    inv.quantity = int(inv.quantity or 0) + quantity
+                else:
+                    db.add(InventoryItem(
+                        user_id=uid,
+                        item_id=item.id,
+                        quantity=quantity,
+                    ))
+                if int(item.stock) > 0:
+                    item.stock -= quantity
+
+                # Purchase data is the primary transaction. Keep the optional
+                # mobile audit entry from making a valid shop purchase fail.
+                db.commit()
+            except Exception:
+                db.rollback()
+                return jsonify(error="Purchase could not be completed. Please try again."), 500
+
+            try:
+                _mobile_audit(
+                    db, None, uid, "mobile_shop_purchase",
+                    f"item={item.id};quantity={quantity};total={total}"
+                )
+                db.commit()
+            except Exception:
+                db.rollback()
+
+            return jsonify(
+                status="ok",
+                wallet=int(a.balance),
+                bank=int(a.bank),
+                network=int(a.balance + a.bank),
+            )
     return jsonify(error="Unknown economy action."), 400
 
 
