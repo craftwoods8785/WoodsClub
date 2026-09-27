@@ -9,17 +9,58 @@ import 'api.dart';
 
 const bg=Color(0xFF05070C),panel=Color(0xFF0D1018),gold=Color(0xFFD6AE65),purple=Color(0xFF7652D8);
 final notificationsPlugin=FlutterLocalNotificationsPlugin();
+const woodsclubChannel=AndroidNotificationChannel(
+  'woodsclub_default',
+  'WoodsClub Notifications',
+  description:'WoodsClub announcements and alerts',
+  importance:Importance.high,
+);
+
+Future<void> initLocalNotifications({bool requestPermission=false}) async {
+  const settings=InitializationSettings(
+    android:AndroidInitializationSettings('@mipmap/ic_launcher'),
+  );
+  await notificationsPlugin.initialize(settings:settings);
+  final android=notificationsPlugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+  await android?.createNotificationChannel(woodsclubChannel);
+  if(requestPermission) await android?.requestNotificationsPermission();
+}
+
+Future<void> showWoodsNotification(RemoteMessage message) async {
+  final n=message.notification;
+  final title=n?.title ?? message.data['title']?.toString() ?? 'WoodsClub';
+  final body=n?.body ?? message.data['body']?.toString() ?? '';
+  if(title.isEmpty && body.isEmpty)return;
+  await notificationsPlugin.show(
+    id:message.messageId?.hashCode ?? DateTime.now().millisecondsSinceEpoch.remainder(1<<31),
+    title:title,
+    body:body,
+    notificationDetails:const NotificationDetails(
+      android:AndroidNotificationDetails(
+        'woodsclub_default',
+        'WoodsClub Notifications',
+        channelDescription:'WoodsClub announcements and alerts',
+        importance:Importance.high,
+        priority:Priority.high,
+      ),
+    ),
+  );
+}
 
 @pragma('vm:entry-point')
-Future<void> firebaseBackground(RemoteMessage message) async { await Firebase.initializeApp(); }
+Future<void> firebaseBackground(RemoteMessage message) async {
+  await Firebase.initializeApp();
+  await initLocalNotifications();
+  if(message.notification==null) await showWoodsNotification(message);
+}
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp();
   FirebaseMessaging.onBackgroundMessage(firebaseBackground);
-  const channel=AndroidNotificationChannel('woodsclub_default','WoodsClub',description:'WoodsClub notifications',importance:Importance.high);
-  await notificationsPlugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()?.createNotificationChannel(channel);
+  await initLocalNotifications(requestPermission:true);
   await FirebaseMessaging.instance.requestPermission(alert:true,badge:true,sound:true);
+  await FirebaseMessaging.instance.setAutoInitEnabled(true);
   runApp(const WoodsClubApp());
 }
 
@@ -85,7 +126,24 @@ class HomePage extends StatefulWidget{
 class _HomeState extends State<HomePage>{
   int tab=0;Map<String,dynamic>? feed;Map<String,dynamic>? servers;Map<String,dynamic>? leaderboard;bool loading=false;
   @override void initState(){super.initState();load();_push();}
-  Future<void> _push()async{try{final t=await FirebaseMessaging.instance.getToken();if(t!=null)await widget.api.registerDevice(t,'1.2.0');FirebaseMessaging.instance.onTokenRefresh.listen((x)=>widget.api.registerDevice(x,'1.2.0'));FirebaseMessaging.onMessage.listen((m)async{final n=m.notification;if(n!=null)await notificationsPlugin.show(id:n.hashCode,title:n.title,body:n.body,notificationDetails:const NotificationDetails(android:AndroidNotificationDetails('woodsclub_default','WoodsClub',importance:Importance.high,priority:Priority.high)));await load();});}catch(_){}}
+  Future<void> _push()async{
+    try{
+      await initLocalNotifications(requestPermission:true);
+      final settings=await FirebaseMessaging.instance.requestPermission(alert:true,badge:true,sound:true);
+      if(settings.authorizationStatus==AuthorizationStatus.authorized||settings.authorizationStatus==AuthorizationStatus.provisional){
+        final t=await FirebaseMessaging.instance.getToken();
+        if(t!=null)await widget.api.registerDevice(t,'1.2.0+5');
+        FirebaseMessaging.instance.onTokenRefresh.listen((x)async{
+          try{await widget.api.registerDevice(x,'1.2.0+5');}catch(_){}
+        });
+      }
+      FirebaseMessaging.onMessage.listen((m)async{
+        await showWoodsNotification(m);
+        await load();
+      });
+      FirebaseMessaging.onMessageOpenedApp.listen((_)=>load());
+    }catch(_){}
+  }
   Future<void> load()async{
     try{feed=await widget.api.notifications();}catch(_){}
     try{servers=await widget.api.servers();}catch(_){}
