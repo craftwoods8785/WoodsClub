@@ -87,10 +87,11 @@ jobs:
           }
           EOF
 
-      - name: Restore WoodsClub logo
+      - name: Restore WoodsClub logos
         run: |
           base64 --decode assets/woodsclub_logo.b64 > assets/woodsclub_logo.jpg
-          file assets/woodsclub_logo.jpg
+          base64 --decode assets/woodsclub_launcher.b64 > assets/woodsclub_launcher.jpg
+          file assets/woodsclub_logo.jpg assets/woodsclub_launcher.jpg
 
       - name: Install dependencies
         run: flutter pub get
