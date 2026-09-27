@@ -405,11 +405,22 @@ def mobile_admin():
         return jsonify(error="Owner access required."), 403
     with SessionLocal() as db:
         notifications = db.query(AppNotification).order_by(AppNotification.created_at.desc()).limit(50).all()
+        items = db.query(ShopItem).order_by(ShopItem.name.asc()).all()
+        accounts = db.query(EconomyAccount).all()
         return jsonify(
             owner=True,
             users=db.query(User).count(),
             premium_users=db.query(PremiumUser).count(),
+            global_accounts=db.query(EconomyAccount).count(),
+            total_circulation=sum(int(x.balance or 0) for x in accounts),
             installed_devices=db.query(MobileDevice).filter(MobileDevice.active.is_(True)).count(),
+            shop=[{
+                "id": x.id,
+                "name": x.name,
+                "description": x.description,
+                "price": int(x.price),
+                "stock": int(x.stock),
+            } for x in items],
             notifications=[{
                 "id": x.id,
                 "title": x.title,
