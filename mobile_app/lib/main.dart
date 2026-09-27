@@ -127,22 +127,41 @@ class _HomeState extends State<HomePage>{
   int tab=0;Map<String,dynamic>? feed;Map<String,dynamic>? servers;Map<String,dynamic>? leaderboard;bool loading=false;
   @override void initState(){super.initState();load();_push();}
   Future<void> _push()async{
+    // Notification display setup must never block FCM token registration.
+    try{await initLocalNotifications(requestPermission:true);}catch(_){}
+
     try{
-      await initLocalNotifications(requestPermission:true);
-      final settings=await FirebaseMessaging.instance.requestPermission(alert:true,badge:true,sound:true);
-      if(settings.authorizationStatus==AuthorizationStatus.authorized||settings.authorizationStatus==AuthorizationStatus.provisional){
-        final t=await FirebaseMessaging.instance.getToken();
-        if(t!=null)await widget.api.registerDevice(t,'1.2.0+5');
+      await FirebaseMessaging.instance.setAutoInitEnabled(true);
+      final settings=await FirebaseMessaging.instance.requestPermission(
+        alert:true,badge:true,sound:true,
+      );
+      final allowed=settings.authorizationStatus==AuthorizationStatus.authorized||
+          settings.authorizationStatus==AuthorizationStatus.provisional;
+
+      if(allowed){
+        String? token;
+        for(int attempt=0;attempt<3 && token==null;attempt++){
+          try{
+            token=await FirebaseMessaging.instance.getToken();
+          }catch(_){
+            if(attempt<2)await Future.delayed(Duration(seconds:attempt+1));
+          }
+        }
+        if(token!=null&&token!.isNotEmpty){
+          await widget.api.registerDevice(token!,'1.2.0+5');
+        }
         FirebaseMessaging.instance.onTokenRefresh.listen((x)async{
+          if(x.isEmpty)return;
           try{await widget.api.registerDevice(x,'1.2.0+5');}catch(_){}
         });
       }
-      FirebaseMessaging.onMessage.listen((m)async{
-        await showWoodsNotification(m);
-        await load();
-      });
-      FirebaseMessaging.onMessageOpenedApp.listen((_)=>load());
     }catch(_){}
+
+    FirebaseMessaging.onMessage.listen((m)async{
+      try{await showWoodsNotification(m);}catch(_){}
+      await load();
+    });
+    FirebaseMessaging.onMessageOpenedApp.listen((_)=>load());
   }
   Future<void> load()async{
     try{feed=await widget.api.notifications();}catch(_){}
