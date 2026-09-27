@@ -1,3 +1,95 @@
-{% extends 'base.html' %}{% block title %}WoodsClub — Premium Discord Infrastructure{% endblock %}{% block content %}<section class="hero home-hero"><div class="hero-copy"><div class="eyebrow">PREMIUM DISCORD INFRASTRUCTURE</div><h1>Build a community that feels <em>legendary.</em></h1><p>WoodsClub brings moderation, tickets, security, levels, a global economy, analytics and community tools into one cinematic command center.</p><div class="hero-actions"><a class="btn primary" href="{{url_for('main.login')}}">Enter the Control Center <b>↗</b></a><a class="btn glass" href="#features">Explore features</a></div><div class="trust"><span>✦ Global economy</span><span>✦ Website-first control</span><span>✦ User-based Premium</span></div></div><div class="hero-art"><div class="orbit o1"></div><div class="orbit o2"></div><div class="hero-logo"><img src="{{url_for('static',filename='img/woodsclub-logo.png')}}"></div><div class="float-card fc1"><small>GLOBAL RANK</small><strong>#01</strong><span>Across WoodsClub</span></div><div class="float-card fc2"><small>PREMIUM</small><strong>✦ ACTIVE</strong><span>Advanced control</span></div></div></section>
-<section class="section" id="features"><div class="section-head"><div><div class="eyebrow">ONE PLATFORM</div><h2>Everything your community needs.</h2></div><p>Server configuration stays with the website. Global systems stay protected at the WoodsClub level.</p></div><div class="feature-grid">{% for key,title,desc in features %}<article class="feature-card"><div class="icon">{{loop.index|string|replace('0','✦')}}</div><span class="feature-no">0{{loop.index}}</span><h3>{{title}}</h3><p>{{desc}}</p></article>{% endfor %}</div></section>
-<section class="section showcase"><div class="showcase-card"><div><div class="eyebrow">GLOBAL BY DESIGN</div><h2>One wallet. Every server.</h2><p>Your WoodsClub economy follows your Discord identity. Balance, inventory and rank remain global instead of resetting for every server.</p><div class="hero-actions"><a class="btn primary" href="{{url_for('main.login')}}">Open WoodsClub</a></div></div><div class="mini-stat"><span>GLOBAL ECONOMY</span><strong>∞</strong><small>Persistent across communities</small></div></div></section><section class="section compact"><div class="showcase-card"><div><div class="eyebrow">EXPLORE WOODSCLUB</div><h2>Docs, support & live status.</h2><p>Get started quickly, understand every feature, and see the health of the WoodsClub platform in real time.</p></div><div class="hero-actions"><a class="btn primary" href="/docs">Documentation</a><a class="btn glass" href="/status">System Status</a><a class="btn glass" href="/support">Support Center</a></div></div></section>{% endblock %}
+{% extends 'base.html' %}
+{% block title %}Woods Club — Global • AI • economy{% endblock %}
+{% block content %}
+<div class="wc-public-home">
+  <section class="wc-public-hero">
+    <div class="wc-public-orb wc-public-orb-left"></div>
+    <div class="wc-public-orb wc-public-orb-right"></div>
+    <div class="wc-public-brand-stage">
+      <div class="wc-public-logo-frame">
+        <span class="wc-public-ring ring-one"></span>
+        <span class="wc-public-ring ring-two"></span>
+        <img src="{{url_for('static',filename='img/woodsclub-logo.png')}}" alt="Woods Club">
+      </div>
+      <div class="wc-public-title">WOODS CLUB</div>
+      <div class="wc-public-tagline">GLOBAL <i>•</i> AI <i>•</i> ECONOMY</div>
+      <div class="wc-public-divider"><span></span><b>PREMIUM DISCORD INFRASTRUCTURE</b><span></span></div>
+    </div>
+
+    <div class="wc-public-intro">
+      <div>
+        <div class="eyebrow gold-text">WELCOME TO WOODS CLUB</div>
+        <h1>One cinematic home for your <em>entire community.</em></h1>
+        <p>Manage Discord servers, global economy, moderation, tickets, security, levels, analytics and FRIDAY AI through one premium command center.</p>
+      </div>
+      <div class="wc-public-actions">
+        <a class="btn gold-btn" href="{{url_for('main.login')}}">Enter Woods Club ↗</a>
+        <a class="btn glass" href="#systems">Explore Systems</a>
+      </div>
+    </div>
+
+    <div class="wc-public-trust">
+      <span><b>01</b> Website-first control</span>
+      <span><b>02</b> Global economy</span>
+      <span><b>03</b> User-based Premium</span>
+      <span><b>04</b> FRIDAY AI</span>
+    </div>
+  </section>
+
+  <section class="wc-public-section" id="systems">
+    <div class="wc-public-section-head">
+      <div>
+        <div class="eyebrow">THE WOODS CLUB ECOSYSTEM</div>
+        <h2>Everything connected.<br><em>Nothing ordinary.</em></h2>
+      </div>
+      <p>Server tools, global systems and premium capabilities work together while your existing Discord workflow stays familiar.</p>
+    </div>
+
+    <div class="wc-public-system-grid">
+      {% for key,title,desc in features %}
+      <article class="wc-public-system-card">
+        <div class="wc-card-number">0{{loop.index}}</div>
+        <div class="wc-system-icon">✦</div>
+        <h3>{{title}}</h3>
+        <p>{{desc}}</p>
+        <span class="wc-card-line"></span>
+      </article>
+      {% endfor %}
+    </div>
+  </section>
+
+  <section class="wc-public-section">
+    <div class="wc-public-global">
+      <div class="wc-global-glow"></div>
+      <div class="wc-global-copy">
+        <div class="eyebrow gold-text">GLOBAL BY DESIGN</div>
+        <h2>One identity.<br><em>Every community.</em></h2>
+        <p>Your Woods Club economy follows your Discord identity. Wallet, bank, inventory and rank can stay persistent instead of resetting every time you move between servers.</p>
+        <div class="wc-global-actions">
+          <a class="btn gold-btn" href="{{url_for('main.login')}}">Open Dashboard</a>
+          <a class="btn glass" href="/docs">Read Documentation</a>
+        </div>
+      </div>
+      <div class="wc-global-mark">
+        <div class="wc-mark-ring"></div>
+        <img src="{{url_for('static',filename='img/woodsclub-logo.png')}}" alt="">
+        <span>∞</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="wc-public-section wc-public-final">
+    <div class="wc-public-final-card">
+      <div>
+        <div class="eyebrow">WOODS CLUB • 2026</div>
+        <h2>Ready to enter the <em>control center?</em></h2>
+        <p>Sign in with Discord and manage the communities you have permission to configure.</p>
+      </div>
+      <div class="wc-public-actions">
+        <a class="btn gold-btn" href="{{url_for('main.login')}}">Login with Discord ↗</a>
+        <a class="btn glass" href="https://discord.gg/mXhtdxzkJ8" target="_blank" rel="noopener">Join Discord</a>
+      </div>
+    </div>
+  </section>
+</div>
+{% endblock %}
