@@ -40,7 +40,14 @@ def _premium_active(db, user_id):
         expires = expires.replace(tzinfo=timezone.utc)
     return expires > _now()
 
+BROADCAST_TOPICS = {
+    "all": "woodsclub_all",
+    "premium": "woodsclub_premium",
+    "free": "woodsclub_free",
+}
+
 def _firebase_app():
+    import os
     try:
         import firebase_admin
         from firebase_admin import credentials
@@ -48,18 +55,18 @@ def _firebase_app():
         log.warning("Firebase Admin SDK is not installed; push notifications are disabled.")
         return None
 
-    raw = ( __import__("os").getenv("FIREBASE_SERVICE_ACCOUNT_JSON") or "").strip()
+    raw = (os.getenv("FIREBASE_SERVICE_ACCOUNT_JSON") or "").strip()
     if not raw:
         log.warning("FIREBASE_SERVICE_ACCOUNT_JSON is not configured; push notifications are disabled.")
         return None
 
     try:
-        app = firebase_admin.get_app()
-        return app
+        return firebase_admin.get_app()
     except ValueError:
         try:
-            service_account = json.loads(raw)
-            return firebase_admin.initialize_app(credentials.Certificate(service_account))
+            return firebase_admin.initialize_app(
+                credentials.Certificate(json.loads(raw))
+            )
         except Exception:
             log.exception("Could not initialize Firebase Admin SDK.")
             return None
@@ -73,7 +80,6 @@ def _push(title, message, tokens, action_url=None):
         return 0
 
     from firebase_admin import messaging
-
     sent = 0
     for start in range(0, len(tokens), 500):
         batch = tokens[start:start + 500]
@@ -88,6 +94,25 @@ def _push(title, message, tokens, action_url=None):
         except Exception:
             log.exception("FCM multicast send failed for %d device(s).", len(batch))
     return sent
+
+def _push_topic(title, message, topic, action_url=None):
+    app = _firebase_app()
+    if app is None:
+        return False
+
+    from firebase_admin import messaging
+    try:
+        payload = messaging.Message(
+            notification=messaging.Notification(title=title, body=message),
+            data={"action_url": action_url or "", "category": "woodsclub"},
+            topic=topic,
+        )
+        messaging.send(payload, app=app)
+        log.info("FCM topic broadcast accepted: topic=%s", topic)
+        return True
+    except Exception:
+        log.exception("FCM topic broadcast failed: topic=%s", topic)
+        return False
 
 def _device_tokens(db, user_ids):
     if not user_ids:
@@ -104,58 +129,6 @@ def _automation_already_sent(db, user_id, key, day):
         NotificationAutomationLog.automation_key == key,
         NotificationAutomationLog.run_date == day,
     ).first() is not None
-
-def _firebase_app():
-    import os
-    try:
-        import firebase_admin
-        from firebase_admin import credentials
-    except ImportError:
-        log.warning("Firebase Admin SDK is not installed; push notifications are disabled.")
-        return None
-    raw = (os.getenv("FIREBASE_SERVICE_ACCOUNT_JSON") or "").strip()
-    if not raw:
-        log.warning("FIREBASE_SERVICE_ACCOUNT_JSON is not configured; push notifications are disabled.")
-        return None
-    try:
-        return firebase_admin.get_app()
-    except ValueError:
-        try:
-            return firebase_admin.initialize_app(credentials.Certificate(json.loads(raw)))
-        except Exception:
-            log.exception("Could not initialize Firebase Admin SDK.")
-            return None
-
-def _push(title, message, tokens, action_url=None):
-    if not tokens:
-        return 0
-    app = _firebase_app()
-    if app is None:
-        return 0
-    from firebase_admin import messaging
-    sent = 0
-    for start in range(0, len(tokens), 500):
-        batch = tokens[start:start + 500]
-        try:
-            payload = messaging.MulticastMessage(
-                notification=messaging.Notification(title=title, body=message),
-                data={"action_url": action_url or "", "category": "woodsclub"},
-                tokens=batch,
-            )
-            response = messaging.send_each_for_multicast(payload, app=app)
-            sent += response.success_count
-        except Exception:
-            log.exception("FCM multicast send failed.")
-    return sent
-
-def _device_tokens(db, user_ids):
-    if not user_ids:
-        return []
-    rows = db.query(MobileDevice.fcm_token).filter(
-        MobileDevice.user_id.in_(list(user_ids)),
-        MobileDevice.active.is_(True),
-    ).all()
-    return [str(x[0]) for x in rows if x[0]]
 
 def create_notification(title, message, audience="all", category="announcement",
                         created_by=None, action_url=None, user_ids=None):
@@ -185,6 +158,15 @@ def create_notification(title, message, audience="all", category="announcement",
         tokens = _device_tokens(db, target_ids)
         db.commit()
 
+    # Owner broadcasts use FCM topics as the primary delivery path. This avoids
+    # depending on the app successfully uploading a registration token to the
+    # WoodsClub database before a broadcast can reach the device.
+    if not user_ids and audience in BROADCAST_TOPICS and target_ids:
+        if _push_topic(title, message, BROADCAST_TOPICS[audience], action_url):
+            return row.id, len(target_ids), len(target_ids)
+
+    # Keep direct-token delivery as the fallback for failed topic broadcasts
+    # and for user-specific notifications/automations.
     pushed = _push(title, message, tokens, action_url)
     return row.id, len(target_ids), pushed
 
