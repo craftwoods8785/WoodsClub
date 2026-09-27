@@ -1,0 +1,19 @@
+{% extends 'base.html' %}
+{% block title %}Create Account — Woods Club{% endblock %}
+{% block content %}
+<section class="wc-auth-page">
+  <div class="wc-auth-card">
+    <div class="wc-auth-brand">
+      <img src="{{url_for('static',filename='img/woodsclub-logo.png')}}" alt="Woods Club">
+      <h1>WOODS CLUB</h1>
+      <p>Global • AI • economy</p>
+    </div>
+    <div class="eyebrow gold-text">CREATE YOUR ACCOUNT</div>
+    <h2>Join Woods Club</h2>
+    <p class="auth-sub">Create your Woods Club identity through Discord and start using the connected dashboard.</p>
+    <a class="btn wc-discord-login" href="{{url_for('main.discord_login')}}">Create with Discord ↗</a>
+    <p class="wc-auth-note">Your Discord account is used for authentication. There is no separate Woods Club password.</p>
+    <p class="wc-auth-note">Already have an account? <a href="{{url_for('main.login')}}">Login</a></p>
+  </div>
+</section>
+{% endblock %}
