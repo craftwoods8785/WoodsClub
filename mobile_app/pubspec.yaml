@@ -29,7 +29,7 @@ flutter:
   assets:
     - assets/woodsclub_icon.svg
     - assets/woodsclub_launcher.jpg
-    - assets/woodsclub_inside.jpg
+    - assets/woodsclub_logo.jpg
 
 flutter_launcher_icons:
   android: true
