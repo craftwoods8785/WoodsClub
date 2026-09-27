@@ -421,6 +421,92 @@ def mobile_admin():
         )
 
 
+@mobile_api.post("/admin/shop")
+@_token_user
+def mobile_admin_shop_create():
+    if int(request.woods_user_id) != int(OWNER_ID):
+        return jsonify(error="Owner access required."), 403
+    payload = request.get_json(silent=True) or {}
+    name = str(payload.get("name", "")).strip()[:100]
+    description = str(payload.get("description", "")).strip()[:4000]
+    try:
+        price = max(0, int(payload.get("price", 0)))
+        stock = int(payload.get("stock", -1))
+    except (TypeError, ValueError):
+        return jsonify(error="Price and stock must be valid numbers."), 400
+    if not name:
+        return jsonify(error="Item name is required."), 400
+    with SessionLocal() as db:
+        if db.query(ShopItem).filter_by(name=name).first():
+            return jsonify(error="An item with that name already exists."), 400
+        row = ShopItem(name=name, description=description, price=price, stock=stock)
+        db.add(row); db.commit()
+        return jsonify(status="ok", id=row.id)
+
+
+@mobile_api.put("/admin/shop/<int:item_id>")
+@_token_user
+def mobile_admin_shop_edit(item_id):
+    if int(request.woods_user_id) != int(OWNER_ID):
+        return jsonify(error="Owner access required."), 403
+    payload = request.get_json(silent=True) or {}
+    with SessionLocal() as db:
+        row = db.get(ShopItem, item_id)
+        if not row:
+            return jsonify(error="Shop item not found."), 404
+        name = str(payload.get("name", row.name)).strip()[:100] or row.name
+        try:
+            price = max(0, int(payload.get("price", row.price)))
+            stock = int(payload.get("stock", row.stock))
+        except (TypeError, ValueError):
+            return jsonify(error="Price and stock must be valid numbers."), 400
+        duplicate = db.query(ShopItem).filter(ShopItem.name == name, ShopItem.id != item_id).first()
+        if duplicate:
+            return jsonify(error="An item with that name already exists."), 400
+        row.name = name; row.description = str(payload.get("description", row.description)).strip()[:4000]
+        row.price = price; row.stock = stock
+        db.commit()
+        return jsonify(status="ok")
+
+
+@mobile_api.delete("/admin/shop/<int:item_id>")
+@_token_user
+def mobile_admin_shop_delete(item_id):
+    if int(request.woods_user_id) != int(OWNER_ID):
+        return jsonify(error="Owner access required."), 403
+    with SessionLocal() as db:
+        row = db.get(ShopItem, item_id)
+        if row:
+            db.delete(row); db.commit()
+        return jsonify(status="ok")
+
+
+@mobile_api.post("/admin/premium")
+@_token_user
+def mobile_admin_premium():
+    if int(request.woods_user_id) != int(OWNER_ID):
+        return jsonify(error="Owner access required."), 403
+    payload = request.get_json(silent=True) or {}
+    try:
+        uid = int(str(payload.get("user_id", "")).strip())
+        days = max(1, int(payload.get("days", 30)))
+    except (TypeError, ValueError):
+        return jsonify(error="Discord user ID and duration must be valid."), 400
+    with SessionLocal() as db:
+        row = db.get(PremiumUser, uid)
+        now = datetime.now(timezone.utc)
+        if row and row.expires_at:
+            start = _utc(row.expires_at)
+            if start < now: start = now
+            row.expires_at = start + timedelta(days=days)
+        elif row:
+            row.expires_at = now + timedelta(days=days)
+        else:
+            db.add(PremiumUser(user_id=uid, expires_at=now + timedelta(days=days)))
+        db.commit()
+    return jsonify(status="ok", user_id=str(uid), days=days)
+
+
 @mobile_api.post("/admin/notifications")
 @_token_user
 def mobile_admin_notification_create():
