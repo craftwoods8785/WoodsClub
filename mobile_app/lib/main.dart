@@ -127,38 +127,59 @@ class _HomeState extends State<HomePage>{
   int tab=0;Map<String,dynamic>? feed;Map<String,dynamic>? servers;Map<String,dynamic>? leaderboard;bool loading=false;
   @override void initState(){super.initState();load();_push();}
   Future<void> _push()async{
-    // Notification display setup must never block FCM token registration.
-    try{await initLocalNotifications(requestPermission:true);}catch(_){}
+    // FCM token registration must not depend on Android notification permission.
+    // Android can issue a valid FCM token even when notifications are denied.
+    try{await initLocalNotifications(requestPermission:true);}catch(e){
+      debugPrint('WoodsClub notifications init failed: $e');
+    }
 
     try{
       await FirebaseMessaging.instance.setAutoInitEnabled(true);
       final settings=await FirebaseMessaging.instance.requestPermission(
         alert:true,badge:true,sound:true,
       );
-      final allowed=settings.authorizationStatus==AuthorizationStatus.authorized||
-          settings.authorizationStatus==AuthorizationStatus.provisional;
+      debugPrint('WoodsClub notification authorization: ${settings.authorizationStatus}');
 
-      if(allowed){
-        String? token;
-        for(int attempt=0;attempt<3 && token==null;attempt++){
-          try{
-            token=await FirebaseMessaging.instance.getToken();
-          }catch(_){
-            if(attempt<2)await Future.delayed(Duration(seconds:attempt+1));
-          }
+      // Always register the FCM token. Notification permission controls whether
+      // Android may display alerts; it must not prevent device registration.
+      String? token;
+      for(int attempt=0;attempt<3 && token==null;attempt++){
+        try{
+          token=await FirebaseMessaging.instance.getToken();
+        }catch(e){
+          debugPrint('WoodsClub FCM getToken attempt ${attempt+1} failed: $e');
+          if(attempt<2)await Future.delayed(Duration(seconds:attempt+1));
         }
-        if(token!=null&&token!.isNotEmpty){
-          await widget.api.registerDevice(token!,'1.2.0+5');
-        }
-        FirebaseMessaging.instance.onTokenRefresh.listen((x)async{
-          if(x.isEmpty)return;
-          try{await widget.api.registerDevice(x,'1.2.0+5');}catch(_){}
-        });
       }
-    }catch(_){}
+
+      if(token!=null&&token!.isNotEmpty){
+        try{
+          await widget.api.registerDevice(token!,'1.2.0+5');
+          debugPrint('WoodsClub FCM device registration succeeded.');
+        }catch(e){
+          debugPrint('WoodsClub FCM device registration failed: $e');
+        }
+      }else{
+        debugPrint('WoodsClub FCM getToken returned no token.');
+      }
+
+      FirebaseMessaging.instance.onTokenRefresh.listen((x)async{
+        if(x.isEmpty)return;
+        try{
+          await widget.api.registerDevice(x,'1.2.0+5');
+          debugPrint('WoodsClub FCM token refresh registration succeeded.');
+        }catch(e){
+          debugPrint('WoodsClub FCM token refresh registration failed: $e');
+        }
+      });
+    }catch(e){
+      debugPrint('WoodsClub FCM setup failed: $e');
+    }
 
     FirebaseMessaging.onMessage.listen((m)async{
-      try{await showWoodsNotification(m);}catch(_){}
+      try{await showWoodsNotification(m);}catch(e){
+        debugPrint('WoodsClub foreground notification display failed: $e');
+      }
       await load();
     });
     FirebaseMessaging.onMessageOpenedApp.listen((_)=>load());
