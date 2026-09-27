@@ -1,7 +1,7 @@
 name: woodsclub
 description: WoodsClub — premium Discord community companion app.
 publish_to: "none"
-version: 1.2.0+2
+version: 1.2.0+3
 
 environment:
   sdk: ">=3.12.0 <4.0.0"
