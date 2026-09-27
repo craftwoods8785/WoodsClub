@@ -487,3 +487,33 @@ body.page-main-server-leaderboard .wc-auth-layout{display:block}
   .wc-level-copy>div:first-child{display:block}
   .wc-level-copy span{display:block;margin-top:2px}
 }
+
+
+.wc-download-section{padding-top:8px!important;padding-bottom:28px!important}
+.wc-download-card{
+  display:flex;align-items:center;justify-content:space-between;gap:28px;
+  padding:26px clamp(18px,3vw,36px);border-radius:16px;
+  border:1px solid rgba(224,177,78,.25);
+  background:
+    linear-gradient(105deg,rgba(8,17,29,.95),rgba(9,17,27,.78)),
+    radial-gradient(circle at 82% 50%,rgba(225,177,70,.12),transparent 38%);
+  box-shadow:0 20px 70px rgba(0,0,0,.28);
+}
+.wc-download-card h2{margin:7px 0 7px;font-size:clamp(24px,3vw,34px)}
+.wc-download-card p{max-width:700px;margin:0;color:#7f8c9d;font-size:10px;line-height:1.7}
+.wc-download-btn{white-space:nowrap;min-width:190px;justify-content:center}
+.wc-apk-admin-card{grid-column:1/-1}
+.admin-muted{color:#718092;font-size:9px;line-height:1.6;margin:0 0 15px}
+.wc-apk-current{
+  display:flex;align-items:center;gap:12px;flex-wrap:wrap;
+  padding:12px 14px;margin-bottom:15px;border-radius:9px;
+  background:rgba(224,177,78,.055);border:1px solid rgba(224,177,78,.16)
+}
+.wc-apk-current strong{font-size:10px;color:#ead39a}
+.wc-apk-current span{font-size:8px;color:#718092}
+.wc-apk-current a{margin-left:auto;color:#dcb65c;font-size:8px;text-decoration:none}
+@media(max-width:700px){
+ .wc-download-card{flex-direction:column;align-items:flex-start}
+ .wc-download-btn{width:100%}
+ .wc-apk-current a{margin-left:0}
+}
