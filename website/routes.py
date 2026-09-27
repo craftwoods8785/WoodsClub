@@ -9,7 +9,7 @@ from flask import Blueprint, render_template, redirect, url_for, session, reques
 from shared.config import *
 from shared.branding import BRAND, TAGLINE, FOOTER
 from shared.features import FEATURES
-from database.core import SessionLocal, engine
+from database.core import SessionLocal
 from database.models import *
 from .notifications import create_notification
 
@@ -25,13 +25,6 @@ def login_required(view):
 bp = Blueprint("main", __name__)
 log = logging.getLogger("woodsclub.website")
 DISCORD_API = "https://discord.com/api/v10"
-
-
-def _ensure_apk_table():
-    # The website service does not necessarily run full DB initialization on
-    # startup. Create only the new APK table if this deployment is using an
-    # existing production database that predates the APK feature.
-    APKRelease.__table__.create(bind=engine, checkfirst=True)
 
 
 def csrf_token():
@@ -246,23 +239,6 @@ def callback():
 @bp.get("/logout")
 def logout():
     session.clear(); return redirect(url_for("main.home"))
-
-
-@bp.get("/download/woodsclub")
-def download_woodsclub():
-    _ensure_apk_table()
-    from flask import send_file
-    from io import BytesIO
-    with SessionLocal() as db:
-        release = db.query(APKRelease).order_by(APKRelease.created_at.desc(), APKRelease.id.desc()).first()
-        if not release:
-            return "Woods Club APK is not available yet.", 404
-        return send_file(
-            BytesIO(release.file_data),
-            mimetype=release.mime_type or "application/vnd.android.package-archive",
-            as_attachment=True,
-            download_name=release.filename or "WoodsClub.apk",
-        )
 
 
 @bp.get("/dashboard")
@@ -1033,48 +1009,9 @@ def admin():
     r=require_login()
     if r:return r
     if int(current_user()["id"]) != OWNER_ID: abort(403)
-    _ensure_apk_table()
     with SessionLocal() as db:
         users=db.query(User).count(); premium=db.query(PremiumUser).count(); accounts=db.query(EconomyAccount).count(); items=db.query(ShopItem).order_by(ShopItem.name).all(); balance=sum(x.balance for x in db.query(EconomyAccount).all())
-        apk_release=db.query(APKRelease).order_by(APKRelease.created_at.desc(), APKRelease.id.desc()).first()
-    return render_template("admin.html", **base_context(users=users,premium_count=premium,accounts=accounts,items=items,total_balance=balance,apk_release=apk_release))
-
-
-@bp.post("/admin/apk")
-def admin_apk_upload():
-    r=require_login()
-    if r:return r
-    if int(current_user()["id"]) != OWNER_ID: abort(403)
-    if request.form.get("csrf") != csrf_token(): abort(400)
-    _ensure_apk_table()
-    uploaded=request.files.get("apk")
-    version=request.form.get("version","latest").strip()[:80] or "latest"
-    if not uploaded or not uploaded.filename:
-        flash("Please select an APK file.", "error")
-        return redirect(url_for("main.admin"))
-    filename=uploaded.filename.strip().replace("\\","/").split("/")[-1]
-    if not filename.lower().endswith(".apk"):
-        flash("Only .apk files are accepted.", "error")
-        return redirect(url_for("main.admin"))
-    data=uploaded.read()
-    if not data:
-        flash("The selected APK is empty.", "error")
-        return redirect(url_for("main.admin"))
-    if len(data) > 100 * 1024 * 1024:
-        flash("APK is too large. Maximum size is 100 MB.", "error")
-        return redirect(url_for("main.admin"))
-    with SessionLocal() as db:
-        db.add(APKRelease(
-            filename=filename,
-            version=version,
-            mime_type="application/vnd.android.package-archive",
-            file_data=data,
-            file_size=len(data),
-            uploaded_by=int(current_user()["id"]),
-        ))
-        db.commit()
-    flash("Woods Club APK uploaded successfully. The public download button now uses this APK.", "success")
-    return redirect(url_for("main.admin"))
+    return render_template("admin.html", **base_context(users=users,premium_count=premium,accounts=accounts,items=items,total_balance=balance))
 
 
 @bp.get("/admin/notifications")
