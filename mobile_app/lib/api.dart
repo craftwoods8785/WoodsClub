@@ -34,6 +34,10 @@ class WoodsApi {
   Future<Map<String,dynamic>> me()=>_request('/me');
   Future<Map<String,dynamic>> admin()=>_request('/admin');
   Future<Map<String,dynamic>> adminSendNotification(String audience,String title,String message,{String actionUrl=''})=>_request('/admin/notifications',method:'POST',body:{'audience':audience,'title':title,'message':message,'action_url':actionUrl});
+  Future<Map<String,dynamic>> adminShopCreate(String name,String description,int price,int stock)=>_request('/admin/shop',method:'POST',body:{'name':name,'description':description,'price':price,'stock':stock});
+  Future<Map<String,dynamic>> adminShopEdit(int id,String name,String description,int price,int stock)=>_request('/admin/shop/$id',method:'PUT',body:{'name':name,'description':description,'price':price,'stock':stock});
+  Future<void> adminShopDelete(int id)async{await _request('/admin/shop/$id',method:'DELETE');}
+  Future<Map<String,dynamic>> adminGrantPremium(String userId,int days)=>_request('/admin/premium',method:'POST',body:{'user_id':userId,'days':days});
   Future<Map<String,dynamic>> servers()=>_request('/servers');
   Future<Map<String,dynamic>> server(int id)=>_request('/servers/$id');
   Future<Map<String,dynamic>> members(int id)=>_request('/servers/$id/members');
