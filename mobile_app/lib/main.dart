@@ -465,11 +465,27 @@ class _OwnerAdminState extends State<OwnerAdminPage>{
   Map<String,dynamic>? data;
   String audience='all';
   final title=TextEditingController(),message=TextEditingController(),action=TextEditingController();
-  bool sending=false;
+  final shopName=TextEditingController(),shopDescription=TextEditingController(),shopPrice=TextEditingController(text:'0'),shopStock=TextEditingController(text:'-1');
+  final premiumUser=TextEditingController(),premiumDays=TextEditingController(text:'30');
+  bool sending=false,shopBusy=false,premiumBusy=false;
+
   @override void initState(){super.initState();load();}
-  Future<void> load()async{try{data=await widget.api.admin();}catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}if(mounted)setState((){});}
+  @override void dispose(){
+    title.dispose();message.dispose();action.dispose();
+    shopName.dispose();shopDescription.dispose();shopPrice.dispose();shopStock.dispose();
+    premiumUser.dispose();premiumDays.dispose();super.dispose();
+  }
+
+  Future<void> load()async{
+    try{data=await widget.api.admin();}
+    catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
+    if(mounted)setState((){});
+  }
+
   Future<void> send()async{
-    if(title.text.trim().isEmpty||message.text.trim().isEmpty){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Enter a notification title and message.')));return;}
+    if(title.text.trim().isEmpty||message.text.trim().isEmpty){
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Enter a notification title and message.')));return;
+    }
     setState(()=>sending=true);
     try{
       final r=await widget.api.adminSendNotification(audience,title.text.trim(),message.text.trim(),actionUrl:action.text.trim());
@@ -478,46 +494,154 @@ class _OwnerAdminState extends State<OwnerAdminPage>{
     }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
     finally{if(mounted)setState(()=>sending=false);}
   }
+
+  Future<void> addShopItem()async{
+    final name=shopName.text.trim();
+    if(name.isEmpty){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Item name is required.')));return;}
+    final price=int.tryParse(shopPrice.text.trim()),stock=int.tryParse(shopStock.text.trim());
+    if(price==null||stock==null||price<0){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Enter valid price and stock.')));return;}
+    setState(()=>shopBusy=true);
+    try{
+      await widget.api.adminShopCreate(name,shopDescription.text.trim(),price,stock);
+      shopName.clear();shopDescription.clear();shopPrice.text='0';shopStock.text='-1';
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Global item created.')));
+      await load();
+    }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
+    finally{if(mounted)setState(()=>shopBusy=false);}
+  }
+
+  Future<void> editShopItem(Map<String,dynamic> item)async{
+    final name=TextEditingController(text:'${item['name']??''}');
+    final desc=TextEditingController(text:'${item['description']??''}');
+    final price=TextEditingController(text:'${item['price']??0}');
+    final stock=TextEditingController(text:'${item['stock']??-1}');
+    try{
+      final ok=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(
+        title:const Text('Edit Global Item'),
+        content:SingleChildScrollView(child:Column(children:[
+          TextField(controller:name,decoration:const InputDecoration(labelText:'Name')),
+          TextField(controller:desc,maxLines:3,decoration:const InputDecoration(labelText:'Description')),
+          TextField(controller:price,keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Price')),
+          TextField(controller:stock,keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Stock (-1 unlimited)')),
+        ])),
+        actions:[
+          TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('Cancel')),
+          FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Save')),
+        ],
+      ));
+      if(ok!=true)return;
+      final p=int.tryParse(price.text.trim()),s=int.tryParse(stock.text.trim());
+      if(name.text.trim().isEmpty||p==null||s==null||p<0){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Enter valid item data.')));return;}
+      setState(()=>shopBusy=true);
+      await widget.api.adminShopEdit(int.parse('${item['id']}'),name.text.trim(),desc.text.trim(),p,s);
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Global item updated.')));
+      await load();
+    }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
+    finally{name.dispose();desc.dispose();price.dispose();stock.dispose();if(mounted)setState(()=>shopBusy=false);}
+  }
+
+  Future<void> deleteShopItem(Map<String,dynamic> item)async{
+    final ok=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(
+      title:const Text('Remove Global Item?'),
+      content:Text('Remove ${item['name']??'this item'} from the global shop?'),
+      actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Remove'))],
+    ));
+    if(ok!=true)return;
+    setState(()=>shopBusy=true);
+    try{await widget.api.adminShopDelete(int.parse('${item['id']}'));if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Global item removed.')));await load();}
+    catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
+    finally{if(mounted)setState(()=>shopBusy=false);}
+  }
+
+  Future<void> grantPremium()async{
+    final uid=premiumUser.text.trim(),days=int.tryParse(premiumDays.text.trim());
+    if(uid.isEmpty||int.tryParse(uid)==null||days==null||days<1){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Enter a valid Discord user ID and duration.')));return;}
+    setState(()=>premiumBusy=true);
+    try{
+      await widget.api.adminGrantPremium(uid,days);
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Premium granted / extended.')));
+      premiumUser.clear();premiumDays.text='30';await load();
+    }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
+    finally{if(mounted)setState(()=>premiumBusy=false);}
+  }
+
   @override Widget build(BuildContext c){
     final list=(data?['notifications']as List?)?.cast<Map<String,dynamic>>()??[];
+    final shop=(data?['shop']as List?)?.cast<Map<String,dynamic>>()??[];
     return Scaffold(appBar:AppBar(title:const Text('Owner Admin Panel')),body:ListView(padding:const EdgeInsets.all(18),children:[
-      const Text('Global Control',style:TextStyle(fontSize:30,fontWeight:FontWeight.w900)),const SizedBox(height:7),
-      const Text('Owner-only WoodsClub mobile administration.',style:TextStyle(color:Colors.white54)),
+      const Text('WOODSCLUB OWNER PANEL',style:TextStyle(fontSize:28,fontWeight:FontWeight.w900)),const SizedBox(height:7),
+      const Text('Global control. This area affects WoodsClub globally.',style:TextStyle(color:Colors.white54)),
+      const SizedBox(height:6),const Text('OWNER VERIFIED',style:TextStyle(color:gold,fontWeight:FontWeight.w800,fontSize:12)),
       const SizedBox(height:18),
       Row(children:[
-        Expanded(child:adminStat(c,'Users','${data?['users']??0}')),
-        const SizedBox(width:10),Expanded(child:adminStat(c,'Premium','${data?['premium_users']??0}')),
+        Expanded(child:adminStat(c,'USERS','${data?['users']??0}')),
+        const SizedBox(width:10),Expanded(child:adminStat(c,'PREMIUM RECORDS','${data?['premium_users']??0}')),
       ]),
+      const SizedBox(height:10),
       Row(children:[
-        Expanded(child:adminStat(c,'Devices','${data?['installed_devices']??0}')),
-        const SizedBox(width:10),Expanded(child:adminStat(c,'Alerts','${list.length}')),
+        Expanded(child:adminStat(c,'GLOBAL ACCOUNTS','${data?['global_accounts']??0}')),
+        const SizedBox(width:10),Expanded(child:adminStat(c,'TOTAL CIRCULATION','${data?['total_circulation']??0} WC')),
       ]),
       const SizedBox(height:18),
       glass(c,Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-        const Text('Send Notification',style:TextStyle(fontSize:20,fontWeight:FontWeight.w800)),const SizedBox(height:12),
+        const Text('GLOBAL SHOP',style:TextStyle(fontSize:21,fontWeight:FontWeight.w900)),const SizedBox(height:5),
+        const Text('Owner-controlled inventory',style:TextStyle(color:Colors.white54)),
+        const SizedBox(height:14),
+        for(final item in shop)Padding(padding:const EdgeInsets.only(bottom:9),child:Container(padding:const EdgeInsets.all(12),decoration:BoxDecoration(borderRadius:BorderRadius.circular(16),border:Border.all(color:Colors.white10)),child:Row(children:[
+          Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Text(item['name']??'',style:const TextStyle(fontWeight:FontWeight.w800)),
+            const SizedBox(height:3),Text('${item['price']??0} WC • Stock ${item['stock']??-1}',style:const TextStyle(color:Colors.white54,fontSize:12)),
+            if((item['description']??'').toString().isNotEmpty)Text(item['description']??'',style:const TextStyle(color:Colors.white38,fontSize:11)),
+          ])),
+          IconButton(onPressed:shopBusy?null:()=>editShopItem(item),icon:const Icon(Icons.edit_outlined)),
+          IconButton(onPressed:shopBusy?null:()=>deleteShopItem(item),icon:const Icon(Icons.delete_outline)),
+        ]))),
+        const Divider(height:22),
+        const Text('Add global item',style:TextStyle(fontWeight:FontWeight.w800)),
+        const SizedBox(height:8),
+        TextField(controller:shopName,decoration:const InputDecoration(labelText:'Name')),
+        const SizedBox(height:8),TextField(controller:shopDescription,maxLines:2,decoration:const InputDecoration(labelText:'Description')),
+        const SizedBox(height:8),
+        Row(children:[Expanded(child:TextField(controller:shopPrice,keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Price'))),const SizedBox(width:10),Expanded(child:TextField(controller:shopStock,keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Stock (-1 unlimited)')))]),
+        const SizedBox(height:12),
+        SizedBox(width:double.infinity,height:48,child:FilledButton(onPressed:shopBusy?null:addShopItem,child:const Text('Add global item'))),
+      ])),
+      const SizedBox(height:18),
+      glass(c,Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        const Text('PREMIUM',style:TextStyle(fontSize:21,fontWeight:FontWeight.w900)),const SizedBox(height:5),
+        const Text('Grant / extend user-based Premium',style:TextStyle(color:Colors.white54)),
+        const SizedBox(height:12),
+        TextField(controller:premiumUser,keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Discord user ID')),
+        const SizedBox(height:8),TextField(controller:premiumDays,keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Duration in days')),
+        const SizedBox(height:12),
+        SizedBox(width:double.infinity,height:48,child:FilledButton(onPressed:premiumBusy?null:grantPremium,child:const Text('Grant / extend Premium'))),
+        const SizedBox(height:8),const Text('Protected system • Server admins cannot grant themselves Premium or modify the global shop.',style:TextStyle(color:Colors.white30,fontSize:11)),
+      ])),
+      const SizedBox(height:22),
+      glass(c,Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        const Text('NOTIFICATION STUDIO',style:TextStyle(fontSize:21,fontWeight:FontWeight.w900)),const SizedBox(height:5),
+        const Text('Global push and in-app announcements.',style:TextStyle(color:Colors.white54)),const SizedBox(height:12),
         DropdownButtonFormField<String>(value:audience,decoration:const InputDecoration(labelText:'Audience'),items:const[
           DropdownMenuItem(value:'all',child:Text('All Users')),
           DropdownMenuItem(value:'premium',child:Text('Premium Users')),
           DropdownMenuItem(value:'free',child:Text('Free Users')),
         ],onChanged:(v)=>setState(()=>audience=v??'all')),
-        const SizedBox(height:10),
-        TextField(controller:title,decoration:const InputDecoration(labelText:'Notification title')),
-        const SizedBox(height:10),
-        TextField(controller:message,maxLines:5,decoration:const InputDecoration(labelText:'Notification message')),
-        const SizedBox(height:10),
-        TextField(controller:action,decoration:const InputDecoration(labelText:'Action URL (optional)')),
-        const SizedBox(height:14),
-        SizedBox(width:double.infinity,height:52,child:FilledButton(onPressed:sending?null:send,child:sending?const CircularProgressIndicator():const Text('Send notification',style:TextStyle(fontWeight:FontWeight.w800))))
+        const SizedBox(height:10),TextField(controller:title,decoration:const InputDecoration(labelText:'Notification title')),
+        const SizedBox(height:10),TextField(controller:message,maxLines:5,decoration:const InputDecoration(labelText:'Notification message')),
+        const SizedBox(height:10),TextField(controller:action,decoration:const InputDecoration(labelText:'Action URL (optional)')),
+        const SizedBox(height:14),SizedBox(width:double.infinity,height:52,child:FilledButton(onPressed:sending?null:send,child:sending?const CircularProgressIndicator():const Text('Send notification',style:TextStyle(fontWeight:FontWeight.w800))))
       ])),
       const SizedBox(height:22),const Text('Notification History',style:TextStyle(fontSize:20,fontWeight:FontWeight.w800)),const SizedBox(height:10),
       for(final n in list)Padding(padding:const EdgeInsets.only(bottom:10),child:glass(c,Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         Row(children:[Expanded(child:Text(n['title']??'',style:const TextStyle(fontWeight:FontWeight.w800))),Text((n['audience']??'all').toString().toUpperCase(),style:const TextStyle(color:gold,fontSize:10,fontWeight:FontWeight.w800))]),
-        const SizedBox(height:6),Text(n['message']??'',style:const TextStyle(color:Colors.white60,height:1.35)),
-        const SizedBox(height:6),Text(n['created_at']??'',style:const TextStyle(color:Colors.white30,fontSize:11)),
+        const SizedBox(height:6),Text(n['message']??'',style:const TextStyle(color:Colors.white60,height:1.35)),const SizedBox(height:6),Text(n['created_at']??'',style:const TextStyle(color:Colors.white30,fontSize:11)),
       ])))
     ]));
   }
-  Widget adminStat(BuildContext c,String a,String b)=>glass(c,Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(a,style:const TextStyle(color:Colors.white54,fontSize:11)),const SizedBox(height:5),Text(b,style:const TextStyle(fontSize:20,fontWeight:FontWeight.w900))]));
+
+  Widget adminStat(BuildContext c,String a,String b)=>glass(c,Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    Text(a,style:const TextStyle(color:Colors.white54,fontSize:11)),const SizedBox(height:5),Text(b,style:const TextStyle(fontSize:20,fontWeight:FontWeight.w900))
+  ]));
 }
 
 class NotificationView extends StatelessWidget{final WoodsApi api;final Map<String,dynamic>? feed;final Future<void> Function() onReload;const NotificationView({super.key,required this.api,required this.feed,required this.onReload});@override Widget build(BuildContext c){final list=(feed?['notifications']as List?)?.cast<Map<String,dynamic>>()??[];return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Notification Center',style:TextStyle(fontSize:30,fontWeight:FontWeight.w900)),Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[Text('${feed?['unread_count']??0} unread',style:const TextStyle(color:Colors.white54)),TextButton(onPressed:()async{await api.readAll();await onReload();},child:const Text('Mark all read'))]),for(final n in list)Padding(padding:const EdgeInsets.only(bottom:10),child:InkWell(onTap:()async{await api.readNotification(n['id']);await onReload();},child:glass(c,Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(n['title']??'',style:const TextStyle(fontWeight:FontWeight.w800,fontSize:16)),const SizedBox(height:5),Text(n['message']??'',style:const TextStyle(color:Colors.white54,height:1.35)),const SizedBox(height:7),Text(n['created_at']??'',style:const TextStyle(color:Colors.white30,fontSize:11))]))))]);}}
