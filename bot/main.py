@@ -80,11 +80,14 @@ ACHIEVEMENT_DEFS=[("first_steps","First Steps","Send your first WoodsClub messag
 def _award_phase1_xp_sync(user_id):
     now=datetime.now(timezone.utc).timestamp()
     if now-_phase1_last.get(user_id,0)<PHASE1_XP_COOLDOWN:
-        return
+        return None
     _phase1_last[user_id]=now
     with SessionLocal() as db:
         p=db.get(PlayerProgress,user_id) or PlayerProgress(user_id=user_id)
-        db.add(p); p.xp = (p.xp or 0) + 10; p.messages = (p.messages or 0) + 1; p.level=max(1,1+p.xp//100)
+        db.add(p)
+        old_level=max(1,int(p.level or 1))
+        p.xp=(p.xp or 0)+10
+        p.messages=(p.messages or 0)+1
         for ach in db.query(Achievement).all():
             if db.query(UserAchievement).filter_by(user_id=user_id,achievement_id=ach.id).first(): continue
             ok=((ach.code=="first_steps" and p.messages>=1) or (ach.code=="woods_explorer" and p.xp>=100) or (ach.code=="woods_member" and p.messages>=7) or (ach.code=="active_member" and p.messages>=100) or (ach.code=="community_builder" and p.xp>=500) or (ach.code=="woods_warrior" and p.level>=10) or (ach.code=="woods_legend" and p.level>=25) or (ach.code=="forest_master" and p.xp>=10000))
@@ -99,12 +102,162 @@ def _award_phase1_xp_sync(user_id):
                     continue
                 p.xp+=ach.xp_reward
                 if ach.coin_reward: account(db,user_id).balance+=ach.coin_reward
+        p.level=max(1,1+p.xp//100)
+        new_level=int(p.level)
+        level_reward=sum(100*level for level in range(old_level+1,new_level+1))
+        if level_reward:
+            account(db,user_id).balance+=level_reward
         db.commit()
+    return old_level,new_level,level_reward
 
 
 async def award_phase1_xp(message):
     # SQLAlchemy is synchronous; run progression work off the Discord event loop.
-    await asyncio.to_thread(_award_phase1_xp_sync, message.author.id)
+    result=await asyncio.to_thread(_award_phase1_xp_sync, message.author.id)
+    if not result:
+        return
+    old_level,new_level,reward=result
+    if new_level<=old_level:
+        return
+    try:
+        await message.channel.send(
+            f"🌎 **Global Level Up!** {message.author.mention} reached **Level {new_level}**!\n"
+            f"💰 Global reward: **{money(reward)}**",
+            allowed_mentions=discord.AllowedMentions(users=[message.author]),
+        )
+    except discord.HTTPException:
+        log.exception("Global level-up announcement failed guild=%s channel=%s user=%s", getattr(message.guild,"id",None), getattr(message.channel,"id",None), message.author.id)
+
+
+def _premium_active_db(db,user_id):
+    row=db.get(PremiumUser,int(user_id))
+    if not row or not row.expires_at:
+        return False
+    expires=row.expires_at
+    if expires.tzinfo is None:
+        expires=expires.replace(tzinfo=timezone.utc)
+    return expires.astimezone(timezone.utc)>datetime.now(timezone.utc)
+
+
+def _server_progress_sync(guild_id,user_id,xp_delta=0,set_xp=None,set_level=None):
+    with SessionLocal() as db:
+        cfg=db.get(ServerConfig,int(guild_id))
+        if not cfg:
+            return {"error":"not_configured"}
+        data=dict(cfg.custom_data or {})
+        if not data.get("xp_enabled",True):
+            return {"error":"disabled"}
+        profile=db.get(LevelProfile,(int(guild_id),int(user_id))) or LevelProfile(guild_id=int(guild_id),user_id=int(user_id))
+        db.add(profile)
+        old_level=max(1,int(profile.level or 1))
+        if set_level is not None:
+            target=max(1,min(int(set_level),10000))
+            profile.xp=max(0,(target-1)*100)
+        elif set_xp is not None:
+            profile.xp=max(0,min(int(set_xp),1_000_000_000))
+        else:
+            profile.xp=max(0,int(profile.xp or 0)+int(xp_delta or 0))
+        profile.level=max(1,1+int(profile.xp)//100)
+        new_level=int(profile.level)
+        rewards=data.get("level_role_rewards",[])
+        if not isinstance(rewards,list):
+            rewards=[]
+        premium=_premium_active_db(db,data.get("levels_manager_id") or 0)
+        active_rewards=rewards[:20 if premium else 10]
+        crossed=[]
+        if new_level>old_level:
+            for item in active_rewards:
+                if not isinstance(item,dict): continue
+                try:
+                    level=int(item.get("level",0)); role_id=int(item.get("role_id",0))
+                except (TypeError,ValueError):
+                    continue
+                if role_id and old_level<level<=new_level:
+                    crossed.append(role_id)
+        channel_id=data.get("level_channel")
+        try: channel_id=int(channel_id) if channel_id else None
+        except (TypeError,ValueError): channel_id=None
+        template=str(data.get("level_message") or "🎉 {mention} reached **Level {level}** in {server}!")
+        dm=bool(premium and data.get("level_dm"))
+        db.commit()
+    return {"old_level":old_level,"new_level":new_level,"xp":int(profile.xp),"role_ids":crossed,"channel_id":channel_id,"message":template,"dm":dm,"premium":premium}
+
+
+def _server_progress_from_message_sync(guild_id,user_id):
+    with SessionLocal() as db:
+        cfg=db.get(ServerConfig,int(guild_id))
+        if not cfg:
+            return None
+        data=dict(cfg.custom_data or {})
+        if not data.get("xp_enabled",True):
+            return None
+        profile=db.get(LevelProfile,(int(guild_id),int(user_id))) or LevelProfile(guild_id=int(guild_id),user_id=int(user_id))
+        db.add(profile)
+        old_level=max(1,int(profile.level or 1))
+        profile.xp=max(0,int(profile.xp or 0)+max(1,min(int(data.get("xp_per_message",10)),1000)))
+        profile.messages=int(profile.messages or 0)+1
+        profile.level=max(1,1+profile.xp//100)
+        new_level=int(profile.level)
+        rewards=data.get("level_role_rewards",[])
+        if not isinstance(rewards,list): rewards=[]
+        premium=_premium_active_db(db,data.get("levels_manager_id") or 0)
+        active_rewards=rewards[:20 if premium else 10]
+        crossed=[]
+        if new_level>old_level:
+            for item in active_rewards:
+                if not isinstance(item,dict): continue
+                try:
+                    level=int(item.get("level",0)); role_id=int(item.get("role_id",0))
+                except (TypeError,ValueError):
+                    continue
+                if role_id and old_level<level<=new_level: crossed.append(role_id)
+        channel_id=data.get("level_channel")
+        try: channel_id=int(channel_id) if channel_id else None
+        except (TypeError,ValueError): channel_id=None
+        template=str(data.get("level_message") or "🎉 {mention} reached **Level {level}** in {server}!")
+        dm=bool(premium and data.get("level_dm"))
+        db.commit()
+    return {"old_level":old_level,"new_level":new_level,"role_ids":crossed,"channel_id":channel_id,"message":template,"dm":dm}
+
+
+async def _announce_server_level(message,result):
+    if not result or result.get("new_level",0)<=result.get("old_level",0):
+        return
+    guild=message.guild
+    member=message.author
+    assigned=[]
+    for role_id in result.get("role_ids",[]):
+        role=guild.get_role(int(role_id))
+        if role and role.is_assignable() and role not in member.roles:
+            try:
+                await member.add_roles(role,reason=f"WoodsClub level {result['new_level']} reward")
+                assigned.append(role)
+            except (discord.Forbidden,discord.HTTPException):
+                log.warning("Level role reward failed guild=%s user=%s role=%s",guild.id,member.id,role_id)
+    text=result.get("message") or "🎉 {mention} reached **Level {level}** in {server}!"
+    text=(text.replace("{mention}",member.mention)
+              .replace("{user}",member.display_name)
+              .replace("{server}",guild.name)
+              .replace("{level}",str(result["new_level"]))
+              .replace("{xp}",str(result.get("xp",0))))
+    channel=guild.get_channel(result.get("channel_id")) or message.channel
+    try:
+        await channel.send(text,allowed_mentions=discord.AllowedMentions(users=[member]))
+    except discord.HTTPException:
+        log.exception("Server level-up announcement failed guild=%s channel=%s user=%s",guild.id,getattr(channel,"id",None),member.id)
+    if result.get("dm"):
+        try:
+            await member.send(text)
+        except (discord.Forbidden,discord.HTTPException):
+            pass
+
+
+async def award_server_xp(message):
+    if not message.guild:
+        return
+    result=await asyncio.to_thread(_server_progress_from_message_sync,message.guild.id,message.author.id)
+    if result:
+        await _announce_server_level(message,result)
 
 def money(n): return f"{n:,} WC"
 
@@ -1095,6 +1248,74 @@ async def inventory(interaction):
         rows=db.query(InventoryItem).filter_by(user_id=interaction.user.id).all(); items={x.id:x for x in db.query(ShopItem).all()}
     if not rows:return await send_interaction(interaction,"Your global inventory is empty.")
     await send_interaction(interaction,"🎒 **Global Inventory**\n"+"\n".join(f"• {items[r.item_id].name} × {r.quantity}" for r in rows if r.item_id in items))
+
+level_group=app_commands.Group(name="level",description="Manage server levels and XP")
+level_xp_group=app_commands.Group(name="xp",description="Manage server XP")
+level_group.add_command(level_xp_group)
+bot.tree.add_command(level_group)
+
+set_group=app_commands.Group(name="set",description="Set WoodsClub server values")
+bot.tree.add_command(set_group)
+
+
+async def level_manager_check(interaction):
+    if not interaction.guild or not isinstance(interaction.user,discord.Member) or not (interaction.user.guild_permissions.manage_guild or interaction.user.guild_permissions.administrator):
+        await send_interaction(interaction,"🔒 You need Manage Server or Administrator permission.",ephemeral=True)
+        return False
+    return True
+
+
+async def _run_server_progress_command(interaction,member,**kwargs):
+    if not await level_manager_check(interaction): return
+    result=await asyncio.to_thread(_server_progress_sync,interaction.guild.id,member.id,**kwargs)
+    if result.get("error")=="disabled":
+        return await send_interaction(interaction,"⚠️ Server Levels are disabled. Enable Levels & XP from the WoodsClub website first.",ephemeral=True)
+    if result.get("error"):
+        return await send_interaction(interaction,"⚠️ Server Levels are not configured yet. Enable them from the WoodsClub website first.",ephemeral=True)
+    if result.get("new_level",0)>result.get("old_level",0):
+        await _announce_server_level(interaction,result)
+    await send_interaction(interaction,f"✅ {member.mention} is now **Level {result['new_level']}** with **{result.get('xp',0):,} XP**.",ephemeral=True)
+
+
+@level_xp_group.command(name="add",description="Add server XP to a member")
+@app_commands.describe(member="Member receiving XP",amount="XP to add")
+@guild_only()
+async def level_xp_add(interaction,member:discord.Member,amount:int):
+    if amount<=0 or amount>1_000_000_000:
+        return await send_interaction(interaction,"XP amount must be between 1 and 1,000,000,000.",ephemeral=True)
+    await interaction.response.defer(ephemeral=True)
+    await _run_server_progress_command(interaction,member,xp_delta=amount)
+
+
+@level_xp_group.command(name="set",description="Set a member's server XP")
+@app_commands.describe(member="Member whose XP is changed",amount="New server XP")
+@guild_only()
+async def level_xp_set(interaction,member:discord.Member,amount:int):
+    if amount<0 or amount>1_000_000_000:
+        return await send_interaction(interaction,"XP must be between 0 and 1,000,000,000.",ephemeral=True)
+    await interaction.response.defer(ephemeral=True)
+    await _run_server_progress_command(interaction,member,set_xp=amount)
+
+
+@set_group.command(name="level",description="Set a member's server level")
+@app_commands.describe(member="Member whose level is changed",level="New server level")
+@guild_only()
+async def set_level(interaction,member:discord.Member,level:int):
+    if level<1 or level>10000:
+        return await send_interaction(interaction,"Level must be between 1 and 10,000.",ephemeral=True)
+    await interaction.response.defer(ephemeral=True)
+    await _run_server_progress_command(interaction,member,set_level=level)
+
+
+@bot.tree.command(name="level-leaderboard",description="View the server XP level leaderboard")
+@guild_only()
+async def level_leaderboard(interaction):
+    await interaction.response.defer()
+    with SessionLocal() as db:
+        rows=db.query(LevelProfile).filter_by(guild_id=interaction.guild.id).order_by(LevelProfile.level.desc(),LevelProfile.xp.desc(),LevelProfile.user_id.asc()).limit(10).all()
+    if not rows:return await send_interaction(interaction,"No server XP data yet.")
+    await send_interaction(interaction,"🏆 **Server Level Leaderboard**\n" + "\n".join(f"**{i}.** <@{p.user_id}> — Level {p.level} • {p.xp:,} XP" for i,p in enumerate(rows,1)))
+
 
 @bot.tree.command(name="rank",description="View your server XP rank")
 @guild_only()
