@@ -830,7 +830,66 @@ def feature(gid, feature):
                                 flash(f"Ticket panel sent to #{target.get('name', 'selected channel')}.", "success")
             elif feature == "suggestions": c.suggestion_channel=int(request.form["channel"]) if request.form.get("channel","").isdigit() else c.suggestion_channel
             elif feature == "announcements": c.announcement_channel=int(request.form["channel"]) if request.form.get("channel","").isdigit() else c.announcement_channel
-            elif feature == "levels": c.custom_data={**(c.custom_data or {}),"xp_enabled":"enabled" in request.form,"xp_per_message":max(1,int(request.form.get("xp_per_message","10")))}
+            elif feature == "levels":
+                level_data = (c.custom_data or {}).copy()
+                level_data["xp_enabled"] = "enabled" in request.form
+                try:
+                    level_data["xp_per_message"] = max(1, min(int(request.form.get("xp_per_message", "10")), 1000))
+                except (TypeError, ValueError):
+                    level_data["xp_per_message"] = 10
+
+                channel_value = request.form.get("channel", "").strip()
+                valid_channel = None
+                if channel_value.isdigit():
+                    candidate = int(channel_value)
+                    if any(int(ch.get("id", 0)) == candidate and int(ch.get("type", -1)) in (0, 5) for ch in channels):
+                        valid_channel = candidate
+                level_data["level_channel"] = valid_channel
+
+                message_text = (request.form.get("level_message", "🎉 {mention} reached **Level {level}** in {server}!") or "").strip()
+                level_data["level_message"] = message_text[:1000] or "🎉 {mention} reached **Level {level}** in {server}!"
+                level_data["levels_manager_id"] = int(current_user()["id"])
+
+                existing_rewards = level_data.get("level_role_rewards", [])
+                if not isinstance(existing_rewards, list):
+                    existing_rewards = []
+
+                reward_levels = request.form.getlist("reward_level")
+                reward_roles = request.form.getlist("reward_role")
+                parsed_rewards = []
+                role_ids = {int(role.get("id", 0)) for role in roles if str(role.get("id", "")).isdigit() and role.get("name") != "@everyone"}
+                for index in range(max(len(reward_levels), len(reward_roles))):
+                    level_value = reward_levels[index] if index < len(reward_levels) else ""
+                    role_value = reward_roles[index] if index < len(reward_roles) else ""
+                    if not str(level_value).isdigit() or not str(role_value).isdigit():
+                        continue
+                    reward_level = int(level_value)
+                    reward_role = int(role_value)
+                    if not (1 <= reward_level <= 10000) or reward_role not in role_ids:
+                        continue
+                    parsed_rewards.append({"level": reward_level, "role_id": reward_role})
+
+                # One role reward per level. Keep the most recently submitted
+                # selection when duplicate levels are present.
+                deduped = {}
+                for item in parsed_rewards:
+                    deduped[int(item["level"])] = item
+                submitted_rewards = [deduped[k] for k in sorted(deduped)]
+                reward_limit = 20 if prem else 10
+
+                if prem:
+                    level_data["level_role_rewards"] = submitted_rewards[:20]
+                    level_data["level_dm"] = "level_dm" in request.form
+                else:
+                    premium_preserved = [
+                        x for x in existing_rewards[10:]
+                        if isinstance(x, dict)
+                    ]
+                    level_data["level_role_rewards"] = submitted_rewards[:10] + premium_preserved
+                    # Premium DM configuration is retained but ignored by the bot
+                    # while the manager's Premium subscription is inactive.
+
+                c.custom_data = level_data
             elif feature == "polls": c.custom_data={**(c.custom_data or {}),"poll_channel":request.form.get("channel","")}
             elif feature == "roles": c.custom_data={**(c.custom_data or {}),"role_menu_channel":request.form.get("channel","")}
             elif feature == "ai":
