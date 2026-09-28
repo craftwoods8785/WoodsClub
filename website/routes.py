@@ -857,7 +857,7 @@ def feature(gid, feature):
                 reward_levels = request.form.getlist("reward_level")
                 reward_roles = request.form.getlist("reward_role")
                 parsed_rewards = []
-                role_ids = {int(role.get("id", 0)) for role in roles if str(role.get("id", "")).isdigit() and role.get("name") != "@everyone"}
+                role_ids = {int(role.get("id", 0)) for role in roles if str(role.get("id", "")).isdigit() and role.get("name") != "@everyone" and not role.get("managed", False)}
                 for index in range(max(len(reward_levels), len(reward_roles))):
                     level_value = reward_levels[index] if index < len(reward_levels) else ""
                     role_value = reward_roles[index] if index < len(reward_roles) else ""
