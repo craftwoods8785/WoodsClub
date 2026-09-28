@@ -222,7 +222,89 @@
 <style>
 .ticket-role-picker .role-picker-option:has(input:checked){border-color:rgba(139,92,246,.75);background:rgba(139,92,246,.14)}
 .ticket-role-picker input{accent-color:#8b5cf6}
-</style>{% elif feature in ['suggestions','announcements','polls'] %}<div class="settings-card"><div class="card-title"><div><span class="eyebrow">COMMUNITY</span><h2>{{title}}</h2></div></div><label>Channel<select name="channel"><option value="">Select a channel</option>{% for c in channels %}<option value="{{c.id}}"># {{c.name}}</option>{% endfor %}</select></label><div class="info-grid"><div><b>Website first</b><span>Configure here; bot reads the shared database.</span></div><div><b>Discord native</b><span>Actions happen inside your community.</span></div></div></div>{% elif feature=='levels' %}<div class="settings-card"><div class="card-title"><div><span class="eyebrow">PROGRESSION</span><h2>Levels & XP</h2></div></div><label class="switch-line"><input type="checkbox" name="enabled" checked><span>Enable XP tracking</span></label><label>XP per message<input type="number" min="1" max="1000" name="xp_per_message" value="{{(config.custom_data or {}).get('xp_per_message',10)}}"></label><p class="muted">XP is stored per server; the Global Economy and Global Shop remain user-based.</p></div>{% elif feature=='roles' %}<div class="settings-card"><div class="card-title"><div><span class="eyebrow">DISCORD INVENTORY</span><h2>Roles</h2></div><span class="badge">{{roles|length}} roles</span></div><div class="role-list">{% for role in roles %}<div class="role-row"><i style="--role: #{{'%06x'%role.color}}"></i><div><b>{{role.name}}</b><small>Position {{role.position}} • ID {{role.id}}</small></div></div>{% else %}<div class="empty">No roles returned. Ensure the bot is in this server and can view roles.</div>{% endfor %}</div></div>{% elif feature=='ai' %}
+</style>{% elif feature in ['suggestions','announcements','polls'] %}<div class="settings-card"><div class="card-title"><div><span class="eyebrow">COMMUNITY</span><h2>{{title}}</h2></div></div><label>Channel<select name="channel"><option value="">Select a channel</option>{% for c in channels %}<option value="{{c.id}}"># {{c.name}}</option>{% endfor %}</select></label><div class="info-grid"><div><b>Website first</b><span>Configure here; bot reads the shared database.</span></div><div><b>Discord native</b><span>Actions happen inside your community.</span></div></div></div>{% elif feature=='levels' %}
+{% set level_settings=config.custom_data or {} %}
+{% set rewards=level_settings.get('level_role_rewards',[]) %}
+{% set reward_limit=20 if premium_user else 10 %}
+<div class="settings-card">
+  <div class="card-title">
+    <div><span class="eyebrow">SERVER PROGRESSION</span><h2>⭐ Levels & XP</h2></div>
+    <span class="badge {% if premium_user %}gold{% endif %}">{% if premium_user %}PREMIUM{% else %}FREE{% endif %}</span>
+  </div>
+  <p>Server Levels are independent from the global WoodsClub level. XP is earned from messages in this server and stored per server.</p>
+  <label class="switch-line"><input type="checkbox" name="enabled" {% if level_settings.get('xp_enabled',true) %}checked{% endif %}><span>Enable Server Levels & XP</span></label>
+  <div class="two">
+    <label>XP per message
+      <input type="number" min="1" max="1000" name="xp_per_message" value="{{level_settings.get('xp_per_message',10)}}">
+      <small>Only this server's XP gain is configurable.</small>
+    </label>
+    <label>Level-up channel
+      <select name="channel">
+        <option value="">Use the message channel if no channel is selected</option>
+        {% for ch in channels if ch.type in [0,5] %}
+        <option value="{{ch.id}}" {% if level_settings.get('level_channel')|string == ch.id|string %}selected{% endif %}># {{ch.name}}</option>
+        {% endfor %}
+      </select>
+      <small>Free and Premium managers can choose the channel.</small>
+    </label>
+  </div>
+  <label>Level-up message
+    <textarea name="level_message" maxlength="1000" placeholder="🎉 {mention} reached **Level {level}** in {server}!">{{level_settings.get('level_message','🎉 {mention} reached **Level {level}** in {server}!')}}</textarea>
+    <small>Placeholders: {mention}, {user}, {server}, {level}, {xp}. Free and Premium managers can edit the message text.</small>
+  </label>
+</div>
+
+<div class="settings-card">
+  <div class="card-title">
+    <div><span class="eyebrow">ROLE REWARDS</span><h2>🎁 Level Role Rewards</h2></div>
+    <span class="badge">{{reward_limit}} slots</span>
+  </div>
+  <p>{% if premium_user %}Premium allows up to 20 role rewards.{% else %}Free allows up to 10 role rewards. Premium unlocks 20.{% endif %}</p>
+  <div style="display:grid;gap:10px">
+    {% for i in range(reward_limit) %}
+    {% set reward=rewards[i] if i < rewards|length else {} %}
+    <div class="two level-reward-row">
+      <label>Level {{i+1}}
+        <input type="number" min="1" max="10000" name="reward_level" value="{{reward.get('level','')}}" placeholder="{{i+1}}">
+      </label>
+      <label>Reward role
+        <select name="reward_role">
+          <option value="">No role selected</option>
+          {% for role in roles if role.get('name') != '@everyone' and not role.get('managed',false) %}
+          <option value="{{role.id}}" {% if reward.get('role_id')|string == role.id|string %}selected{% endif %}>@{{role.name}}</option>
+          {% endfor %}
+        </select>
+      </label>
+    </div>
+    {% endfor %}
+  </div>
+  <small>Rewards are assigned when a member crosses the configured level. The bot must have Manage Roles and its highest role must be above the reward role.</small>
+</div>
+
+{% if premium_user %}
+<div class="settings-card">
+  <div class="card-title"><div><span class="eyebrow">PREMIUM</span><h2>📩 Premium DM Level-up</h2></div><span class="badge gold">UNLOCKED</span></div>
+  <label class="switch-line"><input type="checkbox" name="level_dm" {% if level_settings.get('level_dm') %}checked{% endif %}><span>DM the member when their server level increases</span></label>
+  <p class="muted">This option automatically stops working when the manager's Premium expires. Your configuration is retained for renewal.</p>
+</div>
+{% else %}
+<div class="settings-card locked">
+  <div class="card-title"><div><span class="eyebrow">PREMIUM</span><h2>📩 DM Level-up Messages</h2></div><span class="badge gold">LOCKED</span></div>
+  <p>Premium adds DM level-up messages and increases role rewards from 10 to 20. When Premium expires, these Premium capabilities automatically stop taking effect.</p>
+  <a class="btn primary" href="{{url_for('main.premium')}}">Unlock Premium →</a>
+</div>
+{% endif %}
+
+<div class="settings-card">
+  <div class="card-title"><div><span class="eyebrow">GLOBAL LEVEL</span><h2>🌎 WoodsClub Global Level</h2></div><span class="badge">SYSTEM CONTROLLED</span></div>
+  <p>The Global Level system is available across WoodsClub. It is not editable by server managers. Global XP is shared across servers, global level-ups are announced in the channel where the user earns the level, and each new global level awards fixed WC balance controlled by WoodsClub.</p>
+  <div class="info-grid">
+    <div><b>Global scope</b><span>One progression profile across the WoodsClub network.</span></div>
+    <div><b>Server independent</b><span>Turning Server Levels off does not disable Global Levels.</span></div>
+    <div><b>Commands</b><span>/global-leaderboard • /globalxp</span></div>
+  </div>
+</div>
+{% elif feature=='roles' %}<div class="settings-card"><div class="card-title"><div><span class="eyebrow">DISCORD INVENTORY</span><h2>Roles</h2></div><span class="badge">{{roles|length}} roles</span></div><div class="role-list">{% for role in roles %}<div class="role-row"><i style="--role: #{{'%06x'%role.color}}"></i><div><b>{{role.name}}</b><small>Position {{role.position}} • ID {{role.id}}</small></div></div>{% else %}<div class="empty">No roles returned. Ensure the bot is in this server and can view roles.</div>{% endfor %}</div></div>{% elif feature=='ai' %}
 {% if not premium_user %}
 <div class="settings-card">
   <div class="card-title"><div><span class="eyebrow">PREMIUM FEATURE</span><h2>🤖 FRIDAY AI</h2></div><span class="badge gold">🔒 PREMIUM ONLY</span></div>
