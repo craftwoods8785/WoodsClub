@@ -217,14 +217,12 @@ def _server_progress_from_message_sync(guild_id,user_id):
         template=str(data.get("level_message") or "🎉 {mention} reached **Level {level}** in {server}!")
         dm=bool(premium and data.get("level_dm"))
         db.commit()
-    return {"old_level":old_level,"new_level":new_level,"role_ids":crossed,"channel_id":channel_id,"message":template,"dm":dm}
+    return {"old_level":old_level,"new_level":new_level,"xp":int(profile.xp),"role_ids":crossed,"channel_id":channel_id,"message":template,"dm":dm}
 
 
-async def _announce_server_level(message,result):
+async def _announce_server_level(guild,member,fallback_channel,result):
     if not result or result.get("new_level",0)<=result.get("old_level",0):
         return
-    guild=message.guild
-    member=message.author
     assigned=[]
     for role_id in result.get("role_ids",[]):
         role=guild.get_role(int(role_id))
@@ -240,7 +238,7 @@ async def _announce_server_level(message,result):
               .replace("{server}",guild.name)
               .replace("{level}",str(result["new_level"]))
               .replace("{xp}",str(result.get("xp",0))))
-    channel=guild.get_channel(result.get("channel_id")) or message.channel
+    channel=guild.get_channel(result.get("channel_id")) or fallback_channel
     try:
         await channel.send(text,allowed_mentions=discord.AllowedMentions(users=[member]))
     except discord.HTTPException:
@@ -257,7 +255,7 @@ async def award_server_xp(message):
         return
     result=await asyncio.to_thread(_server_progress_from_message_sync,message.guild.id,message.author.id)
     if result:
-        await _announce_server_level(message,result)
+        await _announce_server_level(message.guild,message.author,message.channel,result)
 
 def money(n): return f"{n:,} WC"
 
@@ -1273,7 +1271,7 @@ async def _run_server_progress_command(interaction,member,**kwargs):
     if result.get("error"):
         return await send_interaction(interaction,"⚠️ Server Levels are not configured yet. Enable them from the WoodsClub website first.",ephemeral=True)
     if result.get("new_level",0)>result.get("old_level",0):
-        await _announce_server_level(interaction,result)
+        await _announce_server_level(interaction.guild,member,interaction.channel,result)
     await send_interaction(interaction,f"✅ {member.mention} is now **Level {result['new_level']}** with **{result.get('xp',0):,} XP**.",ephemeral=True)
 
 
