@@ -88,6 +88,7 @@ def _award_phase1_xp_sync(user_id):
         old_level=max(1,int(p.level or 1))
         p.xp=(p.xp or 0)+10
         p.messages=(p.messages or 0)+1
+        p.level=max(1,1+p.xp//100)
         for ach in db.query(Achievement).all():
             if db.query(UserAchievement).filter_by(user_id=user_id,achievement_id=ach.id).first(): continue
             ok=((ach.code=="first_steps" and p.messages>=1) or (ach.code=="woods_explorer" and p.xp>=100) or (ach.code=="woods_member" and p.messages>=7) or (ach.code=="active_member" and p.messages>=100) or (ach.code=="community_builder" and p.xp>=500) or (ach.code=="woods_warrior" and p.level>=10) or (ach.code=="woods_legend" and p.level>=25) or (ach.code=="forest_master" and p.xp>=10000))
