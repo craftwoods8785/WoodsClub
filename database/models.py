@@ -314,6 +314,18 @@ class ServerMember(Base):
     joined_at: Mapped[datetime|None]=mapped_column(DateTime(timezone=True),nullable=True)
 
 
+class InviteRecord(Base):
+    __tablename__="invite_records"
+    id: Mapped[int]=mapped_column(Integer,primary_key=True,autoincrement=True)
+    guild_id: Mapped[int]=mapped_column(BigInteger,index=True)
+    member_id: Mapped[int]=mapped_column(BigInteger,index=True)
+    inviter_id: Mapped[int]=mapped_column(BigInteger,index=True)
+    joined_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=now)
+    left_at: Mapped[datetime|None]=mapped_column(DateTime(timezone=True),nullable=True)
+    is_rejoin: Mapped[bool]=mapped_column(Boolean,default=False)
+    is_fake: Mapped[bool]=mapped_column(Boolean,default=False)
+
+
 class PlayerProgress(Base):
     __tablename__="player_progress"
     user_id: Mapped[int]=mapped_column(BigInteger,primary_key=True)
