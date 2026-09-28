@@ -183,80 +183,6 @@ def _server_progress_sync(guild_id,user_id,xp_delta=0,set_xp=None,set_level=None
     return {"old_level":old_level,"new_level":new_level,"xp":int(profile.xp),"role_ids":crossed,"channel_id":channel_id,"message":template,"dm":dm,"premium":premium}
 
 
-def _server_progress_from_message_sync(guild_id,user_id):
-    with SessionLocal() as db:
-        cfg=db.get(ServerConfig,int(guild_id))
-        if not cfg:
-            return None
-        data=dict(cfg.custom_data or {})
-        if not data.get("xp_enabled",True):
-            return None
-        profile=db.get(LevelProfile,(int(guild_id),int(user_id))) or LevelProfile(guild_id=int(guild_id),user_id=int(user_id))
-        db.add(profile)
-        old_level=max(1,int(profile.level or 1))
-        profile.xp=max(0,int(profile.xp or 0)+max(1,min(int(data.get("xp_per_message",10)),1000)))
-        profile.messages=int(profile.messages or 0)+1
-        profile.level=max(1,1+profile.xp//100)
-        new_level=int(profile.level)
-        rewards=data.get("level_role_rewards",[])
-        if not isinstance(rewards,list): rewards=[]
-        premium=_premium_active_db(db,data.get("levels_manager_id") or 0)
-        active_rewards=rewards[:20 if premium else 10]
-        crossed=[]
-        if new_level>old_level:
-            for item in active_rewards:
-                if not isinstance(item,dict): continue
-                try:
-                    level=int(item.get("level",0)); role_id=int(item.get("role_id",0))
-                except (TypeError,ValueError):
-                    continue
-                if role_id and old_level<level<=new_level: crossed.append(role_id)
-        channel_id=data.get("level_channel")
-        try: channel_id=int(channel_id) if channel_id else None
-        except (TypeError,ValueError): channel_id=None
-        template=str(data.get("level_message") or "🎉 {mention} reached **Level {level}** in {server}!")
-        dm=bool(premium and data.get("level_dm"))
-        db.commit()
-    return {"old_level":old_level,"new_level":new_level,"xp":int(profile.xp),"role_ids":crossed,"channel_id":channel_id,"message":template,"dm":dm}
-
-
-async def _announce_server_level(guild,member,fallback_channel,result):
-    if not result or result.get("new_level",0)<=result.get("old_level",0):
-        return
-    assigned=[]
-    for role_id in result.get("role_ids",[]):
-        role=guild.get_role(int(role_id))
-        if role and role.is_assignable() and role not in member.roles:
-            try:
-                await member.add_roles(role,reason=f"WoodsClub level {result['new_level']} reward")
-                assigned.append(role)
-            except (discord.Forbidden,discord.HTTPException):
-                log.warning("Level role reward failed guild=%s user=%s role=%s",guild.id,member.id,role_id)
-    text=result.get("message") or "🎉 {mention} reached **Level {level}** in {server}!"
-    text=(text.replace("{mention}",member.mention)
-              .replace("{user}",member.display_name)
-              .replace("{server}",guild.name)
-              .replace("{level}",str(result["new_level"]))
-              .replace("{xp}",str(result.get("xp",0))))
-    channel=guild.get_channel(result.get("channel_id")) or fallback_channel
-    try:
-        await channel.send(text,allowed_mentions=discord.AllowedMentions(users=[member]))
-    except discord.HTTPException:
-        log.exception("Server level-up announcement failed guild=%s channel=%s user=%s",guild.id,getattr(channel,"id",None),member.id)
-    if result.get("dm"):
-        try:
-            await member.send(text)
-        except (discord.Forbidden,discord.HTTPException):
-            pass
-
-
-async def award_server_xp(message):
-    if not message.guild:
-        return
-    result=await asyncio.to_thread(_server_progress_from_message_sync,message.guild.id,message.author.id)
-    if result:
-        await _announce_server_level(message.guild,message.author,message.channel,result)
-
 def money(n): return f"{n:,} WC"
 
 def account(db, uid):
@@ -659,19 +585,52 @@ class WoodsBot(commands.Bot):
                             event="custom_command",
                         ))
 
+            server_level_result=None
             if cfg and (cfg.custom_data or {}).get("xp_enabled", True):
+                data=dict(cfg.custom_data or {})
                 p=db.get(LevelProfile,(guild_id,user_id))
                 if not p:
                     p=LevelProfile(guild_id=guild_id,user_id=user_id)
                     db.add(p)
-                cd=cfg.custom_data or {}
-                p.xp=int(p.xp or 0)+int(cd.get("xp_per_message",10))
+                old_level=max(1,int(p.level or 1))
+                try:
+                    xp_gain=max(1,min(int(data.get("xp_per_message",10)),1000))
+                except (TypeError,ValueError):
+                    xp_gain=10
+                p.xp=int(p.xp or 0)+xp_gain
                 p.messages=int(p.messages or 0)+1
-                p.level=max(int(p.level or 1),p.xp//100)
+                p.level=max(1,1+p.xp//100)
+                new_level=int(p.level)
+                if new_level>old_level:
+                    rewards=data.get("level_role_rewards",[])
+                    if not isinstance(rewards,list): rewards=[]
+                    premium=_premium_active_db(db,data.get("levels_manager_id") or 0)
+                    active_rewards=rewards[:20 if premium else 10]
+                    crossed=[]
+                    for item in active_rewards:
+                        if not isinstance(item,dict): continue
+                        try:
+                            reward_level=int(item.get("level",0)); role_id=int(item.get("role_id",0))
+                        except (TypeError,ValueError):
+                            continue
+                        if role_id and old_level<reward_level<=new_level:
+                            crossed.append(role_id)
+                    channel_id=data.get("level_channel")
+                    try: channel_id=int(channel_id) if channel_id else None
+                    except (TypeError,ValueError): channel_id=None
+                    server_level_result={
+                        "old_level":old_level,
+                        "new_level":new_level,
+                        "xp":int(p.xp),
+                        "role_ids":crossed,
+                        "channel_id":channel_id,
+                        "message":str(data.get("level_message") or "🎉 {mention} reached **Level {level}** in {server}!"),
+                        "dm":bool(premium and data.get("level_dm")),
+                    }
 
             db.commit()
 
-        return automod, anti_spam, anti_links, invite_filter, mention_limit, blocked_words, custom_response
+        return automod, anti_spam, anti_links, invite_filter, mention_limit, blocked_words, custom_response, server_level_result
 
 
     async def on_message(self,message):
@@ -686,6 +645,7 @@ class WoodsBot(commands.Bot):
                     mention_limit,
                     blocked_words,
                     custom_response,
+                    server_level_result,
                 ) = await asyncio.to_thread(
                     self._message_db_state,
                     message.guild.id,
@@ -723,6 +683,11 @@ class WoodsBot(commands.Bot):
                     await award_phase1_xp(message)
                 except Exception:
                     log.exception("Global progression update failed")
+
+                try:
+                    await _announce_server_level(message.guild,message.author,message.channel,server_level_result)
+                except Exception:
+                    log.exception("Server level-up processing failed")
 
                 if custom_response:
                     response=custom_response.replace("{user}",message.author.mention).replace("{server}",message.guild.name)
