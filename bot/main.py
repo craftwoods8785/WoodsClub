@@ -180,9 +180,8 @@ def _server_progress_sync(guild_id,user_id,xp_delta=0,set_xp=None,set_level=None
         except (TypeError,ValueError): channel_id=None
         template=str(data.get("level_message") or "🎉 {mention} reached **Level {level}** in {server}!")
         dm=bool(premium and data.get("level_dm"))
+        new_xp=int(profile.xp)
         db.commit()
-    new_xp=int(profile.xp)
-    db.commit()
     return {"old_level":old_level,"new_level":new_level,"xp":new_xp,"role_ids":crossed,"channel_id":channel_id,"message":template,"dm":dm,"premium":premium}
 
 
