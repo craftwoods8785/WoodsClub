@@ -74,6 +74,46 @@ class SetupView(discord.ui.View):
 
 _phase1_last={}
 _spam_tracker=defaultdict(deque)
+_invite_cache={}
+
+
+async def _refresh_invite_cache(guild):
+    """Refresh the active invite-use snapshot used to attribute member joins."""
+    try:
+        invites=await guild.invites()
+    except (discord.Forbidden,discord.HTTPException) as exc:
+        log.warning("Invite tracker could not read invites guild=%s: %s",guild.id,exc)
+        return None
+    snapshot={}
+    for invite in invites:
+        uses=invite.uses
+        if uses is None:
+            continue
+        inviter_id=invite.inviter.id if invite.inviter else None
+        snapshot[str(invite.code)]=(int(uses),int(inviter_id) if inviter_id else None)
+    _invite_cache[guild.id]=snapshot
+    return snapshot
+
+
+async def _resolve_inviter(guild):
+    """Return the inviter whose invite-use count increased for this join."""
+    previous=_invite_cache.get(guild.id)
+    current=await _refresh_invite_cache(guild)
+    if previous is None or current is None:
+        return None
+    candidates=[]
+    for code,(uses,inviter_id) in current.items():
+        if not inviter_id:
+            continue
+        old_uses=previous.get(code,(0,None))[0]
+        if uses>old_uses:
+            candidates.append((uses-old_uses,inviter_id,code))
+    if not candidates:
+        return None
+    candidates.sort(reverse=True)
+    return candidates[0][1]
+
+
 ACHIEVEMENT_DEFS=[("first_steps","First Steps","Send your first WoodsClub message.",25,100),("woods_explorer","Woods Explorer","Reach 100 global XP.",50,250),("woods_member","Woods Member","Send 7 messages.",75,500),("active_member","Active Member","Send 100 messages.",150,1000),("community_builder","Community Builder","Reach 500 XP.",250,1500),("woods_warrior","Woods Warrior","Reach level 10.",500,2500),("woods_legend","Woods Legend","Reach level 25.",1000,5000),("forest_master","Forest Master","Reach 10,000 XP.",2500,10000)]
 
 
@@ -481,6 +521,11 @@ class WoodsBot(commands.Bot):
         except Exception:
             log.exception("Initial WoodsClub heartbeat failed")
         log.info("Discord intents: message_content=%s members=%s guilds=%s", self.intents.message_content, self.intents.members, self.intents.guilds)
+        for guild in self.guilds:
+            try:
+                await _refresh_invite_cache(guild)
+            except Exception:
+                log.exception("Initial invite cache refresh failed guild=%s",guild.id)
 
         # Discord can fire on_ready() while a reconnect is still settling.
         # Never let a transient gateway reset turn into an ERROR traceback.
@@ -499,6 +544,10 @@ class WoodsBot(commands.Bot):
             db.merge(Server(id=guild.id,name=guild.name,owner_id=guild.owner_id or 0,icon=guild.icon.key if guild.icon else None))
             db.merge(ServerConfig(guild_id=guild.id)); db.merge(SecurityConfig(guild_id=guild.id)); db.commit()
         try:
+            await _refresh_invite_cache(guild)
+        except Exception:
+            log.exception("Invite cache refresh failed after joining guild %s",guild.id)
+        try:
             channel = guild.system_channel
             if not channel or not channel.permissions_for(guild.me).send_messages:
                 channel = next((x for x in guild.text_channels if x.permissions_for(guild.me).send_messages), None)
@@ -508,8 +557,31 @@ class WoodsBot(commands.Bot):
             log.exception("Could not send WoodsClub onboarding card to guild %s", guild.id)
 
     async def on_member_join(self,member):
+        inviter_id=None
+        try:
+            inviter_id=await _resolve_inviter(member.guild)
+        except Exception:
+            log.exception("Invite attribution failed guild=%s member=%s",member.guild.id,member.id)
+
         with SessionLocal() as db:
-            db.merge(ServerMember(guild_id=member.guild.id,user_id=member.id,nickname=member.display_name,joined_at=member.joined_at)); c=db.get(ServerConfig,member.guild.id); db.commit()
+            db.merge(ServerMember(guild_id=member.guild.id,user_id=member.id,nickname=member.display_name,joined_at=member.joined_at))
+            if inviter_id:
+                previous=db.query(InviteRecord).filter_by(
+                    guild_id=member.guild.id,
+                    member_id=member.id,
+                ).first()
+                account_age=discord.utils.utcnow()-member.created_at
+                is_fake=account_age<timedelta(days=30)
+                db.add(InviteRecord(
+                    guild_id=member.guild.id,
+                    member_id=member.id,
+                    inviter_id=int(inviter_id),
+                    joined_at=member.joined_at or discord.utils.utcnow(),
+                    is_rejoin=previous is not None,
+                    is_fake=is_fake,
+                ))
+            c=db.get(ServerConfig,member.guild.id)
+            db.commit()
         ai_welcome = None
         try:
             ai_welcome = await welcome_assistant(member)
@@ -569,7 +641,16 @@ class WoodsBot(commands.Bot):
                 await ch.send(embed=e)
 
     async def on_member_remove(self,member):
-        with SessionLocal() as db: c=db.get(ServerConfig,member.guild.id)
+        with SessionLocal() as db:
+            latest=db.query(InviteRecord).filter_by(
+                guild_id=member.guild.id,
+                member_id=member.id,
+                left_at=None,
+            ).order_by(InviteRecord.joined_at.desc()).first()
+            if latest:
+                latest.left_at=datetime.now(timezone.utc)
+            c=db.get(ServerConfig,member.guild.id)
+            db.commit()
         if c and c.leave_enabled and c.leave_channel:
             ch=member.guild.get_channel(c.leave_channel)
             if ch:
@@ -1667,6 +1748,44 @@ async def chest(interaction):
         else: db.add(MysteryChestClaim(user_id=interaction.user.id,claimed_at=now))
         reward=random.randint(500,3000); account(db,interaction.user.id).balance+=reward; db.commit()
     await interaction.followup.send(f"🎁 Mystery Chest: **{money(reward)}**",ephemeral=True)
+
+@bot.tree.command(name="invites",description="View your server invite statistics")
+@guild_only()
+async def invites(interaction):
+    await interaction.response.defer()
+    with SessionLocal() as db:
+        rows=db.query(InviteRecord).filter_by(
+            guild_id=interaction.guild.id,
+            inviter_id=interaction.user.id,
+        ).all()
+    joins=sum(1 for row in rows if not row.is_rejoin)
+    fake=sum(1 for row in rows if row.is_fake and not row.is_rejoin)
+    rejoins=sum(1 for row in rows if row.is_rejoin)
+    left=sum(1 for row in rows if row.left_at is not None)
+    total=max(0,joins-fake)
+
+    embed=discord.Embed(
+        title="✨ Invite Statistics",
+        description=(
+            f"**{interaction.user.display_name}**, here are your invite statistics for "
+            f"**{interaction.guild.name}**.\n\n"
+            "Fake accounts and rejoin events are excluded from **Total Invites**."
+        ),
+        color=0x8B5CF6,
+        timestamp=datetime.now(timezone.utc),
+    )
+    embed.set_thumbnail(url=interaction.user.display_avatar.url)
+    if interaction.guild.icon:
+        embed.set_author(name=interaction.guild.name,icon_url=interaction.guild.icon.url)
+    embed.add_field(name="🏆 Total Invites",value=f"**{total}**",inline=True)
+    embed.add_field(name="👥 Joins",value=f"**{joins}**",inline=True)
+    embed.add_field(name="🤖 Fake Invites",value=f"**{fake}**",inline=True)
+    embed.add_field(name="🔁 Rejoins",value=f"**{rejoins}**",inline=True)
+    embed.add_field(name="🚪 Left",value=f"**{left}**",inline=True)
+    embed.add_field(name="📌 Server",value=f"**{interaction.guild.name}**",inline=True)
+    embed.set_footer(text="WoodsClub Invite Tracker • Made by Himanshu")
+    await send_interaction(interaction,embed=embed)
+
 
 @bot.tree.command(name="global-leaderboard",description="View global WoodsClub XP rankings")
 async def global_leaderboard(interaction):
