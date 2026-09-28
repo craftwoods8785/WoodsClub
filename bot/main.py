@@ -181,7 +181,39 @@ def _server_progress_sync(guild_id,user_id,xp_delta=0,set_xp=None,set_level=None
         template=str(data.get("level_message") or "🎉 {mention} reached **Level {level}** in {server}!")
         dm=bool(premium and data.get("level_dm"))
         db.commit()
-    return {"old_level":old_level,"new_level":new_level,"xp":int(profile.xp),"role_ids":crossed,"channel_id":channel_id,"message":template,"dm":dm,"premium":premium}
+    new_xp=int(profile.xp)
+    db.commit()
+    return {"old_level":old_level,"new_level":new_level,"xp":new_xp,"role_ids":crossed,"channel_id":channel_id,"message":template,"dm":dm,"premium":premium}
+
+
+async def _announce_server_level(guild,member,fallback_channel,result):
+    if not result or result.get("new_level",0)<=result.get("old_level",0):
+        return
+    assigned=[]
+    for role_id in result.get("role_ids",[]):
+        role=guild.get_role(int(role_id))
+        if role and role.is_assignable() and role not in member.roles:
+            try:
+                await member.add_roles(role,reason=f"WoodsClub level {result['new_level']} reward")
+                assigned.append(role)
+            except (discord.Forbidden,discord.HTTPException):
+                log.warning("Level role reward failed guild=%s user=%s role=%s",guild.id,member.id,role_id)
+    text=result.get("message") or "🎉 {mention} reached **Level {level}** in {server}!"
+    text=(text.replace("{mention}",member.mention)
+              .replace("{user}",member.display_name)
+              .replace("{server}",guild.name)
+              .replace("{level}",str(result["new_level"]))
+              .replace("{xp}",str(result.get("xp",0))))
+    channel=guild.get_channel(result.get("channel_id")) or fallback_channel
+    try:
+        await channel.send(text,allowed_mentions=discord.AllowedMentions(users=[member]))
+    except discord.HTTPException:
+        log.exception("Server level-up announcement failed guild=%s channel=%s user=%s",guild.id,getattr(channel,"id",None),member.id)
+    if result.get("dm"):
+        try:
+            await member.send(text)
+        except (discord.Forbidden,discord.HTTPException):
+            pass
 
 
 def money(n): return f"{n:,} WC"
