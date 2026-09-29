@@ -954,7 +954,7 @@ def mobile_server_action(gid):
             if not prize or not 1 <= minutes <= 10080 or not 1 <= winners <= 50 or not channel_id.isdigit():
                 return jsonify(error="Prize, duration, winners and channel are required."), 400
             end = now + timedelta(minutes=minutes)
-            embed = {"title":"🎁 GIVEAWAY","description":f"**{prize}**\n\nReact to enter!\nWinners: **{winners}**\nEnds: <t:{int(end.timestamp())}:R>",
+            embed = {"title":"🎁 GIVEAWAY","description":f"**{prize}**\n\nReact to enter!\nWinners: **{winners}**\nJoined: **0**\nEnds: <t:{int(end.timestamp())}:R>",
                      "color":0xD6AE65}
             if custom: embed["description"] += "\n\n" + custom
             message = _discord("POST", f"/channels/{channel_id}/messages", json={"embeds":[embed]})
