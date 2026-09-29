@@ -173,6 +173,7 @@ class Giveaway(Base):
     status: Mapped[str]=mapped_column(String(20),default="running")
     required_role_id: Mapped[int|None]=mapped_column(BigInteger,nullable=True)
     custom_message: Mapped[str|None]=mapped_column(String(1000),nullable=True)
+    winner_ids: Mapped[list]=mapped_column(JSON,default=list)
 
 class GiveawayEntry(Base):
     __tablename__="giveaway_entries"
