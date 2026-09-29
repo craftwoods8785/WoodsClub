@@ -16,41 +16,52 @@ def _font(size, bold=False):
     candidates = [
         "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
         "/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/dejavu/DejaVuSans.ttf",
-        "/data/data/com.termux/files/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/data/data/com.termux/files/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-        "/data/data/com.termux/files/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/data/data/com.termux/files/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/data/data/com.termux/files/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/data/data/com.termux/files/usr/share/fonts/dejavu/DejaVuSans.ttf",
+        "/data/data/com.termux/files/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf" if bold else "/data/data/com.termux/files/usr/share/fonts/dejavu/DejaVuSans.ttf",
     ]
     for path in candidates:
         if os.path.exists(path):
-            return ImageFont.truetype(path, size)
+            try:
+                return ImageFont.truetype(path, size), True
+            except (ImportError, OSError):
+                pass
 
-    # Termux/device font fallback. DejaVu is preferred because it supports
-    # the Unicode characters used by the luxury card.
-    patterns = (
-        ["/data/data/com.termux/files/usr/share/fonts/**/*.ttf",
-         "/data/data/com.termux/files/usr/share/fonts/**/*.otf",
-         "/system/fonts/*.ttf",
-         "/system/fonts/*.otf"]
-    )
+    patterns = [
+        "/data/data/com.termux/files/usr/share/fonts/**/*.ttf",
+        "/data/data/com.termux/files/usr/share/fonts/**/*.otf",
+        "/system/fonts/*.ttf",
+        "/system/fonts/*.otf",
+    ]
     for pattern in patterns:
         for path in glob.glob(pattern, recursive=True):
             name = os.path.basename(path).lower()
             if bold and "bold" not in name and "medium" not in name:
                 continue
             try:
-                return ImageFont.truetype(path, size)
-            except OSError:
+                return ImageFont.truetype(path, size), True
+            except (ImportError, OSError):
                 continue
 
-    return ImageFont.load_default()
+    return ImageFont.load_default(), False
 
 
-def _fit_text(draw, text, font, max_width):
+def _safe_text(text, unicode_font):
+    text = str(text)
+    if unicode_font:
+        return text
+    # Pillow's built-in bitmap fallback is Latin-1 only when FreeType is
+    # unavailable (common with some Termux builds). Preserve readable text.
+    return text.encode("latin-1", "replace").decode("latin-1")
+
+
+def _fit_text(draw, text, font, max_width, unicode_font):
+    text = _safe_text(text, unicode_font)
     if draw.textbbox((0, 0), text, font=font)[2] <= max_width:
         return text
     value = text
-    while len(value) > 1 and draw.textbbox((0, 0), value + "…", font=font)[2] > max_width:
+    while len(value) > 1 and draw.textbbox((0, 0), value + "...", font=font)[2] > max_width:
         value = value[:-1]
-    return value + "…"
+    return value + "..."
 
 
 def _avatar(url, size=190):
@@ -102,16 +113,18 @@ def build_profile_card(username, avatar_url, global_xp, global_level, server_xp=
     draw.ellipse((avatar_x - 7, avatar_y - 7, avatar_x + 197, avatar_y + 197), outline=GOLD_BRIGHT, width=6)
     image.alpha_composite(avatar, (avatar_x, avatar_y))
 
-    title_font = _font(42, True)
-    name_font = _font(34, True)
-    label_font = _font(19, True)
-    value_font = _font(30, True)
-    small_font = _font(18, False)
+    title_font, title_unicode = _font(42, True)
+    name_font, name_unicode = _font(34, True)
+    label_font, label_unicode = _font(19, True)
+    value_font, value_unicode = _font(30, True)
+    small_font, small_unicode = _font(18, False)
+    footer_font, footer_unicode = _font(17, True)
+    credit_font, credit_unicode = _font(16, False)
 
     draw.text((68, 58), "WOODSCLUB", font=title_font, fill=GOLD_BRIGHT)
-    draw.text((68, 105), "PROFILE | RANK CARD", font=_font(16, True), fill=MUTED)
+    draw.text((68, 105), "PROFILE | RANK CARD", font=label_font, fill=MUTED)
 
-    safe_name = _fit_text(draw, username, name_font, 690)
+    safe_name = _fit_text(draw, username, name_font, 690, name_unicode)
     draw.text((315, 178), safe_name, font=name_font, fill=WHITE)
     draw.text((315, 222), "GLOBAL NETWORK", font=label_font, fill=GOLD)
     draw.text((315, 257), f"Level {int(global_level)}  |  {int(global_xp):,} XP", font=value_font, fill=WHITE)
@@ -119,7 +132,8 @@ def build_profile_card(username, avatar_url, global_xp, global_level, server_xp=
         draw.text((315, 300), f"Network Rank  #{int(global_rank)}", font=small_font, fill=MUTED)
 
     if server_name:
-        draw.text((315, 352), _fit_text(draw, server_name.upper(), label_font, 700), font=label_font, fill=GOLD)
+        server_label = _fit_text(draw, server_name.upper(), label_font, 700, label_unicode)
+        draw.text((315, 352), server_label, font=label_font, fill=GOLD)
         draw.text((315, 386), f"Level {int(server_level or 0)}  |  {int(server_xp or 0):,} XP", font=value_font, fill=WHITE)
         if server_rank:
             draw.text((315, 429), f"Server Rank  #{int(server_rank)}", font=small_font, fill=MUTED)
@@ -127,8 +141,8 @@ def build_profile_card(username, avatar_url, global_xp, global_level, server_xp=
     _progress(draw, 315, 492, 760, 18, global_xp, global_level)
     draw.text((315, 518), f"Global XP progress | {int(global_xp) % 100}/100", font=small_font, fill=MUTED)
 
-    draw.text((68, 566), "GLOBAL | AI | ECONOMY", font=_font(17, True), fill=(139, 116, 65, 255))
-    draw.text((W - 350, 566), "Made by Himanshu", font=_font(16, False), fill=MUTED)
+    draw.text((68, 566), "GLOBAL | AI | ECONOMY", font=footer_font, fill=(139, 116, 65, 255))
+    draw.text((W - 350, 566), "Made by Himanshu", font=credit_font, fill=MUTED)
 
     output = io.BytesIO()
     image.convert("RGB").save(output, format="PNG", optimize=True)
