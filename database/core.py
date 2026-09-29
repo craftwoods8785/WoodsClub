@@ -175,6 +175,7 @@ def _migrate_legacy_schema():
         additions = [
             ("required_role_id", "BIGINT" if engine.dialect.name == "postgresql" else "INTEGER"),
             ("custom_message", "VARCHAR(1000)"),
+            ("winner_ids", "JSON DEFAULT '[]'::json" if engine.dialect.name == "postgresql" else "JSON"),
         ]
         for column_name, column_sql in additions:
             if column_name not in columns:
@@ -182,6 +183,15 @@ def _migrate_legacy_schema():
                     connection.execute(text(
                         f"ALTER TABLE giveaways ADD COLUMN {column_name} {column_sql}"
                     ))
+        with engine.begin() as connection:
+            if engine.dialect.name == "postgresql":
+                connection.execute(text(
+                    "UPDATE giveaways SET winner_ids = '[]'::json WHERE winner_ids IS NULL"
+                ))
+            else:
+                connection.execute(text(
+                    "UPDATE giveaways SET winner_ids = '[]' WHERE winner_ids IS NULL"
+                ))
 
     # custom_commands gained creator ownership so Premium expiry can disable
     # only the commands created by the expired Premium user.
