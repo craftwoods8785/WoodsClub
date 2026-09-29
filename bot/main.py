@@ -318,11 +318,46 @@ class GiveawayView(discord.ui.View):
 
             db.add(GiveawayEntry(giveaway_id=self.giveaway_id, user_id=interaction.user.id))
             db.commit()
+            joined_count = db.query(GiveawayEntry).filter_by(giveaway_id=self.giveaway_id).count()
+            channel_id = int(giveaway.channel_id)
+            message_id = int(giveaway.message_id)
+            prize = giveaway.prize
+            winners = int(giveaway.winners)
+            ends_at = giveaway.ends_at
+            custom_message = giveaway.custom_message
+            required_role = interaction.guild.get_role(int(required_role_id)) if required_role_id and interaction.guild else None
+
+        try:
+            channel = interaction.guild.get_channel(channel_id) if interaction.guild else None
+            if channel:
+                message = await channel.fetch_message(message_id)
+                await message.edit(
+                    embed=_giveaway_embed(
+                        prize,
+                        winners,
+                        ends_at,
+                        custom_message=custom_message,
+                        required_role=required_role,
+                        joined_count=joined_count,
+                    ),
+                    view=GiveawayView(self.giveaway_id),
+                )
+        except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+            log.warning("Could not refresh giveaway %s participant count", self.giveaway_id)
 
         await interaction.followup.send("🎉 You are now entered in the giveaway!", ephemeral=True)
 
 
-def _giveaway_embed(prize, winners, end, custom_message=None, required_role=None, ended=False, selected=None):
+def _giveaway_embed(
+    prize,
+    winners,
+    end,
+    custom_message=None,
+    required_role=None,
+    ended=False,
+    selected=None,
+    joined_count=0,
+):
     if ended:
         if selected:
             winner_text = ", ".join(f"<@{uid}>" for uid in selected)
@@ -336,6 +371,7 @@ def _giveaway_embed(prize, winners, end, custom_message=None, required_role=None
             description = (
                 f"🎉 **Giveaway ended**\n\n"
                 f"Prize: **{prize}**\n"
+                f"Joined: **{joined_count}**\n"
                 "No valid entries were received."
             )
         embed = discord.Embed(title="🏆 Giveaway Results", description=description, color=0xe8c98f)
@@ -348,6 +384,7 @@ def _giveaway_embed(prize, winners, end, custom_message=None, required_role=None
     parts.append("Click **Join Giveaway** below to enter.")
     parts.append(f"Ends <t:{int(end.timestamp())}:R>")
     parts.append(f"Winners: **{winners}**")
+    parts.append(f"Joined: **{joined_count}**")
     if required_role:
         parts.append(f"Required role: **{required_role.mention}**")
 
@@ -390,6 +427,7 @@ async def giveaway_loop():
                     continue
 
                 entries = db.query(GiveawayEntry).filter_by(giveaway_id=giveaway_id).all()
+                joined_count = len(entries)
                 user_ids = [int(entry.user_id) for entry in entries]
 
                 # Only current server members who still satisfy the role restriction
@@ -413,6 +451,7 @@ async def giveaway_loop():
                 ) if user_ids else []
 
                 giveaway.status = "ended"
+                giveaway.winner_ids = selected
                 db.commit()
 
             guild = bot.get_guild(guild_id)
@@ -428,6 +467,7 @@ async def giveaway_loop():
                 custom_message=custom_message,
                 ended=True,
                 selected=selected,
+                joined_count=joined_count,
             )
 
             message = await channel.fetch_message(message_id)
@@ -1941,6 +1981,7 @@ async def giveaway(
         end,
         custom_message=custom_message,
         required_role=role,
+        joined_count=0,
     )
 
     msg = await interaction.channel.send(embed=embed)
@@ -1966,6 +2007,85 @@ async def giveaway(
         "🎁 Giveaway created successfully. The winner will be announced automatically when it ends.",
         ephemeral=True,
     )
+
+
+@bot.tree.command(name="giveaway-reroll", description="Reroll the winner(s) of an ended giveaway")
+@app_commands.describe(giveaway_id="ID of the ended giveaway")
+@guild_only()
+async def giveaway_reroll(interaction, giveaway_id: int):
+    await interaction.response.defer(ephemeral=True)
+
+    if not isinstance(interaction.user, discord.Member) or not interaction.user.guild_permissions.manage_guild:
+        return await send_interaction(interaction, "You need Manage Server permission to reroll a giveaway.", ephemeral=True)
+
+    with SessionLocal() as db:
+        giveaway = db.get(Giveaway, int(giveaway_id))
+        if not giveaway or giveaway.guild_id != interaction.guild.id:
+            return await send_interaction(interaction, "Giveaway not found in this server.", ephemeral=True)
+        if giveaway.status != "ended":
+            return await send_interaction(interaction, "Only an ended giveaway can be rerolled.", ephemeral=True)
+
+        entries = db.query(GiveawayEntry).filter_by(giveaway_id=giveaway.id).all()
+        all_ids = [int(entry.user_id) for entry in entries]
+        previous_winners = {int(uid) for uid in (giveaway.winner_ids or [])}
+        candidate_ids = [uid for uid in all_ids if uid not in previous_winners]
+
+        role_id = getattr(giveaway, "required_role_id", None)
+        if role_id:
+            role = interaction.guild.get_role(int(role_id))
+            if role:
+                candidate_ids = [
+                    uid for uid in candidate_ids
+                    if (member := interaction.guild.get_member(uid)) is not None and role in member.roles
+                ]
+            else:
+                candidate_ids = []
+
+        if not candidate_ids:
+            return await send_interaction(interaction, "There are no eligible participants available for a reroll.", ephemeral=True)
+
+        selected = random.sample(candidate_ids, min(int(giveaway.winners), len(candidate_ids)))
+        giveaway.winner_ids = selected
+        joined_count = len(all_ids)
+        db.commit()
+
+        channel_id = int(giveaway.channel_id)
+        message_id = int(giveaway.message_id)
+        prize = giveaway.prize
+        winner_count = int(giveaway.winners)
+        end = giveaway.ends_at
+        custom_message = giveaway.custom_message
+        role = interaction.guild.get_role(int(role_id)) if role_id else None
+
+    try:
+        channel = interaction.guild.get_channel(channel_id)
+        if not channel:
+            return await send_interaction(interaction, "The giveaway channel could not be found.", ephemeral=True)
+
+        message = await channel.fetch_message(message_id)
+        await message.edit(
+            embed=_giveaway_embed(
+                prize,
+                winner_count,
+                end,
+                custom_message=custom_message,
+                required_role=role,
+                ended=True,
+                selected=selected,
+                joined_count=joined_count,
+            ),
+            view=None,
+        )
+        mentions = " ".join(f"<@{uid}>" for uid in selected)
+        await channel.send(
+            f"🎊 **Giveaway reroll!** Congratulations {mentions}! You won **{prize}**! 🎊",
+            allowed_mentions=discord.AllowedMentions(users=True, roles=False, everyone=False),
+        )
+    except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+        log.exception("Could not publish giveaway reroll for giveaway %s", giveaway_id)
+        return await send_interaction(interaction, "The reroll was selected, but WoodsClub could not update the giveaway message.", ephemeral=True)
+
+    await send_interaction(interaction, f"🎉 Giveaway **#{giveaway_id}** rerolled successfully.", ephemeral=True)
 
 
 DEFAULT_TICKET_FOOTER = "WoodsClub • Made by Himanshu • discord.gg/mXhtdxzkJ8"
