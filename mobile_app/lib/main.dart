@@ -4,6 +4,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'api.dart';
 
@@ -221,7 +222,7 @@ class _HomeState extends State<HomePage>{
     if(mounted)setState((){});
   }
   @override Widget build(BuildContext c)=>Scaffold(
-    appBar:AppBar(backgroundColor:Colors.transparent,title:const Row(children:[LogoMark(size:34),SizedBox(width:10),Text('WoodsClub',style:TextStyle(fontWeight:FontWeight.w800))]),actions:[IconButton(onPressed:load,icon:const Icon(Icons.refresh_rounded)),IconButton(onPressed:()async{await widget.api.logout();widget.onLogout();},icon:const Icon(Icons.logout_rounded))]),
+    appBar:AppBar(backgroundColor:Colors.transparent,title:const Row(children:[LogoMark(size:34),SizedBox(width:10),Text('WoodsClub',style:TextStyle(fontWeight:FontWeight.w800))]),actions:[IconButton(onPressed:load,icon:const Icon(Icons.refresh_rounded),tooltip:'Refresh'),IconButton(onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>ProfilePage(api:widget.api,me:widget.me,onLogout:widget.onLogout))),icon:const Icon(Icons.account_circle_outlined),tooltip:'Profile')]),
     body:RefreshIndicator(onRefresh:load,child:ListView(padding:const EdgeInsets.fromLTRB(18,8,18,110),children:[
       if(tab==0)overview(c),if(tab==1)ServersView(api:widget.api,servers:servers),if(tab==2)LeaderboardView(data:leaderboard),if(tab==3)EconomyView(api:widget.api,me:widget.me),if(tab==4)NotificationView(api:widget.api,feed:feed,onReload:load)
     ])),
@@ -271,6 +272,16 @@ class _HomeState extends State<HomePage>{
           const SizedBox(width:8),Expanded(child:quick(c,'Economy',Icons.account_balance_rounded,()=>setState(()=>tab=3)))
         ])
       ])),
+      const SizedBox(height:14),
+      woodsClubSystems(c),
+      const SizedBox(height:14),
+      glass(c,Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Row(children:[const Icon(Icons.auto_awesome_rounded,color:gold),const SizedBox(width:10),const Expanded(child:Text('Premium Experience',style:TextStyle(fontSize:18,fontWeight:FontWeight.w800)))]),
+        const SizedBox(height:8),
+        const Text('User-based Premium unlocks advanced FRIDAY AI, Ticket Studio, advanced Welcome/Leave embeds, Custom Commands and other premium controls across the communities you manage.',style:TextStyle(color:Colors.white54,height:1.45)),
+        const SizedBox(height:12),
+        OutlinedButton.icon(onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>ProfilePage(api:widget.api,me:widget.me,onLogout:widget.onLogout))),icon:const Icon(Icons.workspace_premium_outlined),label:const Text('View my Premium & profile'))
+      ])),
       if(widget.me['owner']==true)...[
         const SizedBox(height:12),
         InkWell(borderRadius:BorderRadius.circular(22),onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>OwnerAdminPage(api:widget.api))),child:glass(c,Row(children:[
@@ -287,6 +298,158 @@ class _HomeState extends State<HomePage>{
 
   Widget stat(BuildContext c,String a,String b,IconData i)=>Padding(padding:const EdgeInsets.only(bottom:12),child:glass(c,Row(children:[Container(width:46,height:46,decoration:BoxDecoration(shape:BoxShape.circle,color:purple.withOpacity(.18)),child:Icon(i,color:gold)),const SizedBox(width:14),Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(a,style:const TextStyle(color:Colors.white54,fontSize:12)),Text(b,style:const TextStyle(fontSize:20,fontWeight:FontWeight.w900))])])));
   Widget mini(String a,String b)=>glass(context,Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(a,style:const TextStyle(color:Colors.white54,fontSize:12)),const SizedBox(height:5),Text(b,style:const TextStyle(fontWeight:FontWeight.w800))]));
+}
+
+Widget woodsClubSystems(BuildContext c){
+  const systems=[
+    ['Welcome','Beautiful join experiences and Premium Embed Studio.',Icons.waving_hand_outlined],
+    ['Moderation','Warnings, timeout, kick, ban and logs.',Icons.shield_outlined],
+    ['AutoMod & Security','Anti-spam, links, invites, raid and mention protection.',Icons.security_outlined],
+    ['Tickets','Support panels, claims, transcripts and Ticket AI.',Icons.confirmation_number_outlined],
+    ['Economy & Shop','Global wallet, bank, inventory and owner-controlled shop.',Icons.account_balance_wallet_outlined],
+    ['Levels & Leaderboards','Server XP plus the global WoodsClub progression system.',Icons.emoji_events_outlined],
+    ['Community Tools','Suggestions, polls, announcements, giveaways, events and birthdays.',Icons.groups_outlined],
+    ['Roles & Commands','Live role management and Premium custom commands.',Icons.admin_panel_settings_outlined],
+    ['Analytics & Audit','Activity insights and administrative history.',Icons.analytics_outlined],
+    ['FRIDAY AI','Premium server-aware AI control center.',Icons.smart_toy_outlined],
+  ];
+  return glass(c,Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    Row(children:[const Icon(Icons.hub_outlined,color:gold),const SizedBox(width:10),const Expanded(child:Text('WoodsClub Ecosystem',style:TextStyle(fontSize:19,fontWeight:FontWeight.w900)))]),
+    const SizedBox(height:6),
+    const Text('Everything connected through one premium Discord control center.',style:TextStyle(color:Colors.white54,height:1.35)),
+    const SizedBox(height:14),
+    for(final x in systems)Padding(
+      padding:const EdgeInsets.only(bottom:10),
+      child:Container(
+        padding:const EdgeInsets.all(13),
+        decoration:BoxDecoration(color:Colors.white.withOpacity(.025),borderRadius:BorderRadius.circular(16),border:Border.all(color:Colors.white10)),
+        child:Row(children:[
+          Container(width:40,height:40,decoration:BoxDecoration(shape:BoxShape.circle,color:purple.withOpacity(.14)),child:Icon(x[2] as IconData,color:gold,size:20)),
+          const SizedBox(width:12),
+          Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Text(x[0] as String,style:const TextStyle(fontWeight:FontWeight.w800)),
+            const SizedBox(height:3),Text(x[1] as String,style:const TextStyle(color:Colors.white54,fontSize:12,height:1.3)),
+          ])),
+        ]),
+      ),
+    ),
+  ]));
+}
+
+class ProfilePage extends StatefulWidget{
+  final WoodsApi api;
+  final Map<String,dynamic> me;
+  final VoidCallback onLogout;
+  const ProfilePage({super.key,required this.api,required this.me,required this.onLogout});
+  @override State<ProfilePage> createState()=>_ProfilePageState();
+}
+
+class _ProfilePageState extends State<ProfilePage>{
+  bool notifications=true,refreshOnOpen=true,loading=false;
+  String localBio='';
+  @override void initState(){super.initState();_loadSettings();}
+  Future<void> _loadSettings()async{
+    final p=await SharedPreferences.getInstance();
+    if(!mounted)return;
+    setState((){
+      notifications=p.getBool('app_notifications')??true;
+      refreshOnOpen=p.getBool('refresh_on_open')??true;
+      localBio=p.getString('profile_bio')??'';
+    });
+  }
+  Future<void> _saveBool(String key,bool value)async{
+    final p=await SharedPreferences.getInstance();
+    await p.setBool(key,value);
+    if(key=='app_notifications'&&value){
+      try{await FirebaseMessaging.instance.requestPermission(alert:true,badge:true,sound:true);}catch(_){}
+    }
+    if(mounted)setState((){});
+  }
+  Future<void> _editBio()async{
+    final ctl=TextEditingController(text:localBio);
+    final value=await showDialog<String>(context:context,builder:(c)=>AlertDialog(
+      title:const Text('Edit profile note'),
+      content:TextField(controller:ctl,maxLines:4,maxLength:160,decoration:const InputDecoration(hintText:'Tell your WoodsClub community something about you.')),
+      actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(c,ctl.text.trim()),child:const Text('Save'))],
+    ));
+    ctl.dispose();
+    if(value==null)return;
+    final p=await SharedPreferences.getInstance();
+    await p.setString('profile_bio',value);
+    if(mounted)setState(()=>localBio=value);
+  }
+  Future<void> _logout()async{
+    setState(()=>loading=true);
+    try{await widget.api.logout();widget.onLogout();}catch(e){
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));
+    }finally{if(mounted)setState(()=>loading=false);}
+  }
+  @override Widget build(BuildContext c){
+    final u=(widget.me['user']as Map?)??{},e=(widget.me['economy']as Map?)??{},p=(widget.me['progression']as Map?)??{},pr=(widget.me['premium']as Map?)??{};
+    final premium=pr['active']==true;
+    final name='${u['discord_username']??u['username']??'Woods Member'}';
+    return Scaffold(
+      appBar:AppBar(title:const Text('My Profile'),actions:[IconButton(onPressed:_loadSettings,icon:const Icon(Icons.refresh_rounded))]),
+      body:ListView(padding:const EdgeInsets.fromLTRB(18,8,18,30),children:[
+        Container(
+          padding:const EdgeInsets.all(22),
+          decoration:BoxDecoration(
+            borderRadius:BorderRadius.circular(30),
+            gradient:const LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,colors:[Color(0xFF21182F),Color(0xFF0D1018),Color(0xFF17111E)]),
+            border:Border.all(color:gold.withOpacity(.34)),
+            boxShadow:[BoxShadow(color:purple.withOpacity(.16),blurRadius:40,offset:const Offset(0,18))]),
+          child:Column(children:[
+            ClipRRect(borderRadius:BorderRadius.circular(52),child:u['avatar']!=null?Image.network(u['avatar'],width:104,height:104,fit:BoxFit.cover,errorBuilder:(_,__,___)=>const LogoMark(size:104)):const LogoMark(size:104)),
+            const SizedBox(height:15),
+            Text(name,style:const TextStyle(fontSize:26,fontWeight:FontWeight.w900),textAlign:TextAlign.center),
+            const SizedBox(height:5),
+            Text(premium?'✦ Premium WoodsClub Member':'WoodsClub Member',style:TextStyle(color:premium?gold:Colors.white54,fontWeight:FontWeight.w800)),
+            const SizedBox(height:14),
+            if(localBio.isNotEmpty)Text(localBio,textAlign:TextAlign.center,style:const TextStyle(color:Colors.white60,height:1.4)),
+            const SizedBox(height:14),
+            OutlinedButton.icon(onPressed:_editBio,icon:const Icon(Icons.edit_outlined),label:const Text('Edit profile note')),
+          ])),
+        const SizedBox(height:14),
+        Row(children:[
+          Expanded(child:profileStat('Global Level','${p['level']??1}',Icons.auto_awesome_rounded)),
+          const SizedBox(width:10),Expanded(child:profileStat('Global XP','${p['xp']??0}',Icons.bolt_rounded)),
+        ]),
+        Row(children:[
+          Expanded(child:profileStat('Network WC','${e['network']??0}',Icons.account_balance_wallet_outlined)),
+          const SizedBox(width:10),Expanded(child:profileStat('Messages','${p['messages']??0}',Icons.chat_bubble_outline_rounded)),
+        ]),
+        const SizedBox(height:14),
+        glass(c,Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          const Text('Premium Status',style:TextStyle(fontSize:19,fontWeight:FontWeight.w900)),
+          const SizedBox(height:7),
+          Text(premium?'Premium is active on your WoodsClub account.':'You are currently on the free WoodsClub experience.',style:const TextStyle(color:Colors.white54,height:1.35)),
+          if(pr['expires_at']!=null)...[const SizedBox(height:7),Text('Expires: ${pr['expires_at']}',style:const TextStyle(color:gold,fontSize:12,fontWeight:FontWeight.w700))],
+        ])),
+        const SizedBox(height:14),
+        glass(c,Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          const Text('App Settings',style:TextStyle(fontSize:19,fontWeight:FontWeight.w900)),
+          const SizedBox(height:5),
+          const Text('These settings control this app on your device.',style:TextStyle(color:Colors.white54,fontSize:12)),
+          const SizedBox(height:8),
+          SwitchListTile(contentPadding:EdgeInsets.zero,value:notifications,onChanged:(v)=>_saveBool('app_notifications',v),title:const Text('Notifications'),subtitle:const Text('Allow WoodsClub push notification permission',style:TextStyle(color:Colors.white54,fontSize:12))),
+          SwitchListTile(contentPadding:EdgeInsets.zero,value:refreshOnOpen,onChanged:(v)=>_saveBool('refresh_on_open',v),title:const Text('Refresh data on open'),subtitle:const Text('Keep Home data current when the app opens',style:TextStyle(color:Colors.white54,fontSize:12))),
+        ])),
+        const SizedBox(height:14),
+        glass(c,Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          const Text('About WoodsClub',style:TextStyle(fontSize:19,fontWeight:FontWeight.w900)),
+          const SizedBox(height:7),
+          const Text('WoodsClub is a premium Discord community control center connecting server management, global economy, progression, moderation, security, community tools and FRIDAY AI.',style:TextStyle(color:Colors.white54,height:1.45)),
+          const SizedBox(height:10),
+          const Text('GLOBAL • AI • ECONOMY',style:TextStyle(color:gold,fontWeight:FontWeight.w900,fontSize:11,letterSpacing:1.4)),
+          const SizedBox(height:4),
+          const Text('Made by Himanshu',style:TextStyle(color:Colors.white30,fontSize:11)),
+        ])),
+        const SizedBox(height:18),
+        SizedBox(height:52,child:OutlinedButton.icon(onPressed:loading?null:_logout,icon:const Icon(Icons.logout_rounded),label:Text(loading?'Signing out...':'Sign out'))),
+      ]),
+    );
+  }
+  Widget profileStat(String a,String b,IconData icon)=>Padding(padding:const EdgeInsets.only(bottom:10),child:glass(context,Row(children:[Container(width:42,height:42,decoration:BoxDecoration(shape:BoxShape.circle,color:purple.withOpacity(.15)),child:Icon(icon,color:gold,size:20)),const SizedBox(width:10),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(a,style:const TextStyle(color:Colors.white54,fontSize:11)),const SizedBox(height:3),Text(b,style:const TextStyle(fontWeight:FontWeight.w900,fontSize:16))]))])));
 }
 
 class ServersView extends StatelessWidget{
