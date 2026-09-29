@@ -364,7 +364,8 @@ def _giveaway_embed(
             description = (
                 f"🏆 **Congratulations!**\n\n"
                 f"Prize: **{prize}**\n"
-                f"Winner{'s' if len(selected) != 1 else ''}: {winner_text}\n\n"
+                f"Winner{'s' if len(selected) != 1 else ''}: {winner_text}\n"
+                f"Joined: **{joined_count}**\n\n"
                 "Thank you to everyone who participated!"
             )
         else:
