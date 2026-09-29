@@ -7,7 +7,8 @@ from discord.ext import commands, tasks
 from shared.config import DISCORD_TOKEN, LOG_LEVEL, OWNER_ID, GROQ_API_KEY
 from database.core import init_db, SessionLocal
 from database.models import *
-from bot.services.ai_service import handle_message, moderation_suggestion, welcome_assistant\nfrom bot.profile_card import build_profile_card
+from bot.services.ai_service import handle_message, moderation_suggestion, welcome_assistant
+from bot.profile_card import build_profile_card
 
 logging.basicConfig(level=getattr(logging, LOG_LEVEL.upper(), logging.INFO), format="%(asctime)s | %(levelname)s | %(name)s | %(message)s")
 logging.getLogger("httpx").setLevel(logging.WARNING)
