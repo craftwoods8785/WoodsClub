@@ -7,7 +7,7 @@ from discord.ext import commands, tasks
 from shared.config import DISCORD_TOKEN, LOG_LEVEL, OWNER_ID, GROQ_API_KEY
 from database.core import init_db, SessionLocal
 from database.models import *
-from bot.services.ai_service import handle_message, moderation_suggestion, welcome_assistant
+from bot.services.ai_service import handle_message, moderation_suggestion, welcome_assistant\nfrom bot.profile_card import build_profile_card
 
 logging.basicConfig(level=getattr(logging, LOG_LEVEL.upper(), logging.INFO), format="%(asctime)s | %(levelname)s | %(name)s | %(message)s")
 logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -1434,13 +1434,14 @@ async def level_leaderboard(interaction):
     await send_interaction(interaction,"🏆 **Server Level Leaderboard**\n" + "\n".join(f"**{i}.** <@{p.user_id}> — Level {p.level} • {p.xp:,} XP" for i,p in enumerate(rows,1)))
 
 
-@bot.tree.command(name="rank",description="View your server XP rank")
+@bot.tree.command(name="rank",description="View your luxury server + global rank card")
 @guild_only()
 async def rank(interaction):
     await interaction.response.defer()
-    with SessionLocal() as db:p=db.get(LevelProfile,(interaction.guild.id,interaction.user.id))
-    if not p:return await send_interaction(interaction,"You haven't earned XP here yet.")
-    await send_interaction(interaction,f"🏆 **{interaction.user.display_name}** • Level **{p.level}** • **{p.xp} XP** • {p.messages} messages")
+    card = await _make_profile_card(interaction)
+    if card is None:
+        return await interaction.followup.send("You haven't earned XP here yet.")
+    await interaction.followup.send(file=discord.File(card, filename="woodsclub-rank.png"))
 
 @bot.tree.command(name="leaderboard",description="View the server XP leaderboard")
 @guild_only()
@@ -1764,12 +1765,38 @@ async def globalxp(interaction):
     with SessionLocal() as db: p=db.get(PlayerProgress,interaction.user.id)
     await interaction.followup.send(f"🌲 Global XP: **{p.xp:,}** • Level **{p.level}** • Messages **{p.messages:,}**" if p else "You have not earned global XP yet.")
 
-@bot.tree.command(name="profile",description="View your WoodsClub profile")
+async def _make_profile_card(interaction):
+    guild_id = interaction.guild.id if interaction.guild else None
+    with SessionLocal() as db:
+        global_row = db.get(PlayerProgress, interaction.user.id)
+        server_row = db.get(LevelProfile, (guild_id, interaction.user.id)) if guild_id else None
+        if not global_row and not server_row:
+            return None
+        global_xp = int(global_row.xp if global_row else 0)
+        global_level = int(global_row.level if global_row else 1)
+        server_xp = int(server_row.xp if server_row else 0) if guild_id else None
+        server_level = int(server_row.level if server_row else 0) if guild_id else None
+        global_rank = db.query(PlayerProgress).filter(PlayerProgress.xp > global_xp).count() + 1 if global_row else None
+        server_rank = (db.query(LevelProfile)
+            .filter(LevelProfile.guild_id == guild_id, LevelProfile.xp > server_xp)
+            .count() + 1) if server_row else None
+    return await asyncio.to_thread(
+        build_profile_card,
+        interaction.user.display_name,
+        str(interaction.user.display_avatar.replace(size=256).url),
+        global_xp, global_level,
+        server_xp, server_level,
+        interaction.guild.name if interaction.guild else None,
+        global_rank, server_rank,
+    )
+
+@bot.tree.command(name="profile",description="View your luxury WoodsClub profile and rank card")
 async def profile(interaction):
     await interaction.response.defer(ephemeral=True)
-    with SessionLocal() as db:
-        p=db.get(PlayerProgress,interaction.user.id); a=account(db,interaction.user.id); count=db.query(UserAchievement).filter_by(user_id=interaction.user.id).count(); db.commit()
-    await interaction.followup.send(f"🌲 **WoodsClub Profile**\nXP: **{p.xp if p else 0:,}** • Level: **{p.level if p else 1}**\nAchievements: **{count}**\nWallet: **{money(a.balance)}**")
+    card = await _make_profile_card(interaction)
+    if card is None:
+        return await interaction.followup.send("You haven't earned XP yet.", ephemeral=True)
+    await interaction.followup.send(file=discord.File(card, filename="woodsclub-profile.png"), ephemeral=True)
 
 @bot.tree.command(name="achievements",description="View WoodsClub achievements")
 async def achievements(interaction):
