@@ -125,7 +125,12 @@ class HomePage extends StatefulWidget{
 }
 class _HomeState extends State<HomePage>{
   int tab=0;Map<String,dynamic>? feed;Map<String,dynamic>? servers;Map<String,dynamic>? leaderboard;bool loading=false;
-  @override void initState(){super.initState();load();_push();}
+  @override void initState(){super.initState();_bootHome();}
+  Future<void> _bootHome()async{
+    final p=await SharedPreferences.getInstance();
+    if(p.getBool('refresh_on_open')??true)await load();
+    await _push();
+  }
   Future<void> _push()async{
     try{await initLocalNotifications();}catch(e){
       debugPrint('WoodsClub notifications init failed: $e');
@@ -138,7 +143,7 @@ class _HomeState extends State<HomePage>{
         if(token.isEmpty)return;
         for(int attempt=0;attempt<5;attempt++){
           try{
-            await widget.api.registerDevice(token,'1.2.0+5');
+            await widget.api.registerDevice(token,'1.3.0+6');
             debugPrint('WoodsClub FCM device registration succeeded.');
             return;
           }catch(e){
