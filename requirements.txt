@@ -7,4 +7,4 @@ requests>=2.32,<3
 discord.py>=2.7,<3
 gunicorn>=23,<24
 groq>=0.30,<1
-\nPillow>=10,<13\n
+Pillow>=10,<13
