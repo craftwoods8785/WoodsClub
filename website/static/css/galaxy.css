@@ -270,3 +270,13 @@ p{color:var(--galaxy-muted)}
   .nav{padding:0 12px!important}
   .brand-copy{display:none}
 }
+/* Real Galaxy artwork layer */
+body.wc-site-body:before{content:"";position:fixed;inset:0;z-index:-2;pointer-events:none;background-image:url("/static/img/galaxy-bg.svg");background-size:cover;background-position:center top;background-repeat:no-repeat;opacity:.96;mask-image:linear-gradient(to bottom,#000 0%,#000 92%,transparent 100%)}
+body.wc-site-body:after{z-index:-1;background:radial-gradient(circle at 50% 35%,rgba(5,8,28,.05),rgba(1,3,12,.48) 82%),linear-gradient(180deg,rgba(2,3,12,.10),rgba(2,4,15,.46));filter:none;animation:none}
+body.wc-public-site:before{opacity:1!important}
+body.wc-public-site:after{z-index:0!important;background:linear-gradient(180deg,rgba(2,3,12,.08),rgba(2,4,15,.42))!important;filter:none!important}
+.wc-public-main,.wc-auth-main{background:transparent!important}
+.wc-auth-layout{background:transparent!important}
+.nav{background:rgba(2,4,16,.70)!important}
+.wc-global-sidebar{background:rgba(3,6,20,.72)!important}
+.feature-card,.metric,.server-card,.control-card,.settings-card,.table-card,.record,.shop-card,.showcase-card,.price-card,.docs-card,.setup-card,.support-card,.status-card,.admin-request{background:linear-gradient(145deg,rgba(5,10,31,.76),rgba(2,5,18,.84))!important}
