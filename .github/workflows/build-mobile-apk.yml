@@ -109,6 +109,51 @@ jobs:
                   raise SystemExit(f"{name} is not a valid JPEG")
           PY
 
+      - name: Configure stable WoodsClub release signing
+        env:
+          WOODSCLUB_KEYSTORE_B64: ${{ secrets.WOODSCLUB_KEYSTORE_B64 }}
+        run: |
+          test -n "$WOODSCLUB_KEYSTORE_B64" || {
+            echo "Missing WOODSCLUB_KEYSTORE_B64 repository secret."
+            exit 1
+          }
+          test -n "${{ secrets.WOODSCLUB_KEYSTORE_PASSWORD }}" || {
+            echo "Missing WOODSCLUB_KEYSTORE_PASSWORD repository secret."
+            exit 1
+          }
+          test -n "${{ secrets.WOODSCLUB_KEY_ALIAS }}" || {
+            echo "Missing WOODSCLUB_KEY_ALIAS repository secret."
+            exit 1
+          }
+          test -n "${{ secrets.WOODSCLUB_KEY_PASSWORD }}" || {
+            echo "Missing WOODSCLUB_KEY_PASSWORD repository secret."
+            exit 1
+          }
+          printf '%s' "$WOODSCLUB_KEYSTORE_B64" | base64 --decode > android/woodsclub-release.jks
+          chmod 600 android/woodsclub-release.jks
+          python - <<'PY'
+          from pathlib import Path
+          p=Path("android/app/build.gradle.kts")
+          s=p.read_text()
+          if 'create("woodsclubRelease")' not in s:
+              marker='android {'
+              signing='''android {
+              signingConfigs {
+                  create("woodsclubRelease") {
+                      storeFile = file(System.getenv("WOODSCLUB_KEYSTORE_PATH"))
+                      storePassword = System.getenv("WOODSCLUB_KEYSTORE_PASSWORD")
+                      keyAlias = System.getenv("WOODSCLUB_KEY_ALIAS")
+                      keyPassword = System.getenv("WOODSCLUB_KEY_PASSWORD")
+                  }
+              }'''
+              if marker not in s:
+                  raise SystemExit("Android block not found.")
+              s=s.replace(marker, signing, 1)
+          s=s.replace('signingConfig = signingConfigs.getByName("debug")',
+                      'signingConfig = signingConfigs.getByName("woodsclubRelease")')
+          p.write_text(s)
+          PY
+
       - name: Install dependencies
         run: flutter pub get
 
@@ -116,13 +161,21 @@ jobs:
         run: dart run flutter_launcher_icons
 
       - name: Build release APK
-        run: flutter build apk --release
+        env:
+          WOODSCLUB_KEYSTORE_PATH: ${{ github.workspace }}/mobile_app/android/woodsclub-release.jks
+          WOODSCLUB_KEYSTORE_PASSWORD: ${{ secrets.WOODSCLUB_KEYSTORE_PASSWORD }}
+          WOODSCLUB_KEY_ALIAS: ${{ secrets.WOODSCLUB_KEY_ALIAS }}
+          WOODSCLUB_KEY_PASSWORD: ${{ secrets.WOODSCLUB_KEY_PASSWORD }}
+        run: |
+          BUILD_NUMBER=$((1000 + GITHUB_RUN_NUMBER))
+          flutter build apk --release --build-number "$BUILD_NUMBER"
 
       - name: Verify and name APK
         run: |
           APK="build/app/outputs/flutter-apk/app-release.apk"
           BUILD_TOOLS=$(ls -1 "$ANDROID_HOME/build-tools" | sort -V | tail -1)
           "$ANDROID_HOME/build-tools/$BUILD_TOOLS/apksigner" verify --verbose "$APK"
+          "$ANDROID_HOME/build-tools/$BUILD_TOOLS/apksigner" verify --print-certs "$APK"
           cp "$APK" "build/app/outputs/flutter-apk/WoodsClub.apk"
 
       - name: Upload APK
