@@ -1,4 +1,5 @@
 import hashlib
+import random
 import secrets
 from datetime import datetime, timezone, timedelta
 from functools import wraps
@@ -1011,6 +1012,62 @@ def mobile_server_action(gid):
             _mobile_audit(db, gid, uid, "mobile_ticket_close", f"id={row.id}")
             db.commit()
             return jsonify(status="ok")
+
+        if action == "giveaway_reroll":
+            giveaway = db.get(Giveaway, int(payload.get("id", 0) or 0))
+            if not giveaway or giveaway.guild_id != gid:
+                return jsonify(error="Giveaway not found."), 404
+            if giveaway.status != "ended":
+                return jsonify(error="Only an ended giveaway can be rerolled."), 400
+
+            entries = db.query(__import__("database.models", fromlist=["GiveawayEntry"]).GiveawayEntry).filter_by(
+                giveaway_id=giveaway.id
+            ).all()
+            all_ids = [int(x.user_id) for x in entries]
+            previous = {int(x) for x in (giveaway.winner_ids or [])}
+            candidates = [uid_ for uid_ in all_ids if uid_ not in previous]
+
+            role_id = int(giveaway.required_role_id) if giveaway.required_role_id else None
+            if role_id:
+                members = _discord("GET", f"/guilds/{gid}/members?limit=1000") or []
+                eligible = {
+                    int(m.get("user", {}).get("id"))
+                    for m in members
+                    if role_id in [int(x) for x in (m.get("roles") or []) if str(x).isdigit()]
+                }
+                candidates = [uid_ for uid_ in candidates if uid_ in eligible]
+
+            if not candidates:
+                return jsonify(error="There are no eligible participants available for a reroll."), 400
+
+            selected = random.sample(candidates, min(int(giveaway.winners), len(candidates)))
+            giveaway.winner_ids = selected
+            db.commit()
+
+            joined_count = len(all_ids)
+            end = _utc(giveaway.ends_at) if giveaway.ends_at else datetime.now(timezone.utc)
+            description = (
+                f"**{giveaway.prize}**\n\n"
+                f"Giveaway ended.\nWinners: **{giveaway.winners}**\n"
+                f"Joined: **{joined_count}**\n"
+                f"Ended: <t:{int(end.timestamp())}:R>"
+            )
+            if giveaway.custom_message:
+                description += "\n\n" + str(giveaway.custom_message)
+            embed = {"title":"🎁 GIVEAWAY — REROLLED","description":description,"color":0xD6AE65}
+            message = _discord("PATCH", f"/channels/{int(giveaway.channel_id)}/messages/{int(giveaway.message_id)}",
+                               json={"embeds":[embed],"components":[]})
+            if not message:
+                return jsonify(error="Winner was rerolled, but Discord could not update the giveaway message."), 502
+
+            mentions = " ".join(f"<@{uid_}>" for uid_ in selected)
+            _discord("POST", f"/channels/{int(giveaway.channel_id)}/messages", json={
+                "content":f"🎊 **Giveaway reroll!** Congratulations {mentions}! You won **{giveaway.prize}**! 🎊",
+                "allowed_mentions":{"parse":["users"]}
+            })
+            _mobile_audit(db,gid,uid,"mobile_giveaway_reroll",f"id={giveaway.id};winners={','.join(str(x) for x in selected)}")
+            db.commit()
+            return jsonify(status="ok", winners=selected, joined=joined_count)
 
         if action == "giveaway_end":
             row = db.get(Giveaway, int(payload.get("id", 0) or 0))
