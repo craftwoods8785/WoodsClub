@@ -132,8 +132,12 @@ jobs:
             echo "Missing WOODSCLUB_KEY_PASSWORD repository secret."
             exit 1
           }
-          printf '%s' "$WOODSCLUB_KEYSTORE_B64" | base64 --decode > android/woodsclub-release.jks
+          printf '%s' "$WOODSCLUB_KEYSTORE_B64" | tr -d '[:space:]' | base64 --decode > android/woodsclub-release.jks
           chmod 600 android/woodsclub-release.jks
+          keytool -list -keystore android/woodsclub-release.jks -storepass "$WOODSCLUB_KEYSTORE_PASSWORD" -alias "$WOODSCLUB_KEY_ALIAS" >/dev/null || {
+            echo "WOODSCLUB_KEYSTORE_B64 does not decode to the expected keystore."
+            exit 1
+          }
           python - <<'PY'
           from pathlib import Path
           p=Path("android/app/build.gradle.kts")
