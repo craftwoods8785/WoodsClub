@@ -1465,7 +1465,7 @@ async def shop(interaction):
         e=discord.Embed(title="WoodsClub Global Shop",description="Global items follow you across every server. Select an item, buy it now, or add it to your cart.",color=0xe8c98f)
         for x in items[:10]:
             stock="Unlimited" if x.stock < 0 else str(x.stock)
-            e.add_field(name=f"{x.name} • {money(x.price)}",value=f"{x.description or 'Global item'}\nStock: **{stock}**",inline=False)
+            e.add_field(name=f"{x.name} • {money(x.price)}",value=f"Type: **{(x.category or "other").title()}**\n{x.description or "Global item"}\nStock: **{stock}**" + (f"\nFood restores: **{x.food_restore} hunger**" if (x.category or "other")=="food" else ""),inline=False)
         await interaction.followup.send(embed=e, view=ShopBrowser(items))
     except Exception:
         log.exception("Failed to load global shop")
