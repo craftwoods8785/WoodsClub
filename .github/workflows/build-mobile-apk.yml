@@ -132,7 +132,19 @@ jobs:
             echo "Missing WOODSCLUB_KEY_PASSWORD repository secret."
             exit 1
           }
-          printf '%s' "$WOODSCLUB_KEYSTORE_B64" | tr -d '[:space:]' | base64 --decode > android/woodsclub-release.jks
+          python - <<'PY'
+          import base64
+          import os
+          import re
+          from pathlib import Path
+          raw = os.environ["WOODSCLUB_KEYSTORE_B64"]
+          cleaned = re.sub(r"[^A-Za-z0-9+/=]", "", raw)
+          try:
+              data = base64.b64decode(cleaned, validate=True)
+          except Exception as exc:
+              raise SystemExit(f"Invalid WOODSCLUB_KEYSTORE_B64: {exc}")
+          Path("android/woodsclub-release.jks").write_bytes(data)
+          PY
           chmod 600 android/woodsclub-release.jks
           keytool -list -keystore android/woodsclub-release.jks -storepass "$WOODSCLUB_KEYSTORE_PASSWORD" -alias "$WOODSCLUB_KEY_ALIAS" >/dev/null || {
             echo "WOODSCLUB_KEYSTORE_B64 does not decode to the expected keystore."
