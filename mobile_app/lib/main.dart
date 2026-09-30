@@ -621,7 +621,7 @@ class _FeatureState extends State<FeaturePage>{
     if(!['roles','custom-commands','giveaways','events','birthdays','analytics','audit','leaderboard'].contains(f))...[
       const SizedBox(height:18),SizedBox(height:54,child:FilledButton(onPressed:saving?null:save,child:saving?const CircularProgressIndicator():const Text('Save changes',style:TextStyle(fontWeight:FontWeight.w800))))
     ]
-  ]));}
+  ])));}
 }
 
 class ManagementFeature extends StatefulWidget{
@@ -648,6 +648,11 @@ class _ManagementState extends State<ManagementFeature>{
   }
   Future<void> roleCreate()async{final name=await ask('Create role','Role name');if(name==null||name.isEmpty)return;await run({'action':'role_create','name':name});}
   Future<void> customCreate()async{final trigger=await ask('Custom command','Trigger (without !)');if(trigger==null||trigger.isEmpty)return;final response=await ask('Custom command response','Response');if(response==null||response.isEmpty)return;await run({'action':'custom_command_save','trigger':trigger,'response':response});}
+  Future<void> customEdit(Map<String,dynamic> x)async{
+    final trigger=await ask('Edit custom command','Trigger (without !)',initial:'${x['trigger']??''}');if(trigger==null||trigger.isEmpty)return;
+    final response=await ask('Edit response','Response',initial:'${x['response']??''}');if(response==null||response.isEmpty)return;
+    await run({'action':'custom_command_save','id':x['id'],'trigger':trigger,'response':response,'enabled':x['enabled']==true});
+  }
   Future<void> eventCreate()async{final title=await ask('Create event','Event title');if(title==null||title.isEmpty)return;final minutes=await ask('Event timing','Minutes from now');if(minutes==null)return;await run({'action':'event_create','title':title,'minutes':int.tryParse(minutes)??0});}
   Future<void> birthdayCreate()async{final user=await ask('Birthday member','Discord user ID');if(user==null||user.isEmpty)return;final date=await ask('Birthday','Month/Day, e.g. 12/31');if(date==null)return;final p=date.split('/');if(p.length!=2)return;await run({'action':'birthday_save','user_id':user,'month':int.tryParse(p[0])??0,'day':int.tryParse(p[1])??0});}
   Future<void> giveawayCreate()async{final prize=await ask('Giveaway prize','Prize');if(prize==null||prize.isEmpty)return;final minutes=await ask('Giveaway duration','Minutes');if(minutes==null)return;final winners=await ask('Winner count','Number of winners',initial:'1');if(winners==null)return;final channels=((widget.serverInfo['channels']as List?)??[]).where((x)=>x['type']==0).toList();if(channels.isEmpty)return;await run({'action':'giveaway_create','prize':prize,'minutes':int.tryParse(minutes)??0,'winners':int.tryParse(winners)??1,'channel_id':channels.first['key'].toString()});}
@@ -676,10 +681,10 @@ class _ManagementState extends State<ManagementFeature>{
         const SizedBox(height:12),for(final x in records)_record(c,x['name']??'Role','Position ${x['position']??0} • ${x['managed']==true?'Managed':'Editable'}',x['key'],action:x['managed']==true?null:()=>roleEdit(x),button:'Edit',secondary:x['managed']==true?null:()=>roleDelete(x),secondaryButton:'Delete'),
       ] else if(f=='custom-commands')...[
         SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:busy?null:customCreate,icon:const Icon(Icons.add),label:const Text('Create custom command'))),
-        const SizedBox(height:12),for(final x in records)_record(c,'!${x['trigger']??''}','${x['response']??''} • ${x['enabled']==true?'Enabled':'Disabled'}',x['id'],action:()=>customToggle(x),button:x['enabled']==true?'Disable':'Enable',secondary:()=>customDelete(x),secondaryButton:'Delete'),
+        const SizedBox(height:12),for(final x in records)_record(c,'!${x['trigger']??''}','${x['response']??''} • ${x['enabled']==true?'Enabled':'Disabled'}',x['id'],action:()=>customEdit(x),button:'Edit',secondary:()=>customDelete(x),secondaryButton:'Delete'),
       ] else if(f=='giveaways')...[
         SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:busy?null:giveawayCreate,icon:const Icon(Icons.card_giftcard),label:const Text('Create giveaway'))),
-        const SizedBox(height:12),for(final x in records)_record(c,x['prize']??'Giveaway','${x['status']??''} • ${x['winners']??1} winner(s)',x['id'],action:x['status']=='running'?()=>run({'action':'giveaway_end','id':x['id']}):null,button:'End'),
+        const SizedBox(height:12),for(final x in records)_record(c,x['prize']??'Giveaway','${x['status']??''} • ${x['winners']??1} winner(s)',x['id'],action:x['status']=='running'?()=>run({'action':'giveaway_end','id':x['id']}):x['status']=='ended'?()=>run({'action':'giveaway_reroll','id':x['id']}):null,button:x['status']=='running'?'End':'Reroll'),
       ] else if(f=='events')...[
         SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:busy?null:eventCreate,icon:const Icon(Icons.add),label:const Text('Schedule event'))),
         const SizedBox(height:12),for(final x in records)_record(c,x['title']??'Event',x['description']??'',x['id'],action:()=>run({'action':'event_delete','id':x['id']}),button:'Delete'),
