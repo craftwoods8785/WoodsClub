@@ -444,6 +444,8 @@ def mobile_admin_shop_create():
     try:
         price = max(0, int(payload.get("price", 0)))
         stock = int(payload.get("stock", -1))
+        category = str(payload.get("category", "other")).strip().lower()
+        food_restore = max(0, min(100, int(payload.get("food_restore", 0) or 0))) if category == "food" else 0
     except (TypeError, ValueError):
         return jsonify(error="Price and stock must be valid numbers."), 400
     if not name:
@@ -451,7 +453,7 @@ def mobile_admin_shop_create():
     with SessionLocal() as db:
         if db.query(ShopItem).filter_by(name=name).first():
             return jsonify(error="An item with that name already exists."), 400
-        row = ShopItem(name=name, description=description, price=price, stock=stock)
+        row = ShopItem(name=name, description=description, price=price, stock=stock, category=category if category in {"food","weapon","other"} else "other", food_restore=food_restore)
         db.add(row); db.commit()
         return jsonify(status="ok", id=row.id)
 
@@ -475,8 +477,11 @@ def mobile_admin_shop_edit(item_id):
         duplicate = db.query(ShopItem).filter(ShopItem.name == name, ShopItem.id != item_id).first()
         if duplicate:
             return jsonify(error="An item with that name already exists."), 400
+        category = str(payload.get("category", row.category or "other")).strip().lower()
         row.name = name; row.description = str(payload.get("description", row.description)).strip()[:4000]
-        row.price = price; row.stock = stock
+        row.price = price; row.stock = stock; row.category = category if category in {"food","weapon","other"} else "other"
+        try: row.food_restore = max(0, min(100, int(payload.get("food_restore", row.food_restore or 0) or 0))) if row.category == "food" else 0
+        except (TypeError, ValueError): return jsonify(error="Food restore must be a valid number."), 400
         db.commit()
         return jsonify(status="ok")
 
@@ -741,7 +746,7 @@ def bank_history():
 def shop():
     with SessionLocal() as db:
         items=db.query(ShopItem).order_by(ShopItem.price.asc()).all()
-        return jsonify(items=[{"id":x.id,"name":x.name,"description":x.description,"price":int(x.price),"stock":int(x.stock)} for x in items])
+        return jsonify(items=[{"id":x.id,"name":x.name,"description":x.description,"price":int(x.price),"stock":int(x.stock),"category":x.category or "other","food_restore":int(x.food_restore or 0)} for x in items])
 
 
 @mobile_api.get("/inventory")
@@ -752,7 +757,7 @@ def inventory():
         items=[]
         for x in rows:
             item=db.get(ShopItem,x.item_id)
-            if item: items.append({"id":x.id,"item_id":item.id,"name":item.name,"quantity":int(x.quantity)})
+            if item: items.append({"id":x.id,"item_id":item.id,"name":item.name,"quantity":int(x.quantity),"category":item.category or "other","food_restore":int(item.food_restore or 0)})
         return jsonify(items=items)
 
 
