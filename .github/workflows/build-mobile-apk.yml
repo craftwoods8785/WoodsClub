@@ -112,20 +112,23 @@ jobs:
       - name: Configure stable WoodsClub release signing
         env:
           WOODSCLUB_KEYSTORE_B64: ${{ secrets.WOODSCLUB_KEYSTORE_B64 }}
+          WOODSCLUB_KEYSTORE_PASSWORD: ${{ secrets.WOODSCLUB_KEYSTORE_PASSWORD }}
+          WOODSCLUB_KEY_ALIAS: ${{ secrets.WOODSCLUB_KEY_ALIAS }}
+          WOODSCLUB_KEY_PASSWORD: ${{ secrets.WOODSCLUB_KEY_PASSWORD }}
         run: |
           test -n "$WOODSCLUB_KEYSTORE_B64" || {
             echo "Missing WOODSCLUB_KEYSTORE_B64 repository secret."
             exit 1
           }
-          test -n "${{ secrets.WOODSCLUB_KEYSTORE_PASSWORD }}" || {
+          test -n "$WOODSCLUB_KEYSTORE_PASSWORD" || {
             echo "Missing WOODSCLUB_KEYSTORE_PASSWORD repository secret."
             exit 1
           }
-          test -n "${{ secrets.WOODSCLUB_KEY_ALIAS }}" || {
+          test -n "$WOODSCLUB_KEY_ALIAS" || {
             echo "Missing WOODSCLUB_KEY_ALIAS repository secret."
             exit 1
           }
-          test -n "${{ secrets.WOODSCLUB_KEY_PASSWORD }}" || {
+          test -n "$WOODSCLUB_KEY_PASSWORD" || {
             echo "Missing WOODSCLUB_KEY_PASSWORD repository secret."
             exit 1
           }
