@@ -1004,6 +1004,26 @@ class NotificationView extends StatelessWidget{final WoodsApi api;final Map<Stri
 
 Widget glass(BuildContext c,Widget child)=>Container(padding:const EdgeInsets.all(18),decoration:BoxDecoration(gradient:LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,colors:[Color(0xD90D1640),Color(0xCC05091F)]),borderRadius:BorderRadius.circular(22),border:Border.all(color:Color(0x557C3AED)),boxShadow:[BoxShadow(color:Color(0x4D000000),blurRadius:28,offset:const Offset(0,12)),BoxShadow(color:Color(0x247C3AED),blurRadius:30)]),child:child);
 
-class GalaxyBackdrop extends StatelessWidget{final Widget child;const GalaxyBackdrop({super.key,required this.child});@override Widget build(BuildContext context)=>Stack(fit:StackFit.expand,children:[Positioned.fill(child:Image.asset('assets/galaxy_bg.svg',fit:BoxFit.cover)),Positioned.fill(child:DecoratedBox(decoration:BoxDecoration(gradient:LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,colors:[Colors.transparent,Color(0x33000000)])))),child]);}
+class GalaxyPainter extends CustomPainter{
+  @override void paint(Canvas canvas,Size size){
+    final r=Offset.zero&size;
+    final bg=Paint()..shader=const LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,colors:[Color(0xFF02030B),Color(0xFF07113A),Color(0xFF02030B)]).createShader(r);
+    canvas.drawRect(r,bg);
+    void glow(Offset p,double radius,Color c){final paint=Paint()..shader=RadialGradient(colors:[c.withOpacity(.30),c.withOpacity(.08),Colors.transparent]).createShader(Rect.fromCircle(center:p,radius:radius));canvas.drawCircle(p,radius,paint);}
+    glow(Offset(size.width*.15,size.height*.18),size.width*.58,const Color(0xFF7C3AED));
+    glow(Offset(size.width*.90,size.height*.34),size.width*.62,const Color(0xFF2563EB));
+    glow(Offset(size.width*.45,size.height*.64),size.width*.72,const Color(0xFFA855F7));
+    final neb=Paint()..style=PaintingStyle.stroke..strokeWidth=size.width*.075..strokeCap=StrokeCap.round..color=const Color(0x227C3AED);
+    final path=Path()..moveTo(-size.width*.1,size.height*.52)..cubicTo(size.width*.25,size.height*.30,size.width*.45,size.height*.60,size.width*.65,size.height*.48)..cubicTo(size.width*.82,size.height*.35,size.width*.96,size.height*.45,size.width*1.1,size.height*.28);
+    canvas.drawPath(path,neb);
+    final stars=Paint()..color=Colors.white;
+    final points=<Offset>[];
+    for(int i=0;i<95;i++){final x=((i*83)%1000)/1000*size.width;final y=((i*137+41)%1000)/1000*size.height;points.add(Offset(x,y));}
+    for(int i=0;i<points.length;i++){final p=points[i];stars.color=(i%7==0?const Color(0xFF93C5FD):i%11==0?const Color(0xFFC4B5FD):Colors.white).withOpacity(i%5==0?.85:.45);canvas.drawCircle(p,i%9==0?1.35:.65,stars);}
+  }
+  @override bool shouldRepaint(covariant GalaxyPainter oldDelegate)=>false;
+}
+
+class GalaxyBackdrop extends StatelessWidget{final Widget child;const GalaxyBackdrop({super.key,required this.child});@override Widget build(BuildContext context)=>Stack(fit:StackFit.expand,children:[Positioned.fill(child:CustomPaint(painter:GalaxyPainter())),Positioned.fill(child:DecoratedBox(decoration:BoxDecoration(gradient:LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,colors:[Colors.transparent,Color(0x33000000)])))),child]);}
 
 class LogoMark extends StatelessWidget{final double size;const LogoMark({super.key,required this.size});@override Widget build(BuildContext c)=>ClipRRect(borderRadius:BorderRadius.circular(size*.25),child:Image.asset('assets/woodsclub_logo.jpg',width:size,height:size,fit:BoxFit.cover,errorBuilder:(_,__,___)=>Container(width:size,height:size,decoration:BoxDecoration(borderRadius:BorderRadius.circular(size*.25),color:panel,border:Border.all(color:gold.withOpacity(.65),width:1.3)),child:Center(child:Text('W',style:TextStyle(fontSize:size*.52,fontWeight:FontWeight.w900,fontStyle:FontStyle.italic,color:gold))))));}
