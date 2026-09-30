@@ -8,6 +8,7 @@ from database.core import init_db
 from .routes import bp
 from .api import api
 from .mobile_api import mobile_api
+from .assistant import assistant_bp
 
 logger = logging.getLogger(__name__)
 
@@ -30,6 +31,7 @@ def create_app():
     app.register_blueprint(bp)
     app.register_blueprint(api)
     app.register_blueprint(mobile_api)
+    app.register_blueprint(assistant_bp)
 
     # Database initialization must never be allowed to hang Gunicorn forever.
     # database/core.py applies short PostgreSQL connection/statement timeouts.
