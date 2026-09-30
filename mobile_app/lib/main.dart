@@ -1019,7 +1019,7 @@ class GalaxyPainter extends CustomPainter{
     final stars=Paint()..color=Colors.white;
     final points=<Offset>[];
     for(int i=0;i<95;i++){final x=((i*83)%1000)/1000*size.width;final y=((i*137+41)%1000)/1000*size.height;points.add(Offset(x,y));}
-    for(int i=0;i<points.length;i++){final p=points[i];stars.color=(i%7==0?const Color(0xFF93C5FD):i%11==0?const Color(0xFFC4B5FD):Colors.white).withOpacity(i%5==0?.85:.45);canvas.drawCircle(p,i%9==0?1.35:.65,stars);}
+    for(int i=0;i<points.length;i++){final p=points[i];stars.color=(i%7==0?const Color(0xFF93C5FD):i%11==0?const Color(0xFFC4B5FD):Colors.white).withOpacity(i%5==0 ? .85 : .45);canvas.drawCircle(p,i%9==0?1.35:.65,stars);}
   }
   @override bool shouldRepaint(covariant GalaxyPainter oldDelegate)=>false;
 }
