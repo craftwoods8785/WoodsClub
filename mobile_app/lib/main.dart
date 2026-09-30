@@ -170,7 +170,7 @@ class _HomeState extends State<HomePage>{
         if(token.isEmpty)return;
         for(int attempt=0;attempt<5;attempt++){
           try{
-            await widget.api.registerDevice(token,'1.3.0+6');
+            await widget.api.registerDevice(token,'1.3.1+7');
             debugPrint('WoodsClub FCM device registration succeeded.');
             return;
           }catch(e){
