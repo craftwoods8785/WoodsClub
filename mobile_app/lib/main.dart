@@ -68,7 +68,34 @@ class WoodsClubApp extends StatelessWidget{
   const WoodsClubApp({super.key});
   @override Widget build(BuildContext c)=>MaterialApp(
     debugShowCheckedModeBanner:false,title:'WoodsClub',
-    theme:ThemeData(brightness:Brightness.dark,scaffoldBackgroundColor:bg,useMaterial3:true,colorScheme:ColorScheme.fromSeed(seedColor:purple,brightness:Brightness.dark)),
+    theme:ThemeData(
+      brightness:Brightness.dark,
+      scaffoldBackgroundColor:bg,
+      useMaterial3:true,
+      colorScheme:ColorScheme.fromSeed(seedColor:purple,brightness:Brightness.dark),
+      appBarTheme:const AppBarTheme(backgroundColor:Colors.transparent,elevation:0,centerTitle:false),
+      inputDecorationTheme:InputDecorationTheme(
+        filled:true,fillColor:Color(0xFF11131D),
+        border:OutlineInputBorder(borderRadius:BorderRadius.all(Radius.circular(16)),borderSide:BorderSide(color:Colors.white10)),
+        enabledBorder:OutlineInputBorder(borderRadius:BorderRadius.all(Radius.circular(16)),borderSide:BorderSide(color:Colors.white10)),
+        focusedBorder:OutlineInputBorder(borderRadius:BorderRadius.all(Radius.circular(16)),borderSide:BorderSide(color:gold)),
+        contentPadding:EdgeInsets.symmetric(horizontal:16,vertical:15),
+      ),
+      filledButtonTheme:FilledButtonThemeData(style:FilledButton.styleFrom(
+        backgroundColor:purple,foregroundColor:Colors.white,
+        shape:RoundedRectangleBorder(borderRadius:BorderRadius.all(Radius.circular(16))),
+        minimumSize:const Size(0,50),
+      )),
+      outlinedButtonTheme:OutlinedButtonThemeData(style:OutlinedButton.styleFrom(
+        foregroundColor:gold,side:BorderSide(color:gold.withOpacity(.35)),
+        shape:RoundedRectangleBorder(borderRadius:BorderRadius.all(Radius.circular(16))),
+        minimumSize:const Size(0,50),
+      )),
+      navigationBarTheme:NavigationBarThemeData(
+        backgroundColor:Color(0xFF090A11),indicatorColor:purple.withOpacity(.22),
+        labelTextStyle:MaterialStatePropertyAll(TextStyle(fontWeight:FontWeight.w700,fontSize:11)),
+      ),
+    ),
     home:const RootPage());
 }
 
@@ -515,11 +542,36 @@ class FeaturePage extends StatefulWidget{
   @override State<FeaturePage> createState()=>_FeatureState();
 }
 class _FeatureState extends State<FeaturePage>{
-  Map<String,dynamic>? data;bool loading=true,saving=false;final Map<String,TextEditingController> ctl={};final Map<String,bool> checks={};
+  Map<String,dynamic>? data;bool loading=true,saving=false;String? loadError;final Map<String,TextEditingController> ctl={};final Map<String,bool> checks={};
   String? selectedChannel;
   @override void initState(){super.initState();load();}
   String key(String k)=>k;
-  Future<void> load()async{try{data=await widget.api.feature(widget.guildId,widget.module[0]);final c=(data?['config']as Map?)?.cast<String,dynamic>()??{};for(final k in ['message','title','description','color','footer','thumbnail','log_channel','security_level','verification_level','xp_per_message','category','ticket_header','ticket_color','ticket_button_text','custom_instructions','history_limit']){final v=c[k]??(c['embed']as Map?)?[k];if(v!=null)ctl[k]=TextEditingController(text:v.toString());}for(final k in ['enabled','warn_dm','anti_spam','anti_links','raid_protection','invite_filter','public_page','dropdown_enabled','ai_enabled','claim_enabled','mention_only'])checks[k]=c[k]==true;selectedChannel=(c['channel']??'').toString();}catch(e){}if(mounted)setState(()=>loading=false);}
+  Future<void> load()async{
+    try{
+      data=await widget.api.feature(widget.guildId,widget.module[0]);
+      loadError=null;
+      final c=(data?['config']as Map?)?.cast<String,dynamic>()??{};
+      final embed=(c['embed']as Map?)?.cast<String,dynamic>()??{};
+      for(final k in ['message','title','description','color','footer','thumbnail','log_channel','security_level','verification_level','xp_per_message','mention_limit','category','header','button_text','custom_instructions','history_limit','personality']){
+        final v=c[k]??embed[k];
+        if(v!=null){ctl[k]?.dispose();ctl[k]=TextEditingController(text:v.toString());}
+      }
+      for(final k in ['enabled','warn_dm','anti_spam','anti_links','raid_protection','invite_filter','public_page','dropdown_enabled','ai_enabled','claim_enabled','mention_only'])checks[k]=c[k]==true;
+      final chat=(c['chat']as Map?)?.cast<String,dynamic>()??{};
+      if(widget.module[0]=='ai'){
+        checks['enabled']=(c['enabled']??chat['enabled'])==true;
+        checks['mention_only']=(c['mention_only']??chat['mention_only'])==true;
+        for(final k in ['personality','custom_instructions','history_limit']){
+          final v=c[k]??chat[k];
+          if(v!=null){ctl[k]?.dispose();ctl[k]=TextEditingController(text:v.toString());}
+        }
+        selectedChannel=(c['channel_id']??chat['channel_id']??'').toString();
+      }else{
+        selectedChannel=(c['channel']??c['panel_channel']??'').toString();
+      }
+    }catch(e){loadError=e.toString();}
+    if(mounted)setState(()=>loading=false);
+  }
   @override void dispose(){for(final x in ctl.values)x.dispose();super.dispose();}
   Future<void> save()async{
     setState(()=>saving=true);final f=widget.module[0];final p=<String,dynamic>{};
@@ -530,17 +582,20 @@ class _FeatureState extends State<FeaturePage>{
     else if(['suggestions','polls','announcements'].contains(f)){p['channel']=selectedChannel??'';}
     else if(f=='levels'){p.addAll({'enabled':checks['enabled']==true,'xp_per_message':int.tryParse(ctl['xp_per_message']?.text??'10')??10});}
     else if(f=='general'){p['public_page']=checks['public_page']==true;}
-    else if(f=='tickets'){p.addAll({'enabled':checks['enabled']==true,'title':ctl['title']?.text??'Support Ticket','description':ctl['description']?.text??'','category':ctl['category']?.text??'','dropdown_enabled':checks['dropdown_enabled']==true});}
+    else if(f=='tickets'){
+      p.addAll({'enabled':checks['enabled']==true,'title':ctl['title']?.text??'Support Ticket','description':ctl['description']?.text??'','category':ctl['category']?.text??'','dropdown_enabled':checks['dropdown_enabled']==true,'panel_channel':selectedChannel});
+      if(data?['premium']==true)p.addAll({'header':ctl['header']?.text??'','color':ctl['color']?.text??'#8b5cf6','button_text':ctl['button_text']?.text??'Create Ticket','footer':ctl['footer']?.text??'','ai_enabled':checks['ai_enabled']==true,'claim_enabled':checks['claim_enabled']==true});
+    }
     else if(f=='ai'){p['enabled']=checks['enabled']==true;p['chat']={'enabled':checks['enabled']==true,'channel_id':selectedChannel,'personality':ctl['personality']?.text??'friendly','custom_instructions':ctl['custom_instructions']?.text??'','mention_only':checks['mention_only']==true,'history_limit':int.tryParse(ctl['history_limit']?.text??'8')??8};}
     try{await widget.api.saveFeature(widget.guildId,f,p);if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Saved to WoodsClub database.')));}catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}finally{if(mounted)setState(()=>saving=false);}
   }
   Widget field(String k,String label,{int max=1}){ctl[k]??=TextEditingController();return Padding(padding:const EdgeInsets.only(bottom:12),child:TextField(controller:ctl[k],maxLines:max,decoration:InputDecoration(labelText:label)));}
   Widget toggle(String k,String label)=>SwitchListTile(contentPadding:EdgeInsets.zero,value:checks[k]==true,onChanged:(v)=>setState(()=>checks[k]=v),title:Text(label));
   Widget selectChannel(String label){final ch=((widget.serverInfo['channels']as List?)??[]).where((x)=>x['type']==0||x['type']==5).toList();return DropdownButtonFormField<String>(value:selectedChannel==''?null:selectedChannel,decoration:InputDecoration(labelText:label),items:[const DropdownMenuItem(value:'',child:Text('No channel')),...ch.map((x)=>DropdownMenuItem(value:x['key'].toString(),child:Text('# ${x['name']}')))],onChanged:(v)=>setState(()=>selectedChannel=v??''));}
-  @override Widget build(BuildContext c){if(loading)return const Scaffold(body:Center(child:CircularProgressIndicator()));final f=widget.module[0];final premium=data?['premium']==true;final config=(data?['config']as Map?)??{};return Scaffold(appBar:AppBar(title:Text(widget.module[2])),body:ListView(padding:const EdgeInsets.all(18),children:[
+  @override Widget build(BuildContext c){if(loading)return const Scaffold(body:Center(child:CircularProgressIndicator()));final f=widget.module[0];final premium=data?['premium']==true;final config=(data?['config']as Map?)??{};return Scaffold(appBar:AppBar(title:Text(widget.module[2],style:const TextStyle(fontWeight:FontWeight.w800)),actions:[IconButton(onPressed:load,icon:const Icon(Icons.refresh_rounded))]),body:Container(decoration:const BoxDecoration(gradient:LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,colors:[Color(0xFF0A0A12),bg])),child:ListView(padding:const EdgeInsets.fromLTRB(16,12,16,40),children:[
     if(['roles','custom-commands','giveaways','events','birthdays','suggestions','polls','tickets','analytics','audit','leaderboard'].contains(f))
       ManagementFeature(api:widget.api,guildId:widget.guildId,module:f,data:data,serverInfo:widget.serverInfo),
-    if(f=='welcome')...[
+    if(loadError!=null)Padding(padding:const EdgeInsets.only(bottom:14),child:glass(c,Column(children:[const Icon(Icons.cloud_off_rounded,color:Colors.redAccent,size:30),const SizedBox(height:8),const Text('Could not load this feature',style:TextStyle(fontWeight:FontWeight.w800)),const SizedBox(height:5),Text(loadError!,textAlign:TextAlign.center,style:const TextStyle(color:Colors.white54,fontSize:12)),const SizedBox(height:10),FilledButton.icon(onPressed:load,icon:const Icon(Icons.refresh),label:const Text('Try again'))]))),if(f=='welcome')...[
       toggle('enabled','Enable welcome system'),selectChannel('Welcome channel'),field('message','Welcome message',max:4),const Text('Placeholders: {mention} • {user} • {server} • {server_join_date}',style:TextStyle(color:Colors.white54)),
       if(premium) ...[const SizedBox(height:15),const Text('Premium Embed Studio',style:TextStyle(color:gold,fontSize:18,fontWeight:FontWeight.w800)),field('title','Embed title'),field('description','Embed description',max:4),field('color','Accent color'),field('footer','Footer'),field('thumbnail','Thumbnail URL')]
     ],
@@ -556,7 +611,7 @@ class _FeatureState extends State<FeaturePage>{
     if(f=='general')...[toggle('public_page','Show public server page')],
     if(f=='tickets')...[
       toggle('enabled','Enable ticket system'),field('title','Ticket panel title'),field('description','Ticket panel message',max:5),selectChannel('Fallback panel channel'),field('category','Ticket category ID'),toggle('dropdown_enabled','Enable ticket dropdown'),
-      if(premium)...[const SizedBox(height:10),const Text('Premium Ticket Studio',style:TextStyle(color:gold,fontSize:18,fontWeight:FontWeight.w800)),field('ticket_header','Header'),field('ticket_color','Embed colour'),field('ticket_button_text','Create button text'),field('footer','Footer'),toggle('ai_enabled','Ticket AI Helper'),toggle('claim_enabled','Claim / Unclaim')]
+      if(premium)...[const SizedBox(height:10),const Text('Premium Ticket Studio',style:TextStyle(color:gold,fontSize:18,fontWeight:FontWeight.w800)),field('header','Header'),field('color','Embed colour'),field('button_text','Create button text'),field('footer','Footer'),toggle('ai_enabled','Ticket AI Helper'),toggle('claim_enabled','Claim / Unclaim')]
     ],
     if(f=='ai')...[
       if(!premium)glass(c,const Text('FRIDAY AI requires WoodsClub Premium.',style:TextStyle(color:gold,fontWeight:FontWeight.w700))) else ...[
@@ -612,7 +667,7 @@ class _ManagementState extends State<ManagementFeature>{
   @override Widget build(BuildContext c){
     final f=widget.module;final records=(data?['records']as List?)?.cast<Map<String,dynamic>>()??[];final lb=(data?['leaderboard']as List?)?.cast<Map<String,dynamic>>()??[];
     final title={'roles':'Roles','custom-commands':'Custom Commands','giveaways':'Giveaways','events':'Events','birthdays':'Birthdays','suggestions':'Suggestions','polls':'Polls','tickets':'Tickets','analytics':'Analytics','audit':'Audit Log','leaderboard':'Server Leaderboard'}[f]??'Management';
-    return ListView(padding:const EdgeInsets.only(bottom:20),children:[
+    return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       Row(children:[Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(title,style:const TextStyle(fontSize:30,fontWeight:FontWeight.w900)),const SizedBox(height:5),Text(_subtitle(f),style:const TextStyle(color:Colors.white54))])),IconButton(onPressed:busy?null:refresh,icon:const Icon(Icons.refresh_rounded,color:gold))]),
       const SizedBox(height:14),
       if(f=='roles')...[
