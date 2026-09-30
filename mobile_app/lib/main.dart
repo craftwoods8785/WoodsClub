@@ -803,9 +803,9 @@ class _EconomyState extends State<EconomyView>{
       const SizedBox(height:12),
       glass(c,Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Bank History',style:TextStyle(fontSize:18,fontWeight:FontWeight.w800)),const SizedBox(height:10),for(final x in ((bank?['history']as List?)??[]).take(10))Padding(padding:const EdgeInsets.only(bottom:7),child:Text('${x['type']} • ${x['amount']} WC • balance ${x['balance_after']}',style:const TextStyle(color:Colors.white60,fontSize:12))),if(((bank?['history']as List?)??[]).isEmpty)const Text('No bank transactions yet.',style:TextStyle(color:Colors.white54))])),
       const SizedBox(height:12),
-      glass(c,Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Inventory',style:TextStyle(fontSize:18,fontWeight:FontWeight.w800)),const SizedBox(height:6),for(final x in inv)ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.inventory_2_outlined,color:gold),title:Text(x['name']??''),trailing:Text('×${x['quantity']}')) ,if(inv.isEmpty)const Text('Your inventory is empty.',style:TextStyle(color:Colors.white54))])),
+      glass(c,Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Inventory',style:TextStyle(fontSize:18,fontWeight:FontWeight.w800)),const SizedBox(height:6),for(final x in inv)ListTile(contentPadding:EdgeInsets.zero,leading:Icon(x['category']=='food'?Icons.restaurant_outlined:x['category']=='weapon'?Icons.shield_outlined:Icons.inventory_2_outlined,color:gold),title:Text(x['name']??''),subtitle:Text('${x['category']??'other'}${x['category']=='food'?' • +${x['food_restore']??0} hunger':''}',style:const TextStyle(color:Colors.white54,fontSize:11)),trailing:Text('×${x['quantity']}')) ,if(inv.isEmpty)const Text('Your inventory is empty.',style:TextStyle(color:Colors.white54))])),
       const SizedBox(height:12),
-      glass(c,Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Global Shop',style:TextStyle(fontSize:18,fontWeight:FontWeight.w800)),const SizedBox(height:6),for(final x in items)ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.shopping_bag_outlined,color:gold),title:Text(x['name']??''),subtitle:Text('${x['description']??''}\n${x['price']??0} WC',style:const TextStyle(color:Colors.white54)),trailing:FilledButton(onPressed:busy?null:()=>buy(x),child:const Text('Buy'))),if(items.isEmpty)const Text('Shop is empty.',style:TextStyle(color:Colors.white54))]))
+      glass(c,Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Global Shop',style:TextStyle(fontSize:18,fontWeight:FontWeight.w800)),const SizedBox(height:6),for(final x in items)ListTile(contentPadding:EdgeInsets.zero,leading:Icon(x['category']=='food'?Icons.restaurant_outlined:x['category']=='weapon'?Icons.shield_outlined:Icons.shopping_bag_outlined,color:gold),title:Text(x['name']??''),subtitle:Text('${x['category']??'other'} • ${x['description']??''}\n${x['price']??0} WC',style:const TextStyle(color:Colors.white54)),trailing:FilledButton(onPressed:busy?null:()=>buy(x),child:const Text('Buy'))),if(items.isEmpty)const Text('Shop is empty.',style:TextStyle(color:Colors.white54))]))
     ]);
   }
   Widget mini(String a,String b)=>Padding(padding:const EdgeInsets.only(bottom:10),child:glass(context,Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(a,style:const TextStyle(color:Colors.white54,fontSize:12)),const SizedBox(height:5),Text(b,style:const TextStyle(fontWeight:FontWeight.w800))])));
@@ -821,14 +821,15 @@ class _OwnerAdminState extends State<OwnerAdminPage>{
   Map<String,dynamic>? data;
   String audience='all';
   final title=TextEditingController(),message=TextEditingController(),action=TextEditingController();
-  final shopName=TextEditingController(),shopDescription=TextEditingController(),shopPrice=TextEditingController(text:'0'),shopStock=TextEditingController(text:'-1');
+  final shopName=TextEditingController(),shopDescription=TextEditingController(),shopPrice=TextEditingController(text:'0'),shopStock=TextEditingController(text:'-1'),shopFoodRestore=TextEditingController(text:'25');
+  String shopCategory='other';
   final premiumUser=TextEditingController(),premiumDays=TextEditingController(text:'30');
   bool sending=false,shopBusy=false,premiumBusy=false;
 
   @override void initState(){super.initState();load();}
   @override void dispose(){
     title.dispose();message.dispose();action.dispose();
-    shopName.dispose();shopDescription.dispose();shopPrice.dispose();shopStock.dispose();
+    shopName.dispose();shopDescription.dispose();shopPrice.dispose();shopStock.dispose();shopFoodRestore.dispose();
     premiumUser.dispose();premiumDays.dispose();super.dispose();
   }
 
@@ -854,12 +855,12 @@ class _OwnerAdminState extends State<OwnerAdminPage>{
   Future<void> addShopItem()async{
     final name=shopName.text.trim();
     if(name.isEmpty){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Item name is required.')));return;}
-    final price=int.tryParse(shopPrice.text.trim()),stock=int.tryParse(shopStock.text.trim());
-    if(price==null||stock==null||price<0){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Enter valid price and stock.')));return;}
+    final price=int.tryParse(shopPrice.text.trim()),stock=int.tryParse(shopStock.text.trim()),foodRestore=int.tryParse(shopFoodRestore.text.trim())??0;
+    if(price==null||stock==null||price<0||foodRestore<0||foodRestore>100){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Enter valid price and stock.')));return;}
     setState(()=>shopBusy=true);
     try{
-      await widget.api.adminShopCreate(name,shopDescription.text.trim(),price,stock);
-      shopName.clear();shopDescription.clear();shopPrice.text='0';shopStock.text='-1';
+      await widget.api.adminShopCreate(name,shopDescription.text.trim(),price,stock,shopCategory,foodRestore);
+      shopName.clear();shopDescription.clear();shopPrice.text='0';shopStock.text='-1';shopFoodRestore.text='25';shopCategory='other';
       if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Global item created.')));
       await load();
     }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
@@ -871,6 +872,8 @@ class _OwnerAdminState extends State<OwnerAdminPage>{
     final desc=TextEditingController(text:'${item['description']??''}');
     final price=TextEditingController(text:'${item['price']??0}');
     final stock=TextEditingController(text:'${item['stock']??-1}');
+    final foodRestore=TextEditingController(text:'${item['food_restore']??0}');
+    String category='${item['category']??'other'}';
     try{
       final ok=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(
         title:const Text('Edit Global Item'),
@@ -879,6 +882,8 @@ class _OwnerAdminState extends State<OwnerAdminPage>{
           TextField(controller:desc,maxLines:3,decoration:const InputDecoration(labelText:'Description')),
           TextField(controller:price,keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Price')),
           TextField(controller:stock,keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Stock (-1 unlimited)')),
+          DropdownButtonFormField<String>(value:category,decoration:const InputDecoration(labelText:'Type'),items:const[DropdownMenuItem(value:'food',child:Text('Food')),DropdownMenuItem(value:'weapon',child:Text('Weapon')),DropdownMenuItem(value:'other',child:Text('Other'))],onChanged:(v){category=v??'other';}),
+          TextField(controller:foodRestore,keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Food restore (0-100)')),
         ])),
         actions:[
           TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('Cancel')),
@@ -886,14 +891,14 @@ class _OwnerAdminState extends State<OwnerAdminPage>{
         ],
       ));
       if(ok!=true)return;
-      final p=int.tryParse(price.text.trim()),s=int.tryParse(stock.text.trim());
-      if(name.text.trim().isEmpty||p==null||s==null||p<0){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Enter valid item data.')));return;}
+      final p=int.tryParse(price.text.trim()),s=int.tryParse(stock.text.trim()),fr=int.tryParse(foodRestore.text.trim())??0;
+      if(name.text.trim().isEmpty||p==null||s==null||p<0||fr<0||fr>100){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Enter valid item data.')));return;}
       setState(()=>shopBusy=true);
-      await widget.api.adminShopEdit(int.parse('${item['id']}'),name.text.trim(),desc.text.trim(),p,s);
+      await widget.api.adminShopEdit(int.parse('${item['id']}'),name.text.trim(),desc.text.trim(),p,s,category,fr);
       if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Global item updated.')));
       await load();
     }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
-    finally{name.dispose();desc.dispose();price.dispose();stock.dispose();if(mounted)setState(()=>shopBusy=false);}
+    finally{name.dispose();desc.dispose();price.dispose();stock.dispose();foodRestore.dispose();if(mounted)setState(()=>shopBusy=false);}
   }
 
   Future<void> deleteShopItem(Map<String,dynamic> item)async{
@@ -959,6 +964,8 @@ class _OwnerAdminState extends State<OwnerAdminPage>{
         const SizedBox(height:8),TextField(controller:shopDescription,maxLines:2,decoration:const InputDecoration(labelText:'Description')),
         const SizedBox(height:8),
         Row(children:[Expanded(child:TextField(controller:shopPrice,keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Price'))),const SizedBox(width:10),Expanded(child:TextField(controller:shopStock,keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Stock (-1 unlimited)')))]),
+        DropdownButtonFormField<String>(value:shopCategory,decoration:const InputDecoration(labelText:'Type'),items:const[DropdownMenuItem(value:'food',child:Text('Food')),DropdownMenuItem(value:'weapon',child:Text('Weapon')),DropdownMenuItem(value:'other',child:Text('Other'))],onChanged:(v)=>setState(()=>shopCategory=v??'other')),
+        const SizedBox(height:8),TextField(controller:shopFoodRestore,keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Food restore (0-100)')),
         const SizedBox(height:12),
         SizedBox(width:double.infinity,height:48,child:FilledButton(onPressed:shopBusy?null:addShopItem,child:const Text('Add global item'))),
       ])),
