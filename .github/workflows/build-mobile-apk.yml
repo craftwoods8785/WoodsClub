@@ -143,7 +143,7 @@ jobs:
               signing='''android {
               signingConfigs {
                   create("woodsclubRelease") {
-                      storeFile = file(System.getenv("WOODSCLUB_KEYSTORE_PATH"))
+                      storeFile = file("../woodsclub-release.jks")
                       storePassword = System.getenv("WOODSCLUB_KEYSTORE_PASSWORD")
                       keyAlias = System.getenv("WOODSCLUB_KEY_ALIAS")
                       keyPassword = System.getenv("WOODSCLUB_KEY_PASSWORD")
@@ -165,7 +165,6 @@ jobs:
 
       - name: Build release APK
         env:
-          WOODSCLUB_KEYSTORE_PATH: ${{ github.workspace }}/mobile_app/android/woodsclub-release.jks
           WOODSCLUB_KEYSTORE_PASSWORD: ${{ secrets.WOODSCLUB_KEYSTORE_PASSWORD }}
           WOODSCLUB_KEY_ALIAS: ${{ secrets.WOODSCLUB_KEY_ALIAS }}
           WOODSCLUB_KEY_PASSWORD: ${{ secrets.WOODSCLUB_KEY_PASSWORD }}
