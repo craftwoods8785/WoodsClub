@@ -1178,11 +1178,14 @@ def admin_shop_create():
     if int(current_user()["id"]) != OWNER_ID: abort(403)
     if request.form.get("csrf") != csrf_token(): abort(400)
     name=request.form.get("name","").strip(); desc=request.form.get("description","").strip(); price=max(0,int(request.form.get("price","0"))); stock=int(request.form.get("stock","-1"))
+    category=request.form.get("category","other").strip().lower()
+    if category not in {"food","weapon","other"}: category="other"
+    food_restore=max(0,min(100,int(request.form.get("food_restore","0") or 0))) if category=="food" else 0
     if not name: flash("Item name is required.","error")
     else:
         with SessionLocal() as db:
             if db.query(ShopItem).filter_by(name=name).first(): flash("An item with that name already exists.","error")
-            else: db.add(ShopItem(name=name,description=desc,price=price,stock=stock)); db.commit(); flash("Global item created.","success")
+            else: db.add(ShopItem(name=name,description=desc,price=price,stock=stock,category=category,food_restore=food_restore)); db.commit(); flash("Global item created.","success")
     return redirect(url_for("main.admin"))
 
 
@@ -1199,6 +1202,9 @@ def admin_shop_edit(item_id):
         item.description=request.form.get("description",item.description).strip()
         item.price=max(0,int(request.form.get("price",item.price)))
         item.stock=int(request.form.get("stock",item.stock))
+        category=request.form.get("category",item.category or "other").strip().lower()
+        item.category=category if category in {"food","weapon","other"} else "other"
+        item.food_restore=max(0,min(100,int(request.form.get("food_restore",item.food_restore or 0) or 0))) if item.category=="food" else 0
         db.commit()
     flash("Global item updated.","success"); return redirect(url_for("main.admin"))
 

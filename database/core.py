@@ -72,6 +72,17 @@ def _migrate_legacy_schema():
                             "ADD COLUMN created_at DATETIME"
                         )
                     )
+        # Global shop items gained categories and food hunger restoration.
+        if "category" not in columns:
+            with engine.begin() as connection:
+                connection.execute(text(
+                    "ALTER TABLE shop_items ADD COLUMN category VARCHAR(30) NOT NULL DEFAULT 'other'"
+                ))
+        if "food_restore" not in columns:
+            with engine.begin() as connection:
+                connection.execute(text(
+                    "ALTER TABLE shop_items ADD COLUMN food_restore INTEGER NOT NULL DEFAULT 0"
+                ))
 
     # player_progress gained the messages counter after the original database
     # was created. create_all() does not add columns to existing tables.

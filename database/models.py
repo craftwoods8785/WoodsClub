@@ -109,8 +109,29 @@ class ShopItem(Base):
     description: Mapped[str]=mapped_column(Text,default="")
     price: Mapped[int]=mapped_column(Integer)
     stock: Mapped[int]=mapped_column(Integer,default=-1)
+    category: Mapped[str]=mapped_column(String(30),default="other")
+    food_restore: Mapped[int]=mapped_column(Integer,default=0)
     metadata_json: Mapped[dict]=mapped_column(JSON,default=dict)
     created_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=now)
+
+class HungerState(Base):
+    __tablename__="hunger_states"
+    user_id: Mapped[int]=mapped_column(BigInteger,primary_key=True)
+    hunger: Mapped[int]=mapped_column(Integer,default=100)
+    updated_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=now,onupdate=now)
+
+
+class Battle(Base):
+    __tablename__="battles"
+    id: Mapped[int]=mapped_column(Integer,primary_key=True,autoincrement=True)
+    challenger_id: Mapped[int]=mapped_column(BigInteger,index=True)
+    opponent_id: Mapped[int]=mapped_column(BigInteger,index=True)
+    bet: Mapped[int]=mapped_column(Integer)
+    status: Mapped[str]=mapped_column(String(20),default="pending",index=True)
+    winner_id: Mapped[int|None]=mapped_column(BigInteger,nullable=True)
+    created_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=now)
+    expires_at: Mapped[datetime]=mapped_column(DateTime(timezone=True))
+
 
 class InventoryItem(Base):
     __tablename__="inventory_items"
