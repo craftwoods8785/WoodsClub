@@ -1186,6 +1186,118 @@ async def pay(interaction,user:discord.User,amount:int):
         a.balance-=amount; b.balance+=amount; db.commit()
     await send_interaction(interaction,f"💸 {interaction.user.mention} paid {user.mention} **{money(amount)}**.")
 
+HUNGER_MAX=100
+HUNGER_DECAY_PER_HOUR=5
+def _hunger_state(db,user_id):
+    state=db.get(HungerState,user_id)
+    if not state:
+        state=HungerState(user_id=user_id,hunger=HUNGER_MAX,updated_at=datetime.now(timezone.utc)); db.add(state); db.flush()
+    now=datetime.now(timezone.utc); updated=state.updated_at or now
+    hours=max(0,int((now-updated).total_seconds()//3600))
+    if hours>0:
+        state.hunger=max(0,int(state.hunger or HUNGER_MAX)-hours*HUNGER_DECAY_PER_HOUR); state.updated_at=now
+    return state
+
+async def _eat_food(interaction,item_id):
+    await interaction.response.defer(ephemeral=True)
+    try:
+        with SessionLocal() as db:
+            inv=db.query(InventoryItem).filter_by(user_id=interaction.user.id,item_id=int(item_id)).with_for_update().first(); item=db.get(ShopItem,int(item_id))
+            if not inv or not item or (item.category or "other")!="food": return await interaction.followup.send("That food is not in your inventory.",ephemeral=True)
+            state=_hunger_state(db,interaction.user.id)
+            if state.hunger>=HUNGER_MAX:return await interaction.followup.send("🍽️ Your stomach is full. You are not hungry right now.",ephemeral=True)
+            restore=max(0,min(HUNGER_MAX,int(item.food_restore or 0)))
+            if restore<=0:return await interaction.followup.send("This food cannot restore hunger yet.",ephemeral=True)
+            before=state.hunger; state.hunger=min(HUNGER_MAX,before+restore); state.updated_at=datetime.now(timezone.utc)
+            inv.quantity-=1
+            if inv.quantity<=0:db.delete(inv)
+            db.commit(); after=state.hunger
+        await interaction.followup.send(f"🍴 You ate **{item.name}**. Hunger: **{before}% → {after}%**.",ephemeral=True)
+    except Exception:
+        log.exception("Food consumption failed"); await interaction.followup.send("⚠️ Food could not be consumed right now.",ephemeral=True)
+
+class FoodSelect(discord.ui.Select):
+    def __init__(self,foods):
+        super().__init__(placeholder="Select food to eat…",options=[discord.SelectOption(label=f"{x['name'][:80]} ×{x['quantity']}",description=f"+{x['restore']} hunger",value=str(x['id'])) for x in foods[:25]],min_values=1,max_values=1)
+    async def callback(self,interaction): await _eat_food(interaction,int(self.values[0]))
+class FeedView(discord.ui.View):
+    def __init__(self,foods): super().__init__(timeout=120); self.add_item(FoodSelect(foods))
+
+class BattleBetModal(discord.ui.Modal,title="WoodsClub Battle Bet"):
+    bet=discord.ui.TextInput(label="Bet in WC (minimum 1000)",placeholder="1000",required=True,max_length=12)
+    def __init__(self,challenger_id,opponent_id): super().__init__(); self.challenger_id=challenger_id; self.opponent_id=opponent_id
+    async def on_submit(self,interaction):
+        if interaction.user.id!=self.challenger_id:return await interaction.response.send_message("Only the challenger can set this bet.",ephemeral=True)
+        try:amount=int(str(self.bet.value).strip())
+        except ValueError:return await interaction.response.send_message("Enter a valid whole-number WC bet.",ephemeral=True)
+        if amount<1000:return await interaction.response.send_message("The minimum battle bet is **1,000 WC**.",ephemeral=True)
+        with SessionLocal() as db:
+            a=account(db,self.challenger_id); b=account(db,self.opponent_id)
+            if a.balance<amount:return await interaction.response.send_message(f"You need **{money(amount-a.balance)}** more WC.",ephemeral=True)
+            if b.balance<amount:return await interaction.response.send_message("The invited player does not have enough WC for this bet.",ephemeral=True)
+            battle=Battle(challenger_id=self.challenger_id,opponent_id=self.opponent_id,bet=amount,status="pending",expires_at=datetime.now(timezone.utc)+timedelta(minutes=2)); db.add(battle); db.commit(); bid=battle.id
+        await interaction.response.send_message(f"⚔️ **Battle invitation**\n<@{self.challenger_id}> challenged <@{self.opponent_id}>.\nBet: **{money(amount)} WC each** • Prize pool: **{money(amount*2)} WC**\nThe invited player has 2 minutes to respond.",view=BattleInviteView(bid,self.challenger_id,self.opponent_id))
+
+class BattleUserSelect(discord.ui.UserSelect):
+    def __init__(self,parent):super().__init__(placeholder="Choose a player to invite…",min_values=1,max_values=1);self.parent_view=parent
+    async def callback(self,interaction):
+        if interaction.user.id!=self.parent_view.author_id:return await interaction.response.send_message("Only the battle starter can choose the opponent.",ephemeral=True)
+        u=self.values[0]
+        if u.id==interaction.user.id:return await interaction.response.send_message("You cannot battle yourself.",ephemeral=True)
+        self.parent_view.target_id=u.id;await interaction.response.send_message(f"Selected **{u.display_name}**. Press **Set Bet**.",ephemeral=True)
+
+class BattleTargetView(discord.ui.View):
+    def __init__(self,author_id):super().__init__(timeout=120);self.author_id=author_id;self.target_id=None;self.add_item(BattleUserSelect(self));b=discord.ui.Button(label="Set Bet",style=discord.ButtonStyle.primary,emoji="⚔️");b.callback=self.set_bet;self.add_item(b)
+    async def set_bet(self,interaction):
+        if interaction.user.id!=self.author_id:return await interaction.response.send_message("Only the battle starter can use this.",ephemeral=True)
+        if not self.target_id:return await interaction.response.send_message("Select a player first.",ephemeral=True)
+        await interaction.response.send_modal(BattleBetModal(self.author_id,self.target_id))
+
+class BattleInviteView(discord.ui.View):
+    def __init__(self,battle_id,challenger_id,opponent_id):
+        super().__init__(timeout=125);self.battle_id=battle_id;self.challenger_id=challenger_id;self.opponent_id=opponent_id
+        a=discord.ui.Button(label="Accept Battle",style=discord.ButtonStyle.success,emoji="⚔️");d=discord.ui.Button(label="Decline",style=discord.ButtonStyle.danger,emoji="✖");a.callback=self.accept;d.callback=self.decline;self.add_item(a);self.add_item(d)
+    async def decline(self,interaction):
+        if interaction.user.id!=self.opponent_id:return await interaction.response.send_message("Only the invited player can decline this battle.",ephemeral=True)
+        with SessionLocal() as db:
+            row=db.get(Battle,self.battle_id)
+            if not row or row.status!="pending":return await interaction.response.send_message("This battle is no longer pending.",ephemeral=True)
+            row.status="cancelled";db.commit()
+        await interaction.response.edit_message(content="⚔️ Battle invitation declined.",view=None)
+    async def accept(self,interaction):
+        if interaction.user.id!=self.opponent_id:return await interaction.response.send_message("Only the invited player can accept this battle.",ephemeral=True)
+        try:
+            with SessionLocal() as db:
+                row=db.query(Battle).filter_by(id=self.battle_id).with_for_update().first();now=datetime.now(timezone.utc)
+                if not row or row.status!="pending":return await interaction.response.send_message("This battle is no longer pending.",ephemeral=True)
+                if row.expires_at and row.expires_at<now:row.status="cancelled";db.commit();return await interaction.response.send_message("This battle invitation expired.",ephemeral=True)
+                a=db.query(EconomyAccount).filter_by(user_id=row.challenger_id).with_for_update().first();b=db.query(EconomyAccount).filter_by(user_id=row.opponent_id).with_for_update().first()
+                if not a or a.balance<row.bet:return await interaction.response.send_message("The challenger no longer has enough WC.",ephemeral=True)
+                if not b or b.balance<row.bet:return await interaction.response.send_message("You no longer have enough WC.",ephemeral=True)
+                a.balance-=row.bet;b.balance-=row.bet;winner_id=random.choice([row.challenger_id,row.opponent_id]);db.get(EconomyAccount,winner_id).balance+=row.bet*2;row.status="completed";row.winner_id=winner_id;db.commit();bet=row.bet
+            await interaction.response.edit_message(content=f"⚔️ **Battle complete!**\nWinner: <@{winner_id}>\nBoth players paid **{money(bet)} WC**.\nPrize pool: **{money(bet*2)} WC**.",view=None)
+        except Exception:
+            log.exception("Battle resolution failed");await interaction.response.send_message("⚠️ The battle could not be completed. No bet was charged.",ephemeral=True)
+
+class InventoryView(discord.ui.View):
+    def __init__(self,user_id):
+        super().__init__(timeout=120);self.user_id=user_id
+        f=discord.ui.Button(label="Feed",style=discord.ButtonStyle.success,emoji="🍖");b=discord.ui.Button(label="Battle",style=discord.ButtonStyle.primary,emoji="⚔️");f.callback=self.feed;b.callback=self.battle;self.add_item(f);self.add_item(b)
+    async def feed(self,interaction):
+        if interaction.user.id!=self.user_id:return await interaction.response.send_message("This inventory belongs to another player.",ephemeral=True)
+        with SessionLocal() as db:
+            state=_hunger_state(db,self.user_id);foods=[]
+            for inv in db.query(InventoryItem).filter_by(user_id=self.user_id).all():
+                item=db.get(ShopItem,inv.item_id)
+                if item and (item.category or "other")=="food" and inv.quantity>0:foods.append({"id":item.id,"name":item.name,"quantity":inv.quantity,"restore":int(item.food_restore or 0)})
+            db.commit()
+        if not foods:return await interaction.response.send_message("🍽️ You have no food in your inventory.",ephemeral=True)
+        await interaction.response.send_message(f"🍽️ **Feed**\nCurrent hunger: **{state.hunger}%**\nSelect food below.",view=FeedView(foods),ephemeral=True)
+    async def battle(self,interaction):
+        if interaction.user.id!=self.user_id:return await interaction.response.send_message("This inventory belongs to another player.",ephemeral=True)
+        if not interaction.guild:return await interaction.response.send_message("⚔️ Start battles inside a Discord server.",ephemeral=True)
+        await interaction.response.send_message("⚔️ **Battle**\nSelect a player, then set your bet.\nMinimum bet: **1,000 WC**.",view=BattleTargetView(self.user_id),ephemeral=True)
+
 class ShopBrowser(discord.ui.View):
     def __init__(self, items):
         super().__init__(timeout=120)
@@ -1363,9 +1475,14 @@ async def shop(interaction):
 async def inventory(interaction):
     await interaction.response.defer()
     with SessionLocal() as db:
-        rows=db.query(InventoryItem).filter_by(user_id=interaction.user.id).all(); items={x.id:x for x in db.query(ShopItem).all()}
-    if not rows:return await send_interaction(interaction,"Your global inventory is empty.")
-    await send_interaction(interaction,"🎒 **Global Inventory**\n"+"\n".join(f"• {items[r.item_id].name} × {r.quantity}" for r in rows if r.item_id in items))
+        rows=db.query(InventoryItem).filter_by(user_id=interaction.user.id).all(); items={x.id:x for x in db.query(ShopItem).all()}; state=_hunger_state(db,interaction.user.id); hunger=state.hunger; db.commit()
+    if not rows:return await send_interaction(interaction,f"🎒 **Global Inventory**\nHunger: **{hunger}%**\nYour inventory is empty.",view=InventoryView(interaction.user.id))
+    lines=[]
+    for r in rows:
+        item=items.get(r.item_id)
+        if item:
+            cat=(item.category or "other").title();extra=f" • +{item.food_restore} hunger" if cat.lower()=="food" else "";lines.append(f"• **{item.name}** × {r.quantity} — {cat}{extra}")
+    await send_interaction(interaction,f"🎒 **Global Inventory**\nHunger: **{hunger}%**\n\n"+"\n".join(lines),view=InventoryView(interaction.user.id))
 
 level_group=app_commands.Group(name="level",description="Manage server levels and XP")
 level_xp_group=app_commands.Group(name="xp",description="Manage server XP")
