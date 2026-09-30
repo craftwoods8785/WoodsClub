@@ -596,7 +596,21 @@ def mobile_feature_get(gid, feature):
     if feature == "leaderboard":
         return _server_leaderboard(gid)
     if feature in {"roles","custom-commands","giveaways","events","birthdays","analytics","audit","suggestions","polls","tickets"}:
-        return _managed_records(gid, feature)
+        records = _managed_records(gid, feature)
+        if feature in {"suggestions","polls","tickets"}:
+            with SessionLocal() as db:
+                c = db.get(ServerConfig, gid) or ServerConfig(guild_id=gid)
+                sec = db.get(SecurityConfig, gid) or SecurityConfig(guild_id=gid)
+                premium = _premium_active(db, request.woods_user_id)
+                return jsonify(
+                    feature=feature,
+                    premium=premium,
+                    config=_safe_feature_config(c, sec, feature, premium),
+                    channels=_channels(gid),
+                    roles=_roles(gid),
+                    records=records,
+                )
+        return jsonify(feature=feature, records=records)
     with SessionLocal() as db:
         c = db.get(ServerConfig, gid) or ServerConfig(guild_id=gid)
         sec = db.get(SecurityConfig, gid) or SecurityConfig(guild_id=gid)
@@ -665,7 +679,7 @@ def _managed_records(gid, feature):
                      "created_at":_utc(x.created_at).isoformat() if x.created_at else None} for x in rows]
         else:
             data = []
-        return jsonify(feature=feature, records=data)
+        return data
 
 
 def _server_leaderboard(gid):
