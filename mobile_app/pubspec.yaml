@@ -30,6 +30,7 @@ flutter:
     - assets/woodsclub_icon.svg
     - assets/woodsclub_launcher.jpg
     - assets/woodsclub_logo.jpg
+    - assets/galaxy_bg.svg
 
 flutter_launcher_icons:
   android: true

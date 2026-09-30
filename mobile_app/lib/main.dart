@@ -8,7 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'api.dart';
 
-const bg=Color(0xFF05070C),panel=Color(0xFF0D1018),gold=Color(0xFFD6AE65),purple=Color(0xFF7652D8);
+const bg=Color(0xFF02040D),panel=Color(0xCC070B22),gold=Color(0xFFBFA7FF),purple=Color(0xFF7C3AED),blue=Color(0xFF2563EB);
 final notificationsPlugin=FlutterLocalNotificationsPlugin();
 const woodsclubChannel=AndroidNotificationChannel(
   'woodsclub_default',
@@ -70,15 +70,15 @@ class WoodsClubApp extends StatelessWidget{
     debugShowCheckedModeBanner:false,title:'WoodsClub',
     theme:ThemeData(
       brightness:Brightness.dark,
-      scaffoldBackgroundColor:bg,
+      scaffoldBackgroundColor:Colors.transparent,
       useMaterial3:true,
       colorScheme:ColorScheme.fromSeed(seedColor:purple,brightness:Brightness.dark),
       appBarTheme:const AppBarTheme(backgroundColor:Colors.transparent,elevation:0,centerTitle:false),
       inputDecorationTheme:InputDecorationTheme(
-        filled:true,fillColor:Color(0xFF11131D),
+        filled:true,fillColor:Color(0xB80A1030),
         border:OutlineInputBorder(borderRadius:BorderRadius.all(Radius.circular(16)),borderSide:BorderSide(color:Colors.white10)),
         enabledBorder:OutlineInputBorder(borderRadius:BorderRadius.all(Radius.circular(16)),borderSide:BorderSide(color:Colors.white10)),
-        focusedBorder:OutlineInputBorder(borderRadius:BorderRadius.all(Radius.circular(16)),borderSide:BorderSide(color:gold)),
+        focusedBorder:OutlineInputBorder(borderRadius:BorderRadius.all(Radius.circular(16)),borderSide:BorderSide(color:purple)),
         contentPadding:EdgeInsets.symmetric(horizontal:16,vertical:15),
       ),
       filledButtonTheme:FilledButtonThemeData(style:FilledButton.styleFrom(
@@ -87,16 +87,16 @@ class WoodsClubApp extends StatelessWidget{
         minimumSize:const Size(0,50),
       )),
       outlinedButtonTheme:OutlinedButtonThemeData(style:OutlinedButton.styleFrom(
-        foregroundColor:gold,side:BorderSide(color:gold.withOpacity(.35)),
+        foregroundColor:Colors.white,side:BorderSide(color:purple.withOpacity(.55)),
         shape:RoundedRectangleBorder(borderRadius:BorderRadius.all(Radius.circular(16))),
         minimumSize:const Size(0,50),
       )),
       navigationBarTheme:NavigationBarThemeData(
-        backgroundColor:Color(0xFF090A11),indicatorColor:purple.withOpacity(.22),
+        backgroundColor:Color(0xE6070B20),indicatorColor:purple.withOpacity(.38),
         labelTextStyle:MaterialStatePropertyAll(TextStyle(fontWeight:FontWeight.w700,fontSize:11)),
       ),
     ),
-    home:const RootPage());
+    builder:(context,child)=>GalaxyBackdrop(child:child??const SizedBox()),home:const RootPage());
 }
 
 class RootPage extends StatefulWidget{const RootPage({super.key});@override State<RootPage> createState()=>_RootState();}
@@ -129,7 +129,7 @@ class LoginPage extends StatelessWidget{
   final WoodsApi api;final String? error;final ValueChanged<Map<String,dynamic>> onLoggedIn;
   const LoginPage({super.key,required this.api,this.error,required this.onLoggedIn});
   @override Widget build(BuildContext c)=>Scaffold(body:Container(
-    decoration:const BoxDecoration(gradient:LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,colors:[bg,Color(0xFF11101D),bg])),
+    decoration:const BoxDecoration(color:Colors.transparent),
     child:Center(child:SingleChildScrollView(padding:const EdgeInsets.all(28),child:Column(children:[
       const LogoMark(size:116),const SizedBox(height:28),const Text('WoodsClub',style:TextStyle(fontSize:42,fontWeight:FontWeight.w900)),
       const SizedBox(height:8),const Text('Your Discord community, in your pocket.',textAlign:TextAlign.center,style:TextStyle(color:Colors.white60,fontSize:16)),
@@ -1002,6 +1002,28 @@ class _OwnerAdminState extends State<OwnerAdminPage>{
 
 class NotificationView extends StatelessWidget{final WoodsApi api;final Map<String,dynamic>? feed;final Future<void> Function() onReload;const NotificationView({super.key,required this.api,required this.feed,required this.onReload});@override Widget build(BuildContext c){final list=(feed?['notifications']as List?)?.cast<Map<String,dynamic>>()??[];return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Notification Center',style:TextStyle(fontSize:30,fontWeight:FontWeight.w900)),Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[Text('${feed?['unread_count']??0} unread',style:const TextStyle(color:Colors.white54)),TextButton(onPressed:()async{await api.readAll();await onReload();},child:const Text('Mark all read'))]),for(final n in list)Padding(padding:const EdgeInsets.only(bottom:10),child:InkWell(onTap:()async{await api.readNotification(n['id']);await onReload();},child:glass(c,Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(n['title']??'',style:const TextStyle(fontWeight:FontWeight.w800,fontSize:16)),const SizedBox(height:5),Text(n['message']??'',style:const TextStyle(color:Colors.white54,height:1.35)),const SizedBox(height:7),Text(n['created_at']??'',style:const TextStyle(color:Colors.white30,fontSize:11))]))))]);}}
 
-Widget glass(BuildContext c,Widget child)=>Container(padding:const EdgeInsets.all(18),decoration:BoxDecoration(color:panel.withOpacity(.88),borderRadius:BorderRadius.circular(22),border:Border.all(color:Colors.white10),boxShadow:[BoxShadow(color:Colors.black.withOpacity(.28),blurRadius:28,offset:const Offset(0,12))]),child:child);
+Widget glass(BuildContext c,Widget child)=>Container(padding:const EdgeInsets.all(18),decoration:BoxDecoration(gradient:LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,colors:[Color(0xD90D1640),Color(0xCC05091F)]),borderRadius:BorderRadius.circular(22),border:Border.all(color:Color(0x557C3AED)),boxShadow:[BoxShadow(color:Color(0x4D000000),blurRadius:28,offset:const Offset(0,12)),BoxShadow(color:Color(0x247C3AED),blurRadius:30)]),child:child);
+
+class GalaxyPainter extends CustomPainter{
+  @override void paint(Canvas canvas,Size size){
+    final r=Offset.zero&size;
+    final bg=Paint()..shader=const LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,colors:[Color(0xFF02030B),Color(0xFF07113A),Color(0xFF02030B)]).createShader(r);
+    canvas.drawRect(r,bg);
+    void glow(Offset p,double radius,Color c){final paint=Paint()..shader=RadialGradient(colors:[c.withOpacity(.30),c.withOpacity(.08),Colors.transparent]).createShader(Rect.fromCircle(center:p,radius:radius));canvas.drawCircle(p,radius,paint);}
+    glow(Offset(size.width*.15,size.height*.18),size.width*.58,const Color(0xFF7C3AED));
+    glow(Offset(size.width*.90,size.height*.34),size.width*.62,const Color(0xFF2563EB));
+    glow(Offset(size.width*.45,size.height*.64),size.width*.72,const Color(0xFFA855F7));
+    final neb=Paint()..style=PaintingStyle.stroke..strokeWidth=size.width*.075..strokeCap=StrokeCap.round..color=const Color(0x227C3AED);
+    final path=Path()..moveTo(-size.width*.1,size.height*.52)..cubicTo(size.width*.25,size.height*.30,size.width*.45,size.height*.60,size.width*.65,size.height*.48)..cubicTo(size.width*.82,size.height*.35,size.width*.96,size.height*.45,size.width*1.1,size.height*.28);
+    canvas.drawPath(path,neb);
+    final stars=Paint()..color=Colors.white;
+    final points=<Offset>[];
+    for(int i=0;i<95;i++){final x=((i*83)%1000)/1000*size.width;final y=((i*137+41)%1000)/1000*size.height;points.add(Offset(x,y));}
+    for(int i=0;i<points.length;i++){final p=points[i];stars.color=(i%7==0?const Color(0xFF93C5FD):i%11==0?const Color(0xFFC4B5FD):Colors.white).withOpacity(i%5==0?.85:.45);canvas.drawCircle(p,i%9==0?1.35:.65,stars);}
+  }
+  @override bool shouldRepaint(covariant GalaxyPainter oldDelegate)=>false;
+}
+
+class GalaxyBackdrop extends StatelessWidget{final Widget child;const GalaxyBackdrop({super.key,required this.child});@override Widget build(BuildContext context)=>Stack(fit:StackFit.expand,children:[Positioned.fill(child:CustomPaint(painter:GalaxyPainter())),Positioned.fill(child:DecoratedBox(decoration:BoxDecoration(gradient:LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,colors:[Colors.transparent,Color(0x33000000)])))),child]);}
 
 class LogoMark extends StatelessWidget{final double size;const LogoMark({super.key,required this.size});@override Widget build(BuildContext c)=>ClipRRect(borderRadius:BorderRadius.circular(size*.25),child:Image.asset('assets/woodsclub_logo.jpg',width:size,height:size,fit:BoxFit.cover,errorBuilder:(_,__,___)=>Container(width:size,height:size,decoration:BoxDecoration(borderRadius:BorderRadius.circular(size*.25),color:panel,border:Border.all(color:gold.withOpacity(.65),width:1.3)),child:Center(child:Text('W',style:TextStyle(fontSize:size*.52,fontWeight:FontWeight.w900,fontStyle:FontStyle.italic,color:gold))))));}
