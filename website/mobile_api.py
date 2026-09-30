@@ -635,6 +635,12 @@ def mobile_feature_put(gid, feature):
         if feature == "ai" and not premium:
             return jsonify(error="FRIDAY AI is a Premium-only feature."), 403
         _apply_feature(c, sec, feature, payload, premium)
+        if feature == "tickets" and premium:
+            ticket_data = dict(c.custom_data or {})
+            ticket_settings = dict(ticket_data.get("tickets", {}) or {})
+            ticket_settings["manager_id"] = int(request.woods_user_id)
+            ticket_data["tickets"] = ticket_settings
+            c.custom_data = ticket_data
         db.add(c); db.add(sec); db.commit()
         return jsonify(status="ok", feature=feature, config=_safe_feature_config(c, sec, feature, premium))
 
