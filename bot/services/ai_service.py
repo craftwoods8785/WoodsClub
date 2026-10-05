@@ -291,11 +291,21 @@ async def handle_message(message, ai_cfg):
         except Exception:
             log.exception("FRIDAY ticket lookup failed")
             ticket = None
-        if ticket and not cooldown("ticket", gid, uid):
-            return await ask(
-                "You are a Discord support ticket assistant. Ask focused questions, suggest safe next steps and escalate to human staff when needed. Never claim to have changed permissions, refunds, account data, or settings.",
-                text,
+        if ticket:
+            # Ticket AI is mention-only. FRIDAY must not interrupt normal
+            # ticket conversations unless a user explicitly mentions FRIDAY.
+            friday_mentioned = bool(
+                message.mentions
+                and message.guild.me
+                and message.guild.me in message.mentions
             )
+            if friday_mentioned and not cooldown("ticket", gid, uid):
+                clean_text = re.sub(r"<@!?\\d+>", "", text).strip()
+                if clean_text:
+                    return await ask(
+                        "You are a Discord support ticket assistant. Ask focused questions, suggest safe next steps and escalate to human staff when needed. Never claim to have changed permissions, refunds, account data, or settings.",
+                        clean_text,
+                    )
 
     return None
 
