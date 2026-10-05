@@ -881,26 +881,30 @@ class WoodsBot(commands.Bot):
         # Premium is user-based. When a creator expires, disable every custom
         # command that creator added, across every server.
         now=datetime.now(timezone.utc)
-        with SessionLocal() as db:
-            expired_ids=[]
-            for row in db.query(PremiumUser).all():
-                expires_at=row.expires_at
-                if not expires_at:
-                    expired_ids.append(row.user_id)
-                    continue
-                if expires_at.tzinfo is None:
-                    expires_at=expires_at.replace(tzinfo=timezone.utc)
-                else:
-                    expires_at=expires_at.astimezone(timezone.utc)
-                if expires_at <= now:
-                    expired_ids.append(row.user_id)
 
-            if expired_ids:
-                db.query(CustomCommand).filter(
-                    CustomCommand.created_by.in_(expired_ids),
-                    CustomCommand.enabled == True,
-                ).update({CustomCommand.enabled: False}, synchronize_session=False)
-                db.commit()
+        def _expire_custom_commands():
+            with SessionLocal() as db:
+                expired_ids=[]
+                for row in db.query(PremiumUser).all():
+                    expires_at=row.expires_at
+                    if not expires_at:
+                        expired_ids.append(row.user_id)
+                        continue
+                    if expires_at.tzinfo is None:
+                        expires_at=expires_at.replace(tzinfo=timezone.utc)
+                    else:
+                        expires_at=expires_at.astimezone(timezone.utc)
+                    if expires_at <= now:
+                        expired_ids.append(row.user_id)
+
+                if expired_ids:
+                    db.query(CustomCommand).filter(
+                        CustomCommand.created_by.in_(expired_ids),
+                        CustomCommand.enabled == True,
+                    ).update({CustomCommand.enabled: False}, synchronize_session=False)
+                    db.commit()
+
+        await asyncio.to_thread(_expire_custom_commands)
 
     @custom_command_premium_loop.before_loop
     async def before_custom_command_premium_loop(self):
@@ -910,20 +914,27 @@ class WoodsBot(commands.Bot):
     @tasks.loop(seconds=30)
     async def heartbeat_loop(self):
         try:
-            with SessionLocal() as db:
-                row = db.get(BotStatus, 1)
-                if not row:
-                    row = BotStatus(id=1)
-                    db.add(row)
-                row.status = "online"
-                row.guild_count = len(self.guilds)
-                row.member_count = sum(int(g.member_count or 0) for g in self.guilds)
-                latency = self.latency
-                row.latency_ms = max(0, int(round(latency * 1000))) if self.ws and math.isfinite(latency) else 0
-                row.version = WOODSCLUB_VERSION
-                row.friday_configured = bool(GROQ_API_KEY)
-                row.last_heartbeat = datetime.now(timezone.utc)
-                db.commit()
+            guild_count = len(self.guilds)
+            member_count = sum(int(g.member_count or 0) for g in self.guilds)
+            latency = self.latency
+            latency_ms = max(0, int(round(latency * 1000))) if self.ws and math.isfinite(latency) else 0
+
+            def _write_heartbeat():
+                with SessionLocal() as db:
+                    row = db.get(BotStatus, 1)
+                    if not row:
+                        row = BotStatus(id=1)
+                        db.add(row)
+                    row.status = "online"
+                    row.guild_count = guild_count
+                    row.member_count = member_count
+                    row.latency_ms = latency_ms
+                    row.version = WOODSCLUB_VERSION
+                    row.friday_configured = bool(GROQ_API_KEY)
+                    row.last_heartbeat = datetime.now(timezone.utc)
+                    db.commit()
+
+            await asyncio.to_thread(_write_heartbeat)
         except Exception:
             log.exception("WoodsClub heartbeat update failed")
 
@@ -2661,39 +2672,44 @@ def _get_open_ticket(db, interaction):
 
 
 
-async def _set_ticket_visibility(channel, guild, owner_id, support_role_ids, claimer_id=None):
-    """Apply ticket visibility for the current claim state."""
+async def _ticket_overwrite_target(overwrites, target, overwrite):
+    if target is not None:
+        overwrites[target] = overwrite
+
+
+async def _set_ticket_visibility(channel, guild, owner_id, support_role_ids, claimer_id=None, previous_claimer_id=None):
+    """Apply the complete ticket visibility state with one Discord channel update.
+
+    The previous implementation called set_permissions once per role/member.
+    That produced several REST requests per click and could trigger rate limits.
+    """
     if not channel or not guild:
         return
 
-    await channel.set_permissions(
-        guild.default_role,
+    overwrites = dict(channel.overwrites)
+
+    overwrites[guild.default_role] = discord.PermissionOverwrite(
         view_channel=False,
         send_messages=False,
         read_message_history=False,
-        reason="WoodsClub ticket visibility",
     )
 
     owner = guild.get_member(int(owner_id)) if owner_id else None
     if owner:
-        await channel.set_permissions(
-            owner,
+        overwrites[owner] = discord.PermissionOverwrite(
             view_channel=True,
             send_messages=True,
             read_message_history=True,
-            reason="WoodsClub ticket owner access",
         )
 
     me = guild.me
     if me:
-        await channel.set_permissions(
-            me,
+        overwrites[me] = discord.PermissionOverwrite(
             view_channel=True,
             send_messages=True,
             read_message_history=True,
             manage_channels=True,
             manage_messages=True,
-            reason="WoodsClub bot ticket access",
         )
 
     claimed = bool(claimer_id)
@@ -2701,33 +2717,330 @@ async def _set_ticket_visibility(channel, guild, owner_id, support_role_ids, cla
         role = guild.get_role(int(role_id))
         if not role:
             continue
-        if claimed:
-            await channel.set_permissions(
-                role,
-                view_channel=False,
-                send_messages=False,
-                read_message_history=False,
-                reason="WoodsClub ticket claimed",
-            )
-        else:
-            await channel.set_permissions(
-                role,
-                view_channel=True,
-                send_messages=True,
-                read_message_history=True,
-                reason="WoodsClub ticket unclaimed",
-            )
+        overwrites[role] = discord.PermissionOverwrite(
+            view_channel=not claimed,
+            send_messages=not claimed,
+            read_message_history=not claimed,
+        )
+
+    if previous_claimer_id:
+        for target in list(overwrites):
+            if getattr(target, "id", None) == int(previous_claimer_id):
+                overwrites.pop(target, None)
 
     if claimed:
         claimer = guild.get_member(int(claimer_id))
         if claimer:
-            await channel.set_permissions(
-                claimer,
+            overwrites[claimer] = discord.PermissionOverwrite(
                 view_channel=True,
                 send_messages=True,
                 read_message_history=True,
-                reason="WoodsClub ticket claimer access",
             )
+
+    await channel.edit(
+        overwrites=overwrites,
+        reason="WoodsClub ticket visibility update",
+    )
+
+
+def _ticket_claim_sync(interaction):
+    with SessionLocal() as db:
+        ticket = _get_open_ticket(db, interaction)
+        if not ticket:
+            return {"error": "This is not an open WoodsClub ticket."}
+
+        config = db.get(ServerConfig, interaction.guild.id)
+        runtime = _ticket_runtime(config)
+        if not runtime["claim_enabled"]:
+            return {"error": "🔒 Ticket Claim is a Premium feature and is currently inactive."}
+
+        member = interaction.user if isinstance(interaction.user, discord.Member) else None
+        support_ids = set(runtime["support_roles"])
+        allowed = bool(
+            member and (
+                member.guild_permissions.manage_guild
+                or member.guild_permissions.administrator
+                or any(role.id in support_ids for role in member.roles)
+            )
+        )
+        if not allowed:
+            return {"error": "You need a configured support role or Manage Server permission."}
+        if not runtime["premium"]:
+            return {"error": "🔒 Purchase Premium to reactivate ticket claiming."}
+        if ticket.claimed_by:
+            return {"error": f"This ticket is already claimed by <@{ticket.claimed_by}>."}
+
+        ticket_id = int(ticket.id)
+        owner_id = int(ticket.user_id)
+        support_role_ids = list(runtime["support_roles"])
+        claimer_id = int(interaction.user.id)
+        ticket.claimed_by = claimer_id
+        db.commit()
+        return {
+            "ok": True,
+            "ticket_id": ticket_id,
+            "owner_id": owner_id,
+            "support_role_ids": support_role_ids,
+            "claimer_id": claimer_id,
+        }
+
+
+def _ticket_restore_claim_sync(ticket_id, claimer_id):
+    with SessionLocal() as db:
+        fresh = db.get(Ticket, int(ticket_id))
+        if fresh and fresh.claimed_by == int(claimer_id):
+            fresh.claimed_by = None
+            db.commit()
+
+
+def _ticket_unclaim_sync(interaction):
+    with SessionLocal() as db:
+        ticket = _get_open_ticket(db, interaction)
+        if not ticket:
+            return {"error": "This is not an open WoodsClub ticket."}
+
+        config = db.get(ServerConfig, interaction.guild.id)
+        runtime = _ticket_runtime(config)
+        if not runtime["claim_enabled"] or not runtime["premium"]:
+            return {"error": "🔒 Purchase Premium to reactivate Claim / Unclaim."}
+
+        member = interaction.user if isinstance(interaction.user, discord.Member) else None
+        if ticket.claimed_by != interaction.user.id and not (
+            isinstance(member, discord.Member) and
+            (member.guild_permissions.manage_guild or member.guild_permissions.administrator)
+        ):
+            return {"error": "Only the claimer or server staff can unclaim this ticket."}
+
+        ticket_id = int(ticket.id)
+        previous_claimer_id = int(ticket.claimed_by) if ticket.claimed_by else None
+        owner_id = int(ticket.user_id)
+        support_role_ids = list(runtime["support_roles"])
+        ticket.claimed_by = None
+        db.commit()
+        return {
+            "ok": True,
+            "ticket_id": ticket_id,
+            "previous_claimer_id": previous_claimer_id,
+            "owner_id": owner_id,
+            "support_role_ids": support_role_ids,
+        }
+
+
+def _ticket_close_sync(interaction):
+    with SessionLocal() as db:
+        ticket = _get_open_ticket(db, interaction)
+        if not ticket:
+            return {"error": "This is not an open WoodsClub ticket."}
+
+        member = interaction.user if isinstance(interaction.user, discord.Member) else None
+        allowed = bool(
+            member and (
+                member.guild_permissions.manage_guild
+                or member.guild_permissions.administrator
+                or member.id == ticket.user_id
+                or (ticket.claimed_by and member.id == ticket.claimed_by)
+            )
+        )
+        if not allowed:
+            return {"error": "Only the ticket owner, claimer, or server staff can close this ticket."}
+
+        config = db.get(ServerConfig, interaction.guild.id)
+        runtime = _ticket_runtime(config)
+        transcript_channel_id = runtime["transcript_channel"] if runtime["premium"] else None
+        ticket_id = int(ticket.id)
+        ticket.status = "closed"
+        ticket.closed_at = datetime.now(timezone.utc)
+        db.commit()
+        return {
+            "ok": True,
+            "ticket_id": ticket_id,
+            "transcript_channel_id": transcript_channel_id,
+        }
+
+
+async def _archive_closed_ticket(channel, guild, ticket_id, transcript_channel_id, closed_by):
+    """Finish closing a ticket without delaying the interaction response."""
+    if transcript_channel_id:
+        try:
+            lines = []
+            async for msg in channel.history(limit=500, oldest_first=True):
+                if msg.content.strip():
+                    lines.append(f"[{msg.created_at.isoformat()}] {msg.author} ({msg.author.id}): {msg.content}")
+            transcript = "\n".join(lines)[:100000].encode("utf-8")
+            target = guild.get_channel(int(transcript_channel_id))
+            if target:
+                await target.send(
+                    f"📄 Transcript for ticket #{ticket_id} closed by {closed_by.mention}.",
+                    file=discord.File(io.BytesIO(transcript), filename=f"ticket-{ticket_id}.txt"),
+                    allowed_mentions=discord.AllowedMentions(users=True, roles=False, everyone=False),
+                )
+        except Exception:
+            log.exception("Ticket transcript failed for ticket %s", ticket_id)
+
+    try:
+        await channel.edit(
+            name=f"closed-{channel.name.replace('ticket-', '')}"[:100],
+            reason="WoodsClub ticket closed",
+        )
+        overwrites = dict(channel.overwrites)
+        overwrites[guild.default_role] = discord.PermissionOverwrite(
+            view_channel=False,
+            send_messages=False,
+            read_message_history=False,
+        )
+        await channel.edit(
+            overwrites=overwrites,
+            reason="WoodsClub ticket archived",
+        )
+        await asyncio.sleep(1)
+        await channel.delete(reason="WoodsClub ticket closed")
+    except discord.HTTPException:
+        pass
+
+
+class TicketControls(discord.ui.View):
+    def __init__(self, claim_enabled=True, call_available=False):
+        super().__init__(timeout=None)
+        self.claim_enabled = bool(claim_enabled)
+        self.call_available = bool(call_available)
+        for child in self.children:
+            if getattr(child, "custom_id", None) in {"woodsclub:ticket:claim", "woodsclub:ticket:unclaim"}:
+                child.disabled = not self.claim_enabled
+            if getattr(child, "custom_id", None) == "woodsclub:ticket:call":
+                child.disabled = not self.call_available
+
+    @discord.ui.button(label="Claim", emoji="🙋", style=discord.ButtonStyle.success, custom_id="woodsclub:ticket:claim", row=0)
+    async def claim(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if not interaction.guild:
+            return
+        await interaction.response.defer()
+        result = await asyncio.to_thread(_ticket_claim_sync, interaction)
+        if result.get("error"):
+            return await interaction.followup.send(result["error"], ephemeral=True)
+
+        try:
+            await _set_ticket_visibility(
+                interaction.channel,
+                interaction.guild,
+                result["owner_id"],
+                result["support_role_ids"],
+                claimer_id=result["claimer_id"],
+            )
+        except (discord.Forbidden, discord.HTTPException):
+            log.exception("Failed to apply claimed-ticket permissions for ticket %s", result["ticket_id"])
+            await asyncio.to_thread(
+                _ticket_restore_claim_sync,
+                result["ticket_id"],
+                result["claimer_id"],
+            )
+            return await interaction.followup.send(
+                "❌ I could not update the ticket permissions, so the ticket was left unclaimed.",
+                ephemeral=True,
+            )
+
+        await interaction.followup.send(
+            f"🙋 Ticket claimed by {interaction.user.mention}. Support access is temporarily restricted to the claimer.",
+            ephemeral=False,
+        )
+
+    @discord.ui.button(label="Unclaim", emoji="↩️", style=discord.ButtonStyle.secondary, custom_id="woodsclub:ticket:unclaim", row=0)
+    async def unclaim(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if not interaction.guild:
+            return
+        await interaction.response.defer()
+        result = await asyncio.to_thread(_ticket_unclaim_sync, interaction)
+        if result.get("error"):
+            return await interaction.followup.send(result["error"], ephemeral=True)
+
+        try:
+            await _set_ticket_visibility(
+                interaction.channel,
+                interaction.guild,
+                result["owner_id"],
+                result["support_role_ids"],
+                claimer_id=None,
+                previous_claimer_id=result["previous_claimer_id"],
+            )
+        except (discord.Forbidden, discord.HTTPException):
+            log.exception("Failed to restore unclaimed-ticket permissions for ticket %s", result["ticket_id"])
+            return await interaction.followup.send(
+                "⚠️ The ticket was unclaimed, but Discord did not allow me to fully restore support-role visibility.",
+                ephemeral=True,
+            )
+
+        await interaction.followup.send(
+            "↩️ Ticket is unclaimed. All configured support members can see the ticket again.",
+            ephemeral=False,
+        )
+
+    @discord.ui.button(label="Close", emoji="🔒", style=discord.ButtonStyle.danger, custom_id="woodsclub:ticket:close", row=0)
+    async def close(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if not interaction.guild:
+            return
+        await interaction.response.defer()
+        result = await asyncio.to_thread(_ticket_close_sync, interaction)
+        if result.get("error"):
+            return await interaction.followup.send(result["error"], ephemeral=True)
+
+        await interaction.followup.send("🔒 Ticket closed. This channel will be archived shortly.")
+        asyncio.create_task(
+            _archive_closed_ticket(
+                interaction.channel,
+                interaction.guild,
+                result["ticket_id"],
+                result["transcript_channel_id"],
+                interaction.user,
+            )
+        )
+
+    @discord.ui.button(label="Call Support", emoji="📞", style=discord.ButtonStyle.primary, custom_id="woodsclub:ticket:call", row=1)
+    async def call_support(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if not interaction.guild:
+            return
+        await interaction.response.defer(ephemeral=True)
+        result = await asyncio.to_thread(_ticket_call_sync, interaction)
+        if result.get("error"):
+            return await interaction.followup.send(result["error"], ephemeral=True)
+
+        role_ids = result["role_ids"]
+        if role_ids:
+            mentions = " ".join(f"<@&{rid}>" for rid in role_ids)
+            await interaction.channel.send(
+                f"📞 **Support requested by {interaction.user.mention}**\n{mentions}",
+                allowed_mentions=discord.AllowedMentions(roles=role_ids, users=[interaction.user.id], everyone=False),
+            )
+        else:
+            await interaction.channel.send(
+                f"📞 **Support requested by {interaction.user.mention}**\nNo support role is configured. Please ask server staff to check the ticket.",
+                allowed_mentions=discord.AllowedMentions(users=[interaction.user.id], roles=False, everyone=False),
+            )
+
+        await interaction.followup.send("📞 Support has been notified.", ephemeral=True)
+
+
+def _ticket_call_sync(interaction):
+    with SessionLocal() as db:
+        ticket = _get_open_ticket(db, interaction)
+        if not ticket:
+            return {"error": "This is not an open WoodsClub ticket."}
+        if not ticket.call_enabled:
+            return {"error": "The Call Support feature is not enabled for this ticket."}
+        if ticket.claimed_by:
+            return {"error": "A staff member has already claimed this ticket. Please continue here."}
+
+        age = datetime.now(timezone.utc) - ticket.created_at
+        if age < timedelta(hours=2):
+            remaining = timedelta(hours=2) - age
+            return {"error": f"📞 Call Support becomes available in about {max(1, int(remaining.total_seconds() // 60))} minutes."}
+        if ticket.call_requested_at:
+            return {"error": "📞 Support has already been notified for this ticket."}
+
+        config = db.get(ServerConfig, interaction.guild.id)
+        runtime = _ticket_runtime(config)
+        role_ids = list(runtime["support_roles"]) if runtime["premium"] else []
+        ticket.call_requested_at = datetime.now(timezone.utc)
+        db.commit()
+        return {"ok": True, "role_ids": role_ids}
 
 class TicketControls(discord.ui.View):
     def __init__(self, claim_enabled=True, call_available=False):
@@ -2950,14 +3263,18 @@ class TicketControls(discord.ui.View):
 @tasks.loop(minutes=1)
 async def ticket_call_loop():
     now = datetime.now(timezone.utc)
-    with SessionLocal() as db:
-        rows = db.query(Ticket).filter(
-            Ticket.status == "open",
-            Ticket.call_enabled == True,
-            Ticket.call_requested_at.is_(None),
-            Ticket.created_at <= now - timedelta(hours=2),
-        ).limit(100).all()
-        work = [(row.id, row.guild_id, row.channel_id, row.ticket_message_id) for row in rows]
+
+    def _load_ticket_call_work():
+        with SessionLocal() as db:
+            rows = db.query(Ticket).filter(
+                Ticket.status == "open",
+                Ticket.call_enabled == True,
+                Ticket.call_requested_at.is_(None),
+                Ticket.created_at <= now - timedelta(hours=2),
+            ).limit(100).all()
+            return [(row.id, row.guild_id, row.channel_id, row.ticket_message_id) for row in rows]
+
+    work = await asyncio.to_thread(_load_ticket_call_work)
 
     for ticket_id, guild_id, channel_id, message_id in work:
         guild = bot.get_guild(guild_id)
@@ -2965,28 +3282,34 @@ async def ticket_call_loop():
         if not channel:
             continue
         try:
-            with SessionLocal() as db:
-                fresh = db.get(Ticket, ticket_id)
-                config = db.get(ServerConfig, guild_id) if fresh else None
-                if not fresh or fresh.status != "open" or fresh.claimed_by or not config:
-                    continue
-                runtime = _ticket_runtime(config)
-                message_id = fresh.ticket_message_id
-                if not message_id:
-                    continue
-                fresh.call_requested_at = None
-                db.commit()
+            def _prepare_call_button():
+                with SessionLocal() as db:
+                    fresh = db.get(Ticket, ticket_id)
+                    config = db.get(ServerConfig, guild_id) if fresh else None
+                    if not fresh or fresh.status != "open" or fresh.claimed_by or not config:
+                        return None
+                    runtime = _ticket_runtime(config)
+                    current_message_id = fresh.ticket_message_id
+                    if not current_message_id:
+                        return None
+                    fresh.call_requested_at = None
+                    db.commit()
+                    return current_message_id, bool(runtime["claim_enabled"])
 
-            message = await channel.fetch_message(message_id)
+            prepared = await asyncio.to_thread(_prepare_call_button)
+            if not prepared:
+                continue
+
+            current_message_id, claim_enabled = prepared
+            message = await channel.fetch_message(current_message_id)
             await message.edit(view=TicketControls(
-                claim_enabled=runtime["claim_enabled"],
+                claim_enabled=claim_enabled,
                 call_available=True,
             ))
         except (discord.NotFound, discord.Forbidden):
             log.warning("Could not enable Call Support button for ticket %s; message/channel unavailable.", ticket_id)
         except Exception:
             log.exception("Ticket call-button scheduler failed for ticket %s", ticket_id)
-
 
 @ticket_call_loop.before_loop
 async def before_ticket_call_loop():
@@ -3076,5 +3399,3 @@ async def run():
 if __name__=="__main__":
     try:
         asyncio.run(run())
-    except KeyboardInterrupt:
-        print("\nWoodsClub stopped cleanly.")
