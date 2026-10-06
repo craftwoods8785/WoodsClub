@@ -7,7 +7,7 @@ from discord import app_commands
 
 from database.core import SessionLocal
 from database.models import (
-    EconomyAccount, RPGProfile, RPGInventory, RPGLoadout, RPGBattle,
+    EconomyAccount, InventoryItem, ShopItem, RPGProfile, RPGInventory, RPGLoadout, RPGBattle,
     RPGBoss, RPGBossContribution, RPGQuestState,
 )
 
@@ -35,23 +35,49 @@ LOOT = {
     "titan_core":("☄️","Titan Core",1800),
 }
 EQUIPMENT = {
-    "rust_sword":("🗡️","Rust Sword","weapon",1,25,0,0),
-    "iron_armor":("🛡️","Iron Armor","armor",5,0,60,-5),
-    "swift_charm":("💨","Swift Charm","accessory",8,20,20,45),
-    "shadow_blade":("🌑","Shadow Blade","weapon",10,85,0,10),
-    "shadow_armor":("🥷","Shadow Armor","armor",15,0,130,10),
-    "warrior_amulet":("🏅","Warrior Amulet","accessory",20,70,70,10),
-    "dragon_slayer":("⚔️","Dragon Slayer","weapon",30,220,0,15),
-    "dragon_armor":("🐲","Dragon Armor","armor",35,0,280,5),
+    # key: emoji, name, slot, required_level, ATK, DEF, SPD, passive ability
+    "rust_sword":("🗡️","Rust Sword","weapon",1,25,0,0,"Rage • +8% ATK"),
+    "iron_blade":("⚔️","Iron Blade","weapon",5,55,0,3,"Tempered • +10% ATK"),
+    "flame_katana":("🔥","Flame Katana","weapon",10,95,0,8,"Inferno • +12% ATK"),
+    "shadow_blade":("🌑","Shadow Blade","weapon",15,135,0,14,"Assassin • +8% SPD"),
+    "frost_reaver":("❄️","Frost Reaver","weapon",25,205,0,10,"Frostbite • +12% DEF"),
+    "dragon_slayer":("🐉","Dragon Slayer","weapon",35,320,0,18,"Dragon Fury • +15% ATK"),
+    "void_edge":("🌌","Void Edge","weapon",50,500,0,28,"Void Rend • +18% ATK"),
+    "leather_armor":("🥋","Leather Armor","armor",1,0,35,2,"Lightweight • +5% SPD"),
+    "iron_armor":("🛡️","Iron Armor","armor",5,0,70,-2,"Fortified • +10% DEF"),
+    "flame_armor":("🔥","Flame Armor","armor",10,0,110,0,"Heatguard • +8% HP"),
+    "shadow_armor":("🥷","Shadow Armor","armor",15,0,155,12,"Evasion • +10% SPD"),
+    "frost_armor":("❄️","Frost Armor","armor",25,0,230,5,"Iceguard • +15% DEF"),
+    "dragon_armor":("🐲","Dragon Armor","armor",35,0,360,8,"Dragonhide • +12% HP"),
+    "swift_charm":("💨","Swift Charm","accessory",5,15,10,35,"Haste • +12% SPD"),
+    "warrior_amulet":("🏅","Warrior Amulet","accessory",15,55,55,10,"Valor • +8% ATK"),
+    "phoenix_ring":("💍","Phoenix Ring","accessory",25,80,80,18,"Rebirth • +10% HP"),
+    "void_pendant":("🔮","Void Pendant","accessory",40,145,100,25,"Singularity • +10% ATK"),
+    "wolf_companion":("🐺","Wolf Companion","pet",1,18,8,18,"Pack Hunter • +8% ATK"),
+    "ember_fox_pet":("🦊","Ember Fox","pet",10,35,10,25,"Emberheart • +10% ATK"),
+    "guardian_turtle":("🐢","Guardian Turtle","pet",20,20,70,5,"Shellguard • +12% DEF"),
+    "phoenix_pet":("🔥","Phoenix","pet",30,65,35,20,"Phoenix Blessing • +10% HP"),
+    "lucky_owl":("🦉","Lucky Owl","pet",40,35,25,45,"Fortune • +12% SPD"),
+    "void_dragonling":("🐲","Void Dragonling","pet",50,120,70,40,"Voidborn • +15% ATK"),
 }
 RECIPES = {
-    "rust_sword":(1,250,{"wolf_fang":4}),"iron_armor":(5,900,{"wolf_fang":8,"ember_shard":4}),
-    "swift_charm":(8,1800,{"ember_shard":8,"venom_stinger":2}),
-    "shadow_blade":(10,1200,{"venom_stinger":8,"toxic_gland":4}),
-    "shadow_armor":(15,2500,{"arcane_core":8,"ancient_scale":4}),
-    "warrior_amulet":(20,4500,{"demon_core":6,"cursed_steel":8}),
-    "dragon_slayer":(30,6000,{"dragon_scale":10,"crystal_heart":5}),
-    "dragon_armor":(35,9000,{"dragon_scale":14,"crystal_heart":8}),
+    "rust_sword":(1,250,{"wolf_fang":4}),
+    "iron_blade":(5,600,{"wolf_fang":8,"ember_shard":3}),
+    "flame_katana":(10,1400,{"ember_shard":10,"venom_stinger":4}),
+    "shadow_blade":(15,2200,{"toxic_gland":8,"arcane_core":4}),
+    "frost_reaver":(25,4500,{"mana_crystal":10,"ancient_scale":5}),
+    "dragon_slayer":(35,8500,{"dragon_scale":10,"crystal_heart":5}),
+    "void_edge":(50,18000,{"void_fragment":10,"titan_core":4}),
+    "leather_armor":(1,200,{"raw_meat":5}),
+    "iron_armor":(5,900,{"wolf_fang":8,"ember_shard":4}),
+    "flame_armor":(10,1800,{"ember_shard":10,"venom_stinger":4}),
+    "shadow_armor":(15,3200,{"arcane_core":8,"ancient_scale":4}),
+    "frost_armor":(25,5500,{"mana_crystal":12,"ancient_scale":8}),
+    "dragon_armor":(35,11000,{"dragon_scale":14,"crystal_heart":8}),
+    "swift_charm":(5,900,{"ember_shard":6,"venom_stinger":2}),
+    "warrior_amulet":(15,3000,{"demon_core":4,"cursed_steel":6}),
+    "phoenix_ring":(25,7000,{"crystal_heart":6,"demon_core":6}),
+    "void_pendant":(40,15000,{"void_fragment":8,"titan_core":3}),
 }
 SKILLS = (
     ("power_strike","💥","Power Strike",1,20,1.65),
@@ -76,7 +102,7 @@ def stats(db,p):
     defense=35+p.level*8
     speed=50+p.level*3
     load=db.get(RPGLoadout,p.user_id)
-    for key in ((load.weapon if load else None),(load.armor if load else None),(load.accessory if load else None)):
+    for key in ((load.weapon if load else None),(load.armor if load else None),(load.accessory if load else None),(load.pet if load else None)):
         item=EQUIPMENT.get(key or "")
         if item:
             atk+=item[4];defense+=item[5];speed+=item[6]
