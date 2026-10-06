@@ -86,6 +86,73 @@ SKILLS = (
     ("void_crush","🌌","Void Crush",40,55,2.5),
 )
 
+RPG_STORE_FOOD = (
+    ("🍎","Forest Apple","A crisp apple that restores hunger.",250,20),
+    ("🍞","Woods Bread","Simple bread for long hunts.",400,30),
+    ("🥩","Cooked Meat","Hearty meat prepared at the WoodsClub camp.",750,45),
+    ("🍗","Hunter's Feast","A large meal for serious adventurers.",1500,70),
+    ("🍯","Golden Feast","A luxurious meal that completely restores hunger.",3000,100),
+    ("🥤","Energy Berry Drink","Sweet forest berries packed into a drink.",1200,35),
+)
+
+RPG_STORE_PRICES = {
+    "Rust Sword":800,"Iron Blade":2500,"Flame Katana":7500,"Shadow Blade":14000,
+    "Frost Reaver":30000,"Dragon Slayer":75000,"Void Edge":180000,
+    "Leather Armor":600,"Iron Armor":2400,"Flame Armor":8000,"Shadow Armor":16000,
+    "Frost Armor":32000,"Dragon Armor":85000,"Swift Charm":4500,
+    "Warrior Amulet":16000,"Phoenix Ring":50000,"Void Pendant":110000,
+    "Wolf Companion":7000,"Ember Fox":22000,"Guardian Turtle":45000,
+    "Phoenix":90000,"Lucky Owl":140000,"Void Dragonling":300000,
+}
+
+def _rpg_store_metadata(key):
+    x=EQUIPMENT[key]
+    return {
+        "rpg_key":key,"slot":x[2],"required_level":x[3],"attack":x[4],
+        "defense":x[5],"speed":x[6],"ability":x[7],
+        "rarity":("Common" if x[3]<=5 else "Uncommon" if x[3]<=15 else "Rare" if x[3]<=30 else "Epic" if x[3]<=40 else "Legendary"),
+    }
+
+def ensure_rpg_store():
+    """Create/update only the WoodsClub-owned RPG catalogue entries."""
+    with SessionLocal() as db:
+        for key,x in EQUIPMENT.items():
+            row=db.query(ShopItem).filter_by(name=x[1]).first()
+            if not row:
+                row=ShopItem(name=x[1],description=f"{x[7]} • Requires RPG level {x[3]}.",price=RPG_STORE_PRICES.get(x[1],1000),stock=-1,category=x[2],metadata_json=_rpg_store_metadata(key))
+                db.add(row)
+            else:
+                meta=dict(row.metadata_json or {});meta.update(_rpg_store_metadata(key))
+                row.metadata_json=meta;row.category=x[2]
+                row.price=RPG_STORE_PRICES.get(x[1],row.price)
+                if not row.description:row.description=f"{x[7]} • Requires RPG level {x[3]}."
+        for emoji,name,description,price,restore in RPG_STORE_FOOD:
+            row=db.query(ShopItem).filter_by(name=name).first()
+            if not row:
+                row=ShopItem(name=name,description=description,price=price,stock=-1,category="food",food_restore=restore,metadata_json={"rpg_food":True,"emoji":emoji})
+                db.add(row)
+            else:
+                row.price=price;row.category="food";row.food_restore=restore
+                meta=dict(row.metadata_json or {});meta.update({"rpg_food":True,"emoji":emoji});row.metadata_json=meta
+        db.commit()
+
+def migrate_legacy_rpg_equipment():
+    """Grandfather old RPG gear into the unified inventory without deleting ownership."""
+    with SessionLocal() as db:
+        catalog={}
+        for item in db.query(ShopItem).all():
+            key=(item.metadata_json or {}).get("rpg_key")
+            if key:catalog[key]=item
+        rows=db.query(RPGInventory).filter(RPGInventory.item_type=="equipment").all()
+        for row in rows:
+            item=catalog.get(row.item_key)
+            if not item:continue
+            inv=db.query(InventoryItem).filter_by(user_id=row.user_id,item_id=item.id).first()
+            if inv:inv.quantity+=row.quantity
+            else:db.add(InventoryItem(user_id=row.user_id,item_id=item.id,quantity=row.quantity))
+            db.delete(row)
+        db.commit()
+
 def now(): return datetime.now(timezone.utc)
 def xp_needed(level): return 250 + max(0,level-1)*175
 
@@ -206,10 +273,9 @@ class HuntView(discord.ui.View):
                 drops=[]
                 for key,lo,hi in self.m[9]:
                     q=random.randint(lo,hi);add_item(db,self.uid,key,q);drops.append((key,q))
-                if random.random()<.06:
-                    eligible=[k for k,v in EQUIPMENT.items() if v[3]<=p.level]
-                    if eligible:
-                        key=random.choice(eligible);add_item(db,self.uid,key,1,"equipment");drops.append((key,1))
+                if random.random()<.10:
+                    bonus_key=random.choice(self.m[9])[0]
+                    add_item(db,self.uid,bonus_key,1,"material");drops.append((bonus_key,1))
                 levels=level_up(p);reward=quest_update(db,self.uid,1,0,1,self.m[8]);p.last_hunt=now();db.commit()
                 return levels,drops,reward
         levels,drops,qreward=await db_run(save)
