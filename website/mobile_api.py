@@ -707,6 +707,62 @@ def _server_leaderboard(gid):
         return jsonify(scope="server", guild_id=str(gid), leaderboard=data)
 
 
+def _refresh_leaderboard_users(db, users):
+    """Backfill Discord identities for economy users who never logged into web/app."""
+    now = datetime.now(timezone.utc)
+    refresh_after = now - timedelta(hours=24)
+
+    for uid, user in users.items():
+        if user and user.profile_fetched_at:
+            fetched_at = _utc(user.profile_fetched_at)
+            needs_refresh = fetched_at < refresh_after
+        else:
+            needs_refresh = True
+
+        placeholder = bool(
+            user and (
+                not user.username
+                or user.username in {"Member", "Discord Member", "Unknown User"}
+            )
+        )
+        if user and not needs_refresh and not placeholder:
+            continue
+
+        profile = _discord("GET", f"/users/{uid}")
+        if profile:
+            display_name = profile.get("global_name") or profile.get("username") or "Unknown User"
+            discord_username = profile.get("username")
+            avatar_hash = profile.get("avatar")
+
+            if user:
+                user.username = display_name
+                user.discord_username = discord_username
+                user.avatar = avatar_hash
+                user.profile_fetched_at = now
+            else:
+                user = User(
+                    id=uid,
+                    username=display_name,
+                    discord_username=discord_username,
+                    avatar=avatar_hash,
+                    profile_fetched_at=now,
+                )
+                db.add(user)
+                users[uid] = user
+        elif user is None:
+            # Cache an unresolved/deleted Discord account so the endpoint does
+            # not make another API request on every leaderboard refresh.
+            user = User(
+                id=uid,
+                username="Unknown User",
+                discord_username=None,
+                avatar=None,
+                profile_fetched_at=now,
+            )
+            db.add(user)
+            users[uid] = user
+
+
 @mobile_api.get("/leaderboard")
 @_token_user
 def mobile_leaderboard():
@@ -715,9 +771,22 @@ def mobile_leaderboard():
         # Network = wallet + bank. Sort descending by Network, then by user ID
         # so equal balances always have a stable order.
         accounts.sort(key=lambda x: (-int(x.balance or 0) - int(x.bank or 0), int(x.user_id)))
+        rows = accounts[:100]
+        ids = [int(x.user_id) for x in rows]
+        users = {x.id: x for x in db.query(User).filter(User.id.in_(ids)).all()} if ids else {}
+
+        # A Discord user does not need to have logged into WoodsClub before
+        # appearing in the economy leaderboard. Backfill missing identities
+        # directly from Discord and cache them in the shared users table.
+        _refresh_leaderboard_users(db, users)
+        try:
+            db.commit()
+        except Exception:
+            db.rollback()
+
         data = []
-        for rank, a in enumerate(accounts[:100], 1):
-            u = db.get(User, a.user_id)
+        for rank, a in enumerate(rows, 1):
+            u = users.get(int(a.user_id))
             wallet = int(a.balance or 0)
             bank = int(a.bank or 0)
             data.append({
