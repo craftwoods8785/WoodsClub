@@ -471,11 +471,17 @@ async def equip(i,key):
         with SessionLocal() as db:
             p=profile(db,i.user.id)
             if p.level<x[3]:return f"🔒 Requires RPG level **{x[3]}**."
-            inv=db.query(RPGInventory).filter_by(user_id=i.user.id,item_key=key).with_for_update().first()
-            if not inv or inv.quantity<1:return "❌ You do not own that equipment. Forge it or find it while hunting."
+            shop_item=None
+            for candidate in db.query(ShopItem).all():
+                if (candidate.metadata_json or {}).get("rpg_key")==key:
+                    shop_item=candidate
+                    break
+            if not shop_item:return "❌ That equipment is not available in the global store."
+            inv=db.query(InventoryItem).filter_by(user_id=i.user.id,item_id=shop_item.id).with_for_update().first()
+            if not inv or inv.quantity<1:return "🛒 You must purchase **"+x[1]+"** from **/shop** before you can equip it."
             load=db.get(RPGLoadout,i.user.id)
             if not load:load=RPGLoadout(user_id=i.user.id);db.add(load)
-            setattr(load,x[2],key);db.commit();return f"✅ Equipped **{x[0]} {x[1]}**."
+            setattr(load,x[2],key);db.commit();return f"✅ Equipped **{x[0]} {x[1]}**. Passive: {x[7]}"
     await i.followup.send(await db_run(save),ephemeral=True)
 
 async def forge(i,key):
@@ -494,7 +500,11 @@ async def forge(i,key):
             for k,q in recipe[2].items():
                 rows[k].quantity-=q
                 if rows[k].quantity<=0:db.delete(rows[k])
-            a.balance-=recipe[1];add_item(db,i.user.id,key,1,"equipment");db.commit();return f"🔨 Forged **{EQUIPMENT[key][0]} {EQUIPMENT[key][1]}** for **{recipe[1]:,} WC**."
+            a.balance-=recipe[1]
+            voucher=f"forge_discount:{key}"
+            add_item(db,i.user.id,voucher,1,"forge_discount")
+            db.commit()
+            return f"🔨 Forged a **25% store discount voucher** for **{EQUIPMENT[key][0]} {EQUIPMENT[key][1]}**. Buy it from **/shop** to use it."
     await i.followup.send(await db_run(craft),ephemeral=True)
 
 async def sell(i,key,qty):
@@ -579,6 +589,8 @@ def _top():
     with SessionLocal() as db:return [(p.user_id,p.level,p.xp,p.wins) for p in db.query(RPGProfile).order_by(RPGProfile.level.desc(),RPGProfile.xp.desc(),RPGProfile.wins.desc()).limit(10).all()]
 
 def register_rpg(bot):
+    ensure_rpg_store()
+    migrate_legacy_rpg_equipment()
     group=app_commands.Group(name="rpg",description="WoodsClub RPG: hunt, battle, equipment, skills and bosses")
     @group.command(name="profile",description="View your RPG character")
     async def _profile(i):await rpg_profile(i)
@@ -587,8 +599,6 @@ def register_rpg(bot):
     @group.command(name="battle",description="Challenge another player to an RPG battle")
     @app_commands.describe(opponent="Player to challenge",bet="Optional WC bet per player")
     async def _battle(i,opponent:discord.User,bet:int=0):await challenge(i,opponent,bet)
-    @group.command(name="inventory",description="View RPG loot and equipment")
-    async def _inventory(i):await rpg_inventory(i)
     @group.command(name="equipment",description="View all RPG equipment")
     async def _equipment(i):await rpg_equipment(i)
     @group.command(name="equip",description="Equip an RPG item you own")
@@ -609,8 +619,6 @@ def register_rpg(bot):
     async def _quests(i):await quests(i)
     @group.command(name="boss",description="View today's world boss")
     async def _boss(i):await boss(i)
-    @group.command(name="leaderboard",description="View RPG leaderboard")
-    async def _leaderboard(i):await leaderboard(i)
     bot.tree.add_command(group)
 
     @bot.tree.command(name="hunt",description="Hunt a monster for WC, XP and loot")
