@@ -1584,18 +1584,52 @@ async def shop(interaction):
         log.exception("Failed to load global shop")
         await interaction.followup.send("⚠️ The global shop could not be loaded right now. Please try again in a moment.",ephemeral=True)
 
-@bot.tree.command(name="inventory",description="View your global inventory")
+@bot.tree.command(name="inventory",description="View your unified global + RPG inventory")
 async def inventory(interaction):
     await interaction.response.defer()
     with SessionLocal() as db:
-        rows=db.query(InventoryItem).filter_by(user_id=interaction.user.id).all(); items={x.id:x for x in db.query(ShopItem).all()}; state=_hunger_state(db,interaction.user.id); hunger=state.hunger; db.commit()
-    if not rows:return await send_interaction(interaction,f"🎒 **Global Inventory**\nHunger: **{hunger}%**\nYour inventory is empty.",view=InventoryView(interaction.user.id))
-    lines=[]
-    for r in rows:
-        item=items.get(r.item_id)
-        if item:
-            cat=(item.category or "other").title();extra=f" • +{item.food_restore} hunger" if cat.lower()=="food" else "";lines.append(f"• **{item.name}** × {r.quantity} — {cat}{extra}")
-    await send_interaction(interaction,f"🎒 **Global Inventory**\nHunger: **{hunger}%**\n\n"+"\n".join(lines),view=InventoryView(interaction.user.id))
+        rows=db.query(InventoryItem).filter_by(user_id=interaction.user.id).all()
+        items={x.id:x for x in db.query(ShopItem).all()}
+        state=_hunger_state(db,interaction.user.id)
+        load=db.get(RPGLoadout,interaction.user.id)
+        rpg_rows=db.query(RPGInventory).filter_by(user_id=interaction.user.id).all()
+        p=db.get(RPGProfile,interaction.user.id)
+        catalog={}
+        for item in items.values():
+            meta=item.metadata_json or {}
+            if meta.get("rpg_key"):catalog[meta["rpg_key"]]=item
+        global_lines=[]
+        for row in rows:
+            item=items.get(row.item_id)
+            if not item or row.quantity<=0:continue
+            meta=item.metadata_json or {}
+            ability=f" • {meta['ability']}" if meta.get("ability") else ""
+            global_lines.append(f"{meta.get('emoji','🧩')} **{item.name}** ×{row.quantity} — {(item.category or 'other').title()}{ability}")
+        material_lines=[]
+        for row in rpg_rows:
+            if row.item_type in {"equipment","forge_discount"}:continue
+            loot=LOOT.get(row.item_key)
+            label=loot[1] if loot else row.item_key
+            emoji=loot[0] if loot else "🧩"
+            material_lines.append(f"{emoji} **{label}** ×{row.quantity}")
+        voucher_lines=[row.item_key.replace("forge_discount:","").replace("_"," ").title()+f" ×{row.quantity}" for row in rpg_rows if row.item_type=="forge_discount"]
+        equipped=[]
+        for slot in ("weapon","armor","accessory","pet"):
+            key=getattr(load,slot,None) if load else None
+            item=catalog.get(key) if key else None
+            equipped.append(f"{slot.title()}: **{item.name if item else 'None'}**")
+        hunger=state.hunger
+        db.commit()
+    level=p.level if p else 1
+    e=discord.Embed(title="🎒 WoodsClub Unified Inventory",description="Global items + RPG materials + gear + pets in one inventory.",color=0x8B5CF6)
+    e.add_field(name="⚔️ Equipped",value="\n".join(equipped),inline=False)
+    e.add_field(name="📊 RPG Status",value=f"Level **{level}** • 🍽️ Hunger **{hunger}%**",inline=False)
+    e.add_field(name="🛒 Purchased Items",value="\n".join(global_lines[:15]) if global_lines else "No purchased items yet. Use **/shop**.",inline=False)
+    e.add_field(name="🧪 RPG Materials",value="\n".join(material_lines[:15]) if material_lines else "No RPG materials yet. Use **/hunt**.",inline=False)
+    if voucher_lines:e.add_field(name="🔨 Forge Vouchers",value="\n".join(voucher_lines[:10]),inline=False)
+    e.set_footer(text="WoodsClub Inventory • Gear must be purchased from /shop before /rpg equip")
+    await send_interaction(interaction,embed=e,view=InventoryView(interaction.user.id))
+
 
 level_group=app_commands.Group(name="level",description="Manage server levels and XP")
 level_xp_group=app_commands.Group(name="xp",description="Manage server XP")
