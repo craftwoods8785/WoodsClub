@@ -1481,9 +1481,16 @@ async def purchase_shop_item(interaction, item_id):
                 return await interaction.followup.send("That global item no longer exists.", ephemeral=True)
             if item.stock == 0:
                 return await interaction.followup.send("That item is out of stock.", ephemeral=True)
-            if account_row.balance < item.price:
-                return await interaction.followup.send(f"You need **{money(item.price - account_row.balance)}** more WC.", ephemeral=True)
-            account_row.balance -= item.price
+            final_price=item.price
+            discount_row=None
+            rpg_key=(item.metadata_json or {}).get("rpg_key")
+            if rpg_key:
+                discount_row=db.query(RPGInventory).filter_by(user_id=interaction.user.id,item_key=f"forge_discount:{rpg_key}").with_for_update().first()
+                if discount_row and discount_row.quantity>0:
+                    final_price=max(1,int(item.price*0.75))
+            if account_row.balance < final_price:
+                return await interaction.followup.send(f"You need **{money(final_price - account_row.balance)}** more WC.", ephemeral=True)
+            account_row.balance -= final_price
             inv = db.query(InventoryItem).filter_by(user_id=interaction.user.id, item_id=item.id).with_for_update().first()
             if inv:
                 inv.quantity += 1
@@ -1491,10 +1498,14 @@ async def purchase_shop_item(interaction, item_id):
                 db.add(InventoryItem(user_id=interaction.user.id, item_id=item.id, quantity=1))
             if item.stock > 0:
                 item.stock -= 1
+            if discount_row:
+                discount_row.quantity-=1
+                if discount_row.quantity<=0:db.delete(discount_row)
             db.commit()
             balance_now = account_row.balance
             name = item.name
-        await interaction.followup.send(f"🛍️ Purchased **{name}** for **{money(item.price)}**. Balance: **{money(balance_now)}**.", ephemeral=True)
+        suffix=" (25% forge discount)" if discount_row else ""
+        await interaction.followup.send(f"🛍️ Purchased **{name}** for **{money(final_price)}**{suffix}. Balance: **{money(balance_now)}**.", ephemeral=True)
     except Exception:
         log.exception("Shop purchase failed")
         await interaction.followup.send("⚠️ The purchase could not be completed. Please try again.", ephemeral=True)
