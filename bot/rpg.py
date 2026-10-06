@@ -370,8 +370,7 @@ def choices(data):
 
 async def rpg_equipment(i):
     lines=[f"{v[0]} **{v[1]}** • Lv {v[3]} • +{v[4]} ATK / +{v[5]} DEF / {v[6]:+} SPD" for v in EQUIPMENT.values()]
-    await i.response.send_message("⚔️ **RPG Equipment**\n"+"
-".join(lines),ephemeral=True)
+    await i.response.send_message("⚔️ **RPG Equipment**\n"+"\\n".join(lines),ephemeral=True)
 
 async def equip(i,key):
     x=EQUIPMENT.get(key)
@@ -426,8 +425,7 @@ async def sell(i,key,qty):
 async def skills(i):
     level=await db_run(lambda:_level(i.user.id))
     lines=[f"{e} **{n}** • Lv {lv} • {en} energy • {'✅ Unlocked' if level>=lv else '🔒 Locked'}" for _,e,n,lv,en,_ in SKILLS]
-    await i.response.send_message("✨ **RPG Skills**\n"+"
-".join(lines),ephemeral=True)
+    await i.response.send_message("✨ **RPG Skills**\n"+"\\n".join(lines),ephemeral=True)
 def _level(uid):
     with SessionLocal() as db:return profile(db,uid).level
 
@@ -485,8 +483,7 @@ async def leaderboard(i):
             try:u=await i.client.fetch_user(uid)
             except Exception:u=None
         lines.append(f"**#{n}** {u.mention if u else f'<@{uid}>'} • Lv **{lv}** • {xp} XP • {wins} wins")
-    await i.followup.send("🏆 **WoodsClub RPG Leaderboard**\n"+"
-".join(lines) if lines else "No RPG players yet.")
+    await i.followup.send("🏆 **WoodsClub RPG Leaderboard**\n"+"\\n".join(lines) if lines else "No RPG players yet.")
 def _top():
     with SessionLocal() as db:return [(p.user_id,p.level,p.xp,p.wins) for p in db.query(RPGProfile).order_by(RPGProfile.level.desc(),RPGProfile.xp.desc(),RPGProfile.wins.desc()).limit(10).all()]
 
