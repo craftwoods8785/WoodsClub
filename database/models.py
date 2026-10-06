@@ -441,3 +441,88 @@ class NotificationAutomationLog(Base):
     run_date: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     __table_args__ = (UniqueConstraint("user_id", "automation_key", "run_date", name="uq_notification_automation_day"),)
+
+
+class RPGProfile(Base):
+    __tablename__="rpg_profiles"
+    user_id: Mapped[int]=mapped_column(BigInteger,primary_key=True)
+    xp: Mapped[int]=mapped_column(Integer,default=0)
+    level: Mapped[int]=mapped_column(Integer,default=1)
+    energy: Mapped[int]=mapped_column(Integer,default=100)
+    hunts: Mapped[int]=mapped_column(Integer,default=0)
+    kills: Mapped[int]=mapped_column(Integer,default=0)
+    wins: Mapped[int]=mapped_column(Integer,default=0)
+    losses: Mapped[int]=mapped_column(Integer,default=0)
+    win_streak: Mapped[int]=mapped_column(Integer,default=0)
+    best_win_streak: Mapped[int]=mapped_column(Integer,default=0)
+    hunt_earnings: Mapped[int]=mapped_column(Integer,default=0)
+    boss_damage: Mapped[int]=mapped_column(Integer,default=0)
+    last_hunt: Mapped[datetime|None]=mapped_column(DateTime(timezone=True),nullable=True)
+    created_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=now)
+    updated_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=now,onupdate=now)
+
+
+class RPGInventory(Base):
+    __tablename__="rpg_inventory"
+    user_id: Mapped[int]=mapped_column(BigInteger,primary_key=True)
+    item_key: Mapped[str]=mapped_column(String(80),primary_key=True)
+    quantity: Mapped[int]=mapped_column(Integer,default=1)
+    item_type: Mapped[str]=mapped_column(String(30),default="material")
+
+
+class RPGLoadout(Base):
+    __tablename__="rpg_loadouts"
+    user_id: Mapped[int]=mapped_column(BigInteger,primary_key=True)
+    weapon: Mapped[str|None]=mapped_column(String(80),nullable=True)
+    armor: Mapped[str|None]=mapped_column(String(80),nullable=True)
+    accessory: Mapped[str|None]=mapped_column(String(80),nullable=True)
+
+
+class RPGBattle(Base):
+    __tablename__="rpg_battles"
+    id: Mapped[int]=mapped_column(Integer,primary_key=True,autoincrement=True)
+    guild_id: Mapped[int|None]=mapped_column(BigInteger,nullable=True,index=True)
+    challenger_id: Mapped[int]=mapped_column(BigInteger,index=True)
+    opponent_id: Mapped[int]=mapped_column(BigInteger,index=True)
+    turn_user_id: Mapped[int|None]=mapped_column(BigInteger,nullable=True)
+    challenger_hp: Mapped[int]=mapped_column(Integer,default=0)
+    opponent_hp: Mapped[int]=mapped_column(Integer,default=0)
+    challenger_energy: Mapped[int]=mapped_column(Integer,default=100)
+    opponent_energy: Mapped[int]=mapped_column(Integer,default=100)
+    bet: Mapped[int]=mapped_column(Integer,default=0)
+    status: Mapped[str]=mapped_column(String(20),default="pending",index=True)
+    winner_id: Mapped[int|None]=mapped_column(BigInteger,nullable=True)
+    created_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=now)
+    expires_at: Mapped[datetime]=mapped_column(DateTime(timezone=True))
+
+
+class RPGBoss(Base):
+    __tablename__="rpg_bosses"
+    id: Mapped[int]=mapped_column(Integer,primary_key=True,autoincrement=True)
+    day_key: Mapped[str]=mapped_column(String(20),unique=True,index=True)
+    name: Mapped[str]=mapped_column(String(120))
+    emoji: Mapped[str]=mapped_column(String(10),default="🐉")
+    max_hp: Mapped[int]=mapped_column(Integer)
+    hp: Mapped[int]=mapped_column(Integer)
+    attack: Mapped[int]=mapped_column(Integer,default=700)
+    defense: Mapped[int]=mapped_column(Integer,default=300)
+    status: Mapped[str]=mapped_column(String(20),default="active",index=True)
+    ends_at: Mapped[datetime]=mapped_column(DateTime(timezone=True))
+
+
+class RPGBossContribution(Base):
+    __tablename__="rpg_boss_contributions"
+    boss_id: Mapped[int]=mapped_column(ForeignKey("rpg_bosses.id"),primary_key=True)
+    user_id: Mapped[int]=mapped_column(BigInteger,primary_key=True)
+    damage: Mapped[int]=mapped_column(Integer,default=0)
+
+
+class RPGQuestState(Base):
+    __tablename__="rpg_quest_states"
+    user_id: Mapped[int]=mapped_column(BigInteger,primary_key=True)
+    day_key: Mapped[str]=mapped_column(String(20))
+    hunts: Mapped[int]=mapped_column(Integer,default=0)
+    wins: Mapped[int]=mapped_column(Integer,default=0)
+    kills: Mapped[int]=mapped_column(Integer,default=0)
+    wc_earned: Mapped[int]=mapped_column(Integer,default=0)
+    rewarded: Mapped[bool]=mapped_column(Boolean,default=False)
