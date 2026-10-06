@@ -480,8 +480,7 @@ def choices(data):
 
 async def rpg_equipment(i):
     lines=[f"{v[0]} **{v[1]}** • Lv {v[3]} • +{v[4]} ATK / +{v[5]} DEF / {v[6]:+} SPD\n✨ {v[7]} • 🛒 Buy from /shop" for v in EQUIPMENT.values()]
-    await i.response.send_message("⚔️ **WoodsClub RPG Equipment & Pets**\n\n"+"
-".join(lines),ephemeral=True)
+    await i.response.send_message("⚔️ **WoodsClub RPG Equipment & Pets**\\n\\n"+"\\n".join(lines),ephemeral=True)
 
 async def equip(i,key):
     x=EQUIPMENT.get(key)
