@@ -243,6 +243,15 @@ def _migrate_legacy_schema():
                         f"ALTER TABLE tickets ADD COLUMN {column_name} {column_sql}"
                     ))
 
+    # RPG loadouts gained a persistent pet slot. Existing loadouts remain valid.
+    if "rpg_loadouts" in inspector.get_table_names():
+        columns = {column["name"] for column in inspector.get_columns("rpg_loadouts")}
+        if "pet" not in columns:
+            with engine.begin() as connection:
+                connection.execute(text(
+                    "ALTER TABLE rpg_loadouts ADD COLUMN pet VARCHAR(80)"
+                ))
+
     # users gained separate Discord username/cache metadata so the website can
     # resolve leaderboard identities without hitting Discord on every page view.
     if "users" in inspector.get_table_names():
