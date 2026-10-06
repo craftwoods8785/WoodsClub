@@ -507,6 +507,98 @@ class WoodsBot(commands.Bot):
         intents=discord.Intents.default(); intents.members=True; intents.message_content=True; intents.guilds=True
         super().__init__(command_prefix="!",intents=intents,help_command=None)
 
+    async def _sync_leaderboard_identities(self):
+        """Keep Discord identities cached for economy users who never use the website/app."""
+        def _candidate_ids():
+            with SessionLocal() as db:
+                rows = db.query(EconomyAccount).order_by(
+                    (EconomyAccount.balance + EconomyAccount.bank).desc(),
+                    EconomyAccount.user_id.asc(),
+                ).limit(100).all()
+                ids = [int(row.user_id) for row in rows]
+                if not ids:
+                    return []
+
+                now = datetime.now(timezone.utc)
+                refresh_after = now - timedelta(hours=24)
+                users = {
+                    row.id: row
+                    for row in db.query(User).filter(User.id.in_(ids)).all()
+                }
+                candidates = []
+                for uid in ids:
+                    cached = users.get(uid)
+                    if not cached or not cached.profile_fetched_at:
+                        candidates.append(uid)
+                        continue
+                    fetched_at = cached.profile_fetched_at
+                    if fetched_at.tzinfo is None:
+                        fetched_at = fetched_at.replace(tzinfo=timezone.utc)
+                    if fetched_at < refresh_after or cached.username in {"Unknown User", "Member", "Discord Member"}:
+                        candidates.append(uid)
+                return candidates
+
+        try:
+            candidates = await asyncio.to_thread(_candidate_ids)
+            if not candidates:
+                return
+
+            semaphore = asyncio.Semaphore(5)
+
+            async def _fetch(uid):
+                async with semaphore:
+                    try:
+                        user = await self.fetch_user(uid)
+                        return uid, user
+                    except (discord.NotFound, discord.Forbidden):
+                        return uid, None
+                    except (discord.HTTPException, discord.ConnectionClosed):
+                        log.warning("Leaderboard identity lookup failed for user=%s", uid)
+                        return uid, None
+                    except Exception:
+                        log.exception("Unexpected leaderboard identity lookup error for user=%s", uid)
+                        return uid, None
+
+            results = await asyncio.gather(*(_fetch(uid) for uid in candidates))
+
+            def _store():
+                now = datetime.now(timezone.utc)
+                with SessionLocal() as db:
+                    for uid, user in results:
+                        if user is None:
+                            continue
+                        row = db.get(User, uid)
+                        display_name = getattr(user, "global_name", None) or getattr(user, "name", None) or "Unknown User"
+                        username = getattr(user, "name", None)
+                        avatar = getattr(getattr(user, "avatar", None), "key", None)
+                        if row:
+                            row.username = display_name
+                            row.discord_username = username
+                            row.avatar = avatar
+                            row.profile_fetched_at = now
+                        else:
+                            db.add(User(
+                                id=uid,
+                                username=display_name,
+                                discord_username=username,
+                                avatar=avatar,
+                                profile_fetched_at=now,
+                            ))
+                    db.commit()
+
+            await asyncio.to_thread(_store)
+            log.info("Leaderboard identity sync completed | checked=%d", len(candidates))
+        except Exception:
+            log.exception("Leaderboard identity synchronization failed")
+
+    @tasks.loop(minutes=10)
+    async def leaderboard_identity_loop(self):
+        await self._sync_leaderboard_identities()
+
+    @leaderboard_identity_loop.before_loop
+    async def before_leaderboard_identity_loop(self):
+        await self.wait_until_ready()
+
     async def setup_hook(self):
         init_db()
         self.add_view(TicketPanel())
@@ -518,6 +610,7 @@ class WoodsBot(commands.Bot):
         ticket_call_loop.start()
         giveaway_loop.start()
         self.heartbeat_loop.start()
+        self.leaderboard_identity_loop.start()
 
         # Re-register active giveaway buttons after a bot restart.
         try:
