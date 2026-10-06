@@ -479,8 +479,16 @@ def choices(data):
     return [app_commands.Choice(name=v[1][:100],value=k) for k,v in data.items()]
 
 async def rpg_equipment(i):
-    lines=[f"{v[0]} **{v[1]}** • Lv {v[3]} • +{v[4]} ATK / +{v[5]} DEF / {v[6]:+} SPD\n✨ {v[7]} • 🛒 Buy from /shop" for v in EQUIPMENT.values()]
-    await i.response.send_message("⚔️ **WoodsClub RPG Equipment & Pets**\\n\\n"+"\\n".join(lines),ephemeral=True)
+    await i.response.defer(ephemeral=True)
+    groups={"weapon":[],"armor":[],"accessory":[],"pet":[]}
+    for key,v in EQUIPMENT.items():
+        price=RPG_STORE_PRICES.get(v[1],0)
+        groups.setdefault(v[2],[]).append(f"{v[0]} **{v[1]}** • Lv {v[3]} • {price:,} WC\n+{v[4]} ATK • +{v[5]} DEF • +{v[6]} SPD\n✨ {v[7]} • 🛒 /shop")
+    e=discord.Embed(title="⚔️ WoodsClub RPG Equipment & Pets",description="Every weapon, armor, accessory and pet must be purchased from the global store before it can be equipped.",color=0xE8C98F)
+    for slot,title in (("weapon","⚔️ Weapons"),("armor","🛡️ Armor"),("accessory","💍 Accessories"),("pet","🐾 Pets")):
+        if groups.get(slot):e.add_field(name=title,value="\n\n".join(groups[slot]),inline=False)
+    e.set_footer(text="WoodsClub RPG • Buy first with /shop, then use /rpg equip")
+    await i.followup.send(embed=e,ephemeral=True)
 
 async def equip(i,key):
     x=EQUIPMENT.get(key)
