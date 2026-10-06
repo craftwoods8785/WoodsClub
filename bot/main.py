@@ -1108,6 +1108,7 @@ async def help_cmd(interaction):
     await interaction.response.defer()
     e=discord.Embed(title="WoodsClub",description="Premium community infrastructure. Configure your server from the website.",color=0x8b5cf6)
     e.add_field(name="Community",value="/balance /bank /bank history /deposit /withdraw /daily /weekly /work /pay /shop /inventory /rank /leaderboard /level-leaderboard /global-leaderboard /globalxp",inline=False)
+    e.add_field(name="⚔️ RPG",value="/hunt • /rpg profile • /rpg hunt • /rpg battle • /rpg inventory • /rpg equipment • /rpg equip • /rpg forge • /rpg sell • /rpg skills • /rpg quests • /rpg boss • /rpg leaderboard",inline=False)
     e.add_field(name="Moderation",value="/warn /warnings /timeout /untimeout /kick /ban /unban /purge",inline=False)
     e.add_field(name="Management",value=f"Server configuration is website-first: {WOODSCLUB_WEB}\nUse /setup anytime for the onboarding card.",inline=False)
     e.add_field(name="Resources",value=f"[📚 Documentation]({WOODSCLUB_DOCS}) • [🛡️ Support]({WOODSCLUB_SUPPORT}) • [◉ Status]({WOODSCLUB_STATUS})",inline=False)
