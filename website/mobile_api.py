@@ -730,8 +730,10 @@ def _refresh_leaderboard_users(db, users):
 
         profile = _discord("GET", f"/users/{uid}")
         if profile:
-            display_name = profile.get("global_name") or profile.get("username") or "Unknown User"
+            # The mobile leaderboard's username field is the actual Discord
+            # username, not a local WoodsClub account/display-name value.
             discord_username = profile.get("username")
+            display_name = discord_username or profile.get("global_name") or "Unknown User"
             avatar_hash = profile.get("avatar")
 
             if user:
