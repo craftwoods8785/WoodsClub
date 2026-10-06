@@ -476,6 +476,7 @@ class RPGLoadout(Base):
     weapon: Mapped[str|None]=mapped_column(String(80),nullable=True)
     armor: Mapped[str|None]=mapped_column(String(80),nullable=True)
     accessory: Mapped[str|None]=mapped_column(String(80),nullable=True)
+    pet: Mapped[str|None]=mapped_column(String(80),nullable=True)
 
 
 class RPGBattle(Base):
