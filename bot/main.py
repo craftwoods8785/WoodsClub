@@ -1407,57 +1407,50 @@ class InventoryView(discord.ui.View):
         if not interaction.guild:return await interaction.response.send_message("⚔️ Start battles inside a Discord server.",ephemeral=True)
         await interaction.response.send_message("⚔️ **Battle**\nSelect a player, then set your bet.\nMinimum bet: **1,000 WC**.",view=BattleTargetView(self.user_id),ephemeral=True)
 
-class ShopBrowser(discord.ui.View):
-    def __init__(self, items):
-        super().__init__(timeout=120)
-        self.items = items
-        self.selected_item_id = items[0].id if items else None
-
-        options = []
-        for item in items[:25]:
-            stock = "∞" if item.stock < 0 else str(item.stock)
-            options.append(discord.SelectOption(
-                label=item.name[:100],
-                description=f"{money(item.price)} • Stock {stock}"[:100],
-                value=str(item.id)
-            ))
-        if options:
-            self.add_item(ShopSelect(options))
-
-        buy = discord.ui.Button(label="Buy Now", style=discord.ButtonStyle.success, emoji="🛒")
-        cart = discord.ui.Button(label="Add to Cart", style=discord.ButtonStyle.primary, emoji="➕")
-        buy_all = discord.ui.Button(label="Buy All Cart", style=discord.ButtonStyle.secondary, emoji="🧺")
-        buy.callback = self.buy_now
-        cart.callback = self.add_cart
-        buy_all.callback = self.buy_all
-        self.add_item(buy)
-        self.add_item(cart)
-        self.add_item(buy_all)
-
-    async def buy_now(self, interaction):
-        await purchase_shop_item(interaction, self.selected_item_id)
-
-    async def add_cart(self, interaction):
-        if not self.selected_item_id:
-            return await interaction.response.send_message("Select an item first.", ephemeral=True)
+class ShopCategorySelect(discord.ui.Select):
+    def __init__(self,categories,selected="all"):
+        options=[discord.SelectOption(label="All Items",value="all",default=selected=="all")]
+        options += [discord.SelectOption(label=c.title(),value=c,default=c==selected) for c in categories if c!="all"]
+        super().__init__(placeholder="Filter global shop by category…",options=options[:25],min_values=1,max_values=1)
+    async def callback(self,interaction):
+        category=self.values[0]
+        await interaction.response.defer()
         with SessionLocal() as db:
-            item = db.get(ShopItem, self.selected_item_id)
-            if not item:
-                return await interaction.response.send_message("That item no longer exists.", ephemeral=True)
-            if item.stock == 0:
-                return await interaction.response.send_message("That item is out of stock.", ephemeral=True)
-            row = db.query(ShopCartItem).filter_by(user_id=interaction.user.id, item_id=item.id).first()
-            if row:
-                row.quantity += 1
-            else:
-                db.add(ShopCartItem(user_id=interaction.user.id, item_id=item.id, quantity=1))
-            db.commit()
-            quantity = row.quantity if row else 1
-        await interaction.response.send_message(f"🧺 Added **{item.name}** to your cart. Quantity: **{quantity}**.", ephemeral=True)
+            all_items=db.query(ShopItem).order_by(ShopItem.price,ShopItem.id).limit(100).all()
+        filtered=[x for x in all_items if category=="all" or (x.category or "other")==category]
+        await interaction.edit_original_response(view=ShopBrowser(all_items,category,filtered))
 
-    async def buy_all(self, interaction):
-        await purchase_cart(interaction)
-
+class ShopBrowser(discord.ui.View):
+    def __init__(self,all_items,category="all",items=None):
+        super().__init__(timeout=180)
+        self.all_items=all_items
+        self.items=items if items is not None else all_items[:25]
+        self.selected_item_id=self.items[0].id if self.items else None
+        categories=sorted({(x.category or "other") for x in all_items})
+        if categories:self.add_item(ShopCategorySelect(categories,category))
+        options=[]
+        for item in self.items[:25]:
+            stock="∞" if item.stock<0 else str(item.stock)
+            options.append(discord.SelectOption(label=item.name[:100],description=f"{money(item.price)} • {(item.category or 'other').title()} • Stock {stock}"[:100],value=str(item.id)))
+        if options:self.add_item(ShopSelect(options))
+        buy=discord.ui.Button(label="Buy Now",style=discord.ButtonStyle.success,emoji="🛒")
+        cart=discord.ui.Button(label="Add to Cart",style=discord.ButtonStyle.primary,emoji="➕")
+        buy_all=discord.ui.Button(label="Buy All Cart",style=discord.ButtonStyle.secondary,emoji="🧺")
+        buy.callback=self.buy_now;cart.callback=self.add_cart;buy_all.callback=self.buy_all
+        self.add_item(buy);self.add_item(cart);self.add_item(buy_all)
+    async def buy_now(self,interaction):await purchase_shop_item(interaction,self.selected_item_id)
+    async def add_cart(self,interaction):
+        if not self.selected_item_id:return await interaction.response.send_message("Select an item first.",ephemeral=True)
+        with SessionLocal() as db:
+            item=db.get(ShopItem,self.selected_item_id)
+            if not item:return await interaction.response.send_message("That item no longer exists.",ephemeral=True)
+            if item.stock==0:return await interaction.response.send_message("That item is out of stock.",ephemeral=True)
+            row=db.query(ShopCartItem).filter_by(user_id=interaction.user.id,item_id=item.id).first()
+            if row:row.quantity+=1
+            else:db.add(ShopCartItem(user_id=interaction.user.id,item_id=item.id,quantity=1))
+            db.commit();quantity=row.quantity if row else 1
+        await interaction.response.send_message(f"🧺 Added **{item.name}** to your cart. Quantity: **{quantity}**.",ephemeral=True)
+    async def buy_all(self,interaction):await purchase_cart(interaction)
 
 class ShopSelect(discord.ui.Select):
     def __init__(self, options):
@@ -1568,7 +1561,7 @@ async def shop(interaction):
     await interaction.response.defer()
     try:
         with SessionLocal() as db:
-            items=db.query(ShopItem).order_by(ShopItem.price).limit(25).all()
+            items=db.query(ShopItem).order_by(ShopItem.price,ShopItem.id).limit(100).all()
         if not items:
             return await interaction.followup.send("🛒 The global shop is currently empty.")
         e=discord.Embed(title="WoodsClub Global Shop",description="Global items follow you across every server. Select an item, buy it now, or add it to your cart.",color=0xe8c98f)
