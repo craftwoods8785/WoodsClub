@@ -1108,7 +1108,7 @@ async def help_cmd(interaction):
     await interaction.response.defer()
     e=discord.Embed(title="WoodsClub",description="Premium community infrastructure. Configure your server from the website.",color=0x8b5cf6)
     e.add_field(name="Community",value="/balance /bank /bank history /deposit /withdraw /daily /weekly /work /pay /shop /inventory /rank /leaderboard /level-leaderboard /global-leaderboard /globalxp",inline=False)
-    e.add_field(name="⚔️ RPG",value="/hunt • /rpg profile • /rpg hunt • /rpg battle • /rpg inventory • /rpg equipment • /rpg equip • /rpg forge • /rpg sell • /rpg skills • /rpg quests • /rpg boss • /rpg leaderboard",inline=False)
+    e.add_field(name="⚔️ RPG",value="/hunt • /rpg profile • /rpg hunt • /rpg battle • /inventory • /rpg equipment • /rpg equip • /rpg forge • /rpg sell • /rpg skills • /rpg quests • /rpg boss • /leaderboard",inline=False)
     e.add_field(name="Moderation",value="/warn /warnings /timeout /untimeout /kick /ban /unban /purge",inline=False)
     e.add_field(name="Management",value=f"Server configuration is website-first: {WOODSCLUB_WEB}\nUse /setup anytime for the onboarding card.",inline=False)
     e.add_field(name="Resources",value=f"[📚 Documentation]({WOODSCLUB_DOCS}) • [🛡️ Support]({WOODSCLUB_SUPPORT}) • [◉ Status]({WOODSCLUB_STATUS})",inline=False)
@@ -1708,15 +1708,21 @@ async def rank(interaction):
         return await interaction.followup.send("You haven't earned XP here yet.")
     await interaction.followup.send(file=discord.File(card, filename="woodsclub-rank.png"))
 
-@bot.tree.command(name="leaderboard",description="View the server XP leaderboard")
+@bot.tree.command(name="leaderboard",description="View WoodsClub server XP + RPG leaderboard")
 @guild_only()
 async def leaderboard(interaction):
     await interaction.response.defer()
-    with SessionLocal() as db: rows=db.query(LevelProfile).filter_by(guild_id=interaction.guild.id).order_by(LevelProfile.level.desc(),LevelProfile.xp.desc()).limit(10).all()
-    if not rows:return await send_interaction(interaction,"No server XP data yet.")
-    lines=[]
-    for i,p in enumerate(rows,1): lines.append(f"**{i}.** <@{p.user_id}> — Level {p.level} • {p.xp} XP")
-    await send_interaction(interaction,"🏆 **Server Leaderboard**\n"+"\n".join(lines))
+    with SessionLocal() as db:
+        server_rows=db.query(LevelProfile).filter_by(guild_id=interaction.guild.id).order_by(LevelProfile.level.desc(),LevelProfile.xp.desc()).limit(5).all()
+        rpg_rows=db.query(RPGProfile).order_by(RPGProfile.level.desc(),RPGProfile.xp.desc(),RPGProfile.wins.desc()).limit(5).all()
+    server_text="\n".join(f"**#{i}** <@{p.user_id}> — Lv **{p.level}** • {p.xp:,} XP" for i,p in enumerate(server_rows,1)) or "No server XP data yet."
+    rpg_text="\n".join(f"**#{i}** <@{p.user_id}> — RPG Lv **{p.level}** • {p.xp:,} XP • {p.wins} wins" for i,p in enumerate(rpg_rows,1)) or "No RPG players yet."
+    e=discord.Embed(title="🏆 WoodsClub Leaderboard",color=0xE8C98F)
+    e.add_field(name="🌲 Server Level",value=server_text,inline=False)
+    e.add_field(name="⚔️ Global RPG",value=rpg_text,inline=False)
+    e.set_footer(text="One leaderboard command • WoodsClub • Made by Himanshu")
+    await send_interaction(interaction,embed=e)
+
 
 async def mod_check(interaction):
     if not interaction.guild or not isinstance(interaction.user,discord.Member) or not interaction.user.guild_permissions.moderate_members:
