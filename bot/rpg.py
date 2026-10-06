@@ -214,7 +214,10 @@ async def hunt(i):
     await i.followup.send(f"🏹 **WoodsClub Hunt**\nYou encountered {m[1]} **{m[2]}**!\n\n{v.text('Choose your action.')}",view=v)
 
 def battle_active(db,uid):
-    return db.query(RPGBattle).filter(RPGBattle.status=="active",((RPGBattle.challenger_id==uid)|(RPGBattle.opponent_id==uid))).first()
+    row=db.query(RPGBattle).filter(RPGBattle.status=="active",((RPGBattle.challenger_id==uid)|(RPGBattle.opponent_id==uid))).first()
+    if row and row.expires_at and row.expires_at <= now():
+        row.status="abandoned";db.commit();return None
+    return row
 
 def battle_state(bid):
     with SessionLocal() as db:
@@ -304,7 +307,7 @@ class BattleInvite(discord.ui.View):
                 if not b or b.status!="pending":return None,"This challenge is no longer pending."
                 if b.expires_at<=now():b.status="expired";db.commit();return None,"This challenge expired."
                 if battle_active(db,b.challenger_id) or battle_active(db,b.opponent_id):return None,"One player is already in an RPG battle."
-                cp=profile(db,b.challenger_id);op=profile(db,b.opponent_id);b.status="active";b.turn_user_id=b.challenger_id;b.challenger_hp=stats(db,cp)[0];b.opponent_hp=stats(db,op)[0];b.challenger_energy=100;b.opponent_energy=100;db.commit();return b.id,None
+                cp=profile(db,b.challenger_id);op=profile(db,b.opponent_id);b.status="active";b.expires_at=now()+timedelta(minutes=30);b.turn_user_id=b.challenger_id;b.challenger_hp=stats(db,cp)[0];b.opponent_hp=stats(db,op)[0];b.challenger_energy=100;b.opponent_energy=100;db.commit();return b.id,None
         bid,error=await db_run(start)
         if error:return await i.followup.send(error,ephemeral=True)
         await i.edit_original_response(content=battle_text(await db_run(lambda:battle_state(bid)),"🔥 Battle started!"),view=PvPView(bid))
@@ -460,6 +463,7 @@ class BossView(discord.ui.View):
         await i.followup.send(await db_run(do),ephemeral=True)
 
 async def boss(i):
+    await i.response.defer()
     day=now().date().isoformat()
     def get():
         with SessionLocal() as db:
@@ -469,7 +473,6 @@ async def boss(i):
             return b.id,b.name,b.emoji,b.hp,b.max_hp,b.status
     bid,name,emoji,hp,mhp,status=await db_run(get)
     if status!="active":return await i.followup.send(f"🏁 **{emoji} {name}** has already been defeated today.")
-    await i.response.defer()
     await i.followup.send(f"👑 **WoodsClub World Boss**\n{emoji} **{name}**\n❤️ **{hp:,}/{mhp:,} HP**\n\nEveryone can participate.",view=BossView(bid))
 
 async def leaderboard(i):
