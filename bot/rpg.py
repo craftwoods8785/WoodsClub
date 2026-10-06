@@ -360,8 +360,7 @@ async def rpg_inventory(i):
         x=LOOT.get(key)
         if x:lines.append(f"{x[0]} **{x[1]}** ×{q} • {kind}")
         elif key in EQUIPMENT:lines.append(f"{EQUIPMENT[key][0]} **{EQUIPMENT[key][1]}** ×{q} • equipment")
-    await i.followup.send("🎒 **RPG Inventory**\n"+"
-".join(lines[:50]),ephemeral=True)
+    await i.followup.send("🎒 **RPG Inventory**\n"+"\n".join(lines[:50]),ephemeral=True)
 def _inventory_rows(uid):
     with SessionLocal() as db:return [(x.item_key,x.quantity,x.item_type) for x in db.query(RPGInventory).filter_by(user_id=uid).order_by(RPGInventory.item_type,RPGInventory.item_key).all()]
 
