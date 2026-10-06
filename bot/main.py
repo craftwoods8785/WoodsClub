@@ -568,8 +568,10 @@ class WoodsBot(commands.Bot):
                         if user is None:
                             continue
                         row = db.get(User, uid)
-                        display_name = getattr(user, "global_name", None) or getattr(user, "name", None) or "Unknown User"
+                        # Store the actual Discord username in the leaderboard
+                        # field; display names are not stable usernames.
                         username = getattr(user, "name", None)
+                        display_name = username or getattr(user, "global_name", None) or "Unknown User"
                         avatar = getattr(getattr(user, "avatar", None), "key", None)
                         if row:
                             row.username = display_name
