@@ -1530,8 +1530,16 @@ async def purchase_cart(interaction):
                 qty = row.quantity if item.stock < 0 else min(row.quantity, item.stock)
                 if qty <= 0:
                     continue
-                total += item.price * qty
-                purchases.append((row, item, qty))
+                unit_price=item.price
+                discount_qty=0
+                rpg_key=(item.metadata_json or {}).get("rpg_key")
+                if rpg_key:
+                    voucher=db.query(RPGInventory).filter_by(user_id=interaction.user.id,item_key=f"forge_discount:{rpg_key}").with_for_update().first()
+                    if voucher and voucher.quantity>0:
+                        discount_qty=min(qty,voucher.quantity)
+                        unit_price=max(1,int(item.price*0.75))
+                total += unit_price*qty
+                purchases.append((row,item,qty,unit_price,discount_qty))
 
             account_row = db.query(EconomyAccount).filter(EconomyAccount.user_id == interaction.user.id).with_for_update().first()
             if not account_row:
@@ -1544,23 +1552,23 @@ async def purchase_cart(interaction):
             if account_row.balance < total:
                 return await interaction.followup.send(f"Your cart costs **{money(total)}**, but you have **{money(account_row.balance)}**.", ephemeral=True)
 
-            for row, item, qty in purchases:
-                inv = db.query(InventoryItem).filter_by(user_id=interaction.user.id, item_id=item.id).with_for_update().first()
-                if inv:
-                    inv.quantity += qty
-                else:
-                    db.add(InventoryItem(user_id=interaction.user.id, item_id=item.id, quantity=qty))
-                account_row.balance -= item.price * qty
-                if item.stock > 0:
-                    item.stock -= qty
-                if qty >= row.quantity:
-                    db.delete(row)
-                else:
-                    row.quantity -= qty
+            for row,item,qty,unit_price,discount_qty in purchases:
+                inv=db.query(InventoryItem).filter_by(user_id=interaction.user.id,item_id=item.id).with_for_update().first()
+                if inv:inv.quantity+=qty
+                else:db.add(InventoryItem(user_id=interaction.user.id,item_id=item.id,quantity=qty))
+                account_row.balance-=unit_price*qty
+                if item.stock>0:item.stock-=qty
+                if discount_qty:
+                    voucher=db.query(RPGInventory).filter_by(user_id=interaction.user.id,item_key=f"forge_discount:{(item.metadata_json or {}).get('rpg_key')}").with_for_update().first()
+                    if voucher:
+                        voucher.quantity-=discount_qty
+                        if voucher.quantity<=0:db.delete(voucher)
+                if qty>=row.quantity:db.delete(row)
+                else:row.quantity-=qty
 
             db.commit()
-            balance_now = account_row.balance
-            names = ", ".join(f"{item.name} ×{qty}" for _, item, qty in purchases)
+            balance_now=account_row.balance
+            names=", ".join(f"{item.name} ×{qty}" + (" (discount)" if discount_qty else "") for _,item,qty,unit_price,discount_qty in purchases)
         await interaction.followup.send(f"🧺 **Cart purchased**\n{names}\nTotal: **{money(total)}**\nBalance: **{money(balance_now)}**", ephemeral=True)
     except Exception:
         log.exception("Cart purchase failed")
