@@ -1,0 +1,526 @@
+import asyncio
+import random
+from datetime import datetime, timezone, timedelta
+
+import discord
+from discord import app_commands
+
+from database.core import SessionLocal
+from database.models import (
+    EconomyAccount, RPGProfile, RPGInventory, RPGLoadout, RPGBattle,
+    RPGBoss, RPGBossContribution, RPGQuestState,
+)
+
+HUNT_COOLDOWN = 30
+MAX_LEVEL = 100
+
+MONSTERS = [
+    ("shadow_wolf","🐺","Shadow Wolf",1,420,75,35,80,120,(("wolf_fang",1,4),("raw_meat",1,3))),
+    ("ember_fox","🦊","Ember Fox",3,560,95,45,120,180,(("ember_shard",1,3),("raw_meat",1,3))),
+    ("venom_scorpion","🦂","Venom Scorpion",6,780,125,70,180,280,(("venom_stinger",1,3),("toxic_gland",1,2))),
+    ("dark_mage","🧙","Dark Mage",10,1050,170,90,260,420,(("arcane_core",1,2),("mana_crystal",1,3))),
+    ("ancient_beast","🦖","Ancient Beast",16,1500,230,120,380,650,(("ancient_scale",1,3),("beast_claw",1,3))),
+    ("demon_knight","👹","Demon Knight",24,2200,310,165,560,950,(("demon_core",1,2),("cursed_steel",1,3))),
+    ("crystal_dragon","🐉","Crystal Dragon",35,3600,460,240,900,1600,(("dragon_scale",1,3),("crystal_heart",1,2))),
+    ("void_titan","🌌","Void Titan",50,6000,680,360,1500,3000,(("void_fragment",1,3),("titan_core",1,2))),
+]
+LOOT = {
+    "wolf_fang":("🦷","Wolf Fang",45),"raw_meat":("🥩","Raw Meat",30),
+    "ember_shard":("🔥","Ember Shard",75),"venom_stinger":("🦂","Venom Stinger",110),
+    "toxic_gland":("☠️","Toxic Gland",125),"arcane_core":("🔮","Arcane Core",180),
+    "mana_crystal":("💎","Mana Crystal",150),"ancient_scale":("🐲","Ancient Scale",240),
+    "beast_claw":("🦴","Beast Claw",220),"demon_core":("👁️","Demon Core",400),
+    "cursed_steel":("⚙️","Cursed Steel",350),"dragon_scale":("🐉","Dragon Scale",700),
+    "crystal_heart":("💠","Crystal Heart",900),"void_fragment":("🌑","Void Fragment",1200),
+    "titan_core":("☄️","Titan Core",1800),
+}
+EQUIPMENT = {
+    "rust_sword":("🗡️","Rust Sword","weapon",1,25,0,0),
+    "iron_armor":("🛡️","Iron Armor","armor",5,0,60,-5),
+    "swift_charm":("💨","Swift Charm","accessory",8,20,20,45),
+    "shadow_blade":("🌑","Shadow Blade","weapon",10,85,0,10),
+    "shadow_armor":("🥷","Shadow Armor","armor",15,0,130,10),
+    "warrior_amulet":("🏅","Warrior Amulet","accessory",20,70,70,10),
+    "dragon_slayer":("⚔️","Dragon Slayer","weapon",30,220,0,15),
+    "dragon_armor":("🐲","Dragon Armor","armor",35,0,280,5),
+}
+RECIPES = {
+    "rust_sword":(1,250,{"wolf_fang":4}),"iron_armor":(5,900,{"wolf_fang":8,"ember_shard":4}),
+    "swift_charm":(8,1800,{"ember_shard":8,"venom_stinger":2}),
+    "shadow_blade":(10,1200,{"venom_stinger":8,"toxic_gland":4}),
+    "shadow_armor":(15,2500,{"arcane_core":8,"ancient_scale":4}),
+    "warrior_amulet":(20,4500,{"demon_core":6,"cursed_steel":8}),
+    "dragon_slayer":(30,6000,{"dragon_scale":10,"crystal_heart":5}),
+    "dragon_armor":(35,9000,{"dragon_scale":14,"crystal_heart":8}),
+}
+SKILLS = (
+    ("power_strike","💥","Power Strike",1,20,1.65),
+    ("vampiric_slash","🩸","Vampiric Slash",8,30,1.25),
+    ("arcane_burst","✨","Arcane Burst",20,40,2.0),
+    ("void_crush","🌌","Void Crush",40,55,2.5),
+)
+
+def now(): return datetime.now(timezone.utc)
+def xp_needed(level): return 250 + max(0,level-1)*175
+
+def profile(db, uid):
+    p=db.get(RPGProfile,uid)
+    if not p:
+        p=RPGProfile(user_id=uid,level=1,xp=0,energy=100)
+        db.add(p);db.flush()
+    return p
+
+def stats(db,p):
+    hp=500+p.level*80
+    atk=60+p.level*12
+    defense=35+p.level*8
+    speed=50+p.level*3
+    load=db.get(RPGLoadout,p.user_id)
+    for key in ((load.weapon if load else None),(load.armor if load else None),(load.accessory if load else None)):
+        item=EQUIPMENT.get(key or "")
+        if item:
+            atk+=item[4];defense+=item[5];speed+=item[6]
+    return hp,max(1,atk),max(1,defense),max(1,speed)
+
+def level_up(p):
+    levels=[]
+    while p.level<MAX_LEVEL and p.xp>=xp_needed(p.level):
+        p.xp-=xp_needed(p.level);p.level+=1;levels.append(p.level)
+    return levels
+
+def add_item(db,uid,key,qty=1,kind="material"):
+    if qty<=0:return
+    row=db.query(RPGInventory).filter_by(user_id=uid,item_key=key).first()
+    if row:row.quantity+=qty
+    else:db.add(RPGInventory(user_id=uid,item_key=key,quantity=qty,item_type=kind))
+
+def hit(attack,defense,crit=0,mult=1):
+    raw=max(1,int(attack*random.uniform(.88,1.12)*mult-defense*random.uniform(.65,.9)))
+    critical=random.random()<crit
+    return max(1,int(raw*(1.8 if critical else 1))),critical
+
+async def db_run(fn): return await asyncio.to_thread(fn)
+
+def read_stats(uid):
+    with SessionLocal() as db:
+        p=profile(db,uid);return stats(db,p)
+
+def quest_update(db,uid,hunts=0,wins=0,kills=0,wc=0):
+    day=now().date().isoformat();q=db.get(RPGQuestState,uid)
+    if not q or q.day_key!=day:
+        q=RPGQuestState(user_id=uid,day_key=day);db.add(q);db.flush()
+    q.hunts+=hunts;q.wins+=wins;q.kills+=kills;q.wc_earned+=wc
+    complete=q.hunts>=3 and q.wins>=1 and q.kills>=5 and q.wc_earned>=2000
+    reward=0
+    if complete and not q.rewarded:
+        q.rewarded=True;reward=5000
+        a=db.get(EconomyAccount,uid)
+        if not a:a=EconomyAccount(user_id=uid,balance=0,bank=0);db.add(a)
+        a.balance+=reward
+    return reward
+
+def monster_for(level):
+    choices=[m for m in MONSTERS if m[3]<=level+8] or [MONSTERS[0]]
+    return random.choice(choices)
+
+def loot_text(items):
+    return ", ".join(f"{LOOT[k][0]} {LOOT[k][1]} ×{q}" for k,q in items)
+
+class HuntView(discord.ui.View):
+    def __init__(self,uid,m,hp,energy):
+        super().__init__(timeout=180)
+        self.uid=uid;self.m=m;self.hp=hp;self.max_hp=hp;self.mhp=m[4];self.energy=energy;self.done=False
+        for label,style,emoji,fn in (
+            ("Attack",discord.ButtonStyle.danger,"⚔️",self.attack),
+            ("Skill",discord.ButtonStyle.primary,"✨",self.skill),
+            ("Defend",discord.ButtonStyle.secondary,"🛡️",self.defend),
+            ("Run",discord.ButtonStyle.secondary,"🏃",self.run),
+        ):
+            b=discord.ui.Button(label=label,style=style,emoji=emoji);b.callback=fn;self.add_item(b)
+    async def interaction_check(self,i):
+        if i.user.id!=self.uid:
+            await i.response.send_message("This hunt belongs to another player.",ephemeral=True);return False
+        return True
+    def text(self,extra=""):
+        return f"{self.m[1]} **{self.m[2]}** • Lv {self.m[3]}\n❤️ You: **{max(0,self.hp)}/{self.max_hp}**\n👹 Enemy: **{max(0,self.mhp)}/{self.m[4]}**\n⚡ Energy: **{self.energy}/100**\n\n{extra}"
+    async def enemy(self,guard=False):
+        _,_,defense,_=await db_run(lambda:read_stats(self.uid))
+        damage,_=hit(self.m[5],defense,mult=.55 if guard else 1)
+        self.hp=max(0,self.hp-damage);return damage
+    async def turn(self,i,mult=1,cost=0,label="⚔️ Attack"):
+        if self.done:return await i.response.send_message("This hunt is already finished.",ephemeral=True)
+        await i.response.defer();_,attack,_,speed=await db_run(lambda:read_stats(self.uid))
+        self.energy-=cost;damage,crit=hit(attack,self.m[6],min(.35,.05+speed/5000),mult);self.mhp=max(0,self.mhp-damage)
+        if self.mhp<=0:return await self.win(i,damage,crit,label)
+        enemy=await self.enemy()
+        if self.hp<=0:return await self.lose(i,"💀 The monster defeated you.")
+        await i.edit_original_response(content=self.text(f"{label} dealt **{damage}**{' 💥 CRITICAL' if crit else ''}.\n👹 Enemy dealt **{enemy}**."),view=self)
+    async def attack(self,i):await self.turn(i)
+    async def skill(self,i):
+        if self.energy<20:return await i.response.send_message("You need **20 energy**.",ephemeral=True)
+        await self.turn(i,1.65,20,"✨ Power Strike")
+    async def defend(self,i):
+        if self.done:return await i.response.send_message("This hunt is already finished.",ephemeral=True)
+        await i.response.defer();damage=await self.enemy(True)
+        if self.hp<=0:return await self.lose(i,"💀 The monster defeated you.")
+        await i.edit_original_response(content=self.text(f"🛡️ You guarded. Enemy dealt only **{damage}**."),view=self)
+    async def run(self,i):
+        if self.done:return await i.response.send_message("This hunt is already finished.",ephemeral=True)
+        self.done=True
+        for c in self.children:c.disabled=True
+        await i.response.edit_message(content="🏃 You escaped. No rewards were granted.",view=self)
+    async def win(self,i,damage,crit,label):
+        self.done=True
+        for c in self.children:c.disabled=True
+        def save():
+            with SessionLocal() as db:
+                p=profile(db,self.uid);a=db.get(EconomyAccount,self.uid)
+                if not a:a=EconomyAccount(user_id=self.uid,balance=0,bank=0);db.add(a)
+                a.balance+=self.m[8];p.xp+=self.m[7];p.hunts+=1;p.kills+=1;p.hunt_earnings+=self.m[8];p.energy=min(100,p.energy+10)
+                drops=[]
+                for key,lo,hi in self.m[9]:
+                    q=random.randint(lo,hi);add_item(db,self.uid,key,q);drops.append((key,q))
+                if random.random()<.06:
+                    eligible=[k for k,v in EQUIPMENT.items() if v[3]<=p.level]
+                    if eligible:
+                        key=random.choice(eligible);add_item(db,self.uid,key,1,"equipment");drops.append((key,1))
+                levels=level_up(p);reward=quest_update(db,self.uid,1,0,1,self.m[8]);p.last_hunt=now();db.commit()
+                return levels,drops,reward
+        levels,drops,qreward=await db_run(save)
+        msg=f"{label} dealt **{damage}**{' 💥 CRITICAL' if crit else ''}.\n\n🏆 **Victory!**\n💰 +**{self.m[8]:,} WC** • ✨ +**{self.m[7]} XP**\n🎁 {loot_text(drops)}"
+        if levels:msg+=f"\n🎉 **Level up → {levels[-1]}**"
+        if qreward:msg+=f"\n🎯 **Daily quests complete! +{qreward:,} WC**"
+        await i.edit_original_response(content=self.text(msg),view=self)
+    async def lose(self,i,reason):
+        self.done=True
+        for c in self.children:c.disabled=True
+        await i.edit_original_response(content=self.text(reason+"\nNo rewards were granted."),view=self)
+
+async def hunt(i):
+    await i.response.defer()
+    t=now()
+    def start():
+        with SessionLocal() as db:
+            p=profile(db,i.user.id);last=p.last_hunt
+            if last:
+                if last.tzinfo is None:last=last.replace(tzinfo=timezone.utc)
+                remaining=HUNT_COOLDOWN-(t-last).total_seconds()
+                if remaining>0:return None,f"⏳ Hunt cooldown: **{int(remaining)+1}s**."
+            if p.energy<5:return None,"⚡ You need **5 energy**. Energy returns after successful hunts and PvP turns."
+            p.last_hunt=t;p.energy-=5;m=monster_for(p.level);hp=stats(db,p)[0];db.commit();return (m,hp,p.energy),None
+    data,error=await db_run(start)
+    if error:return await i.followup.send(error,ephemeral=True)
+    m,hp,energy=data;v=HuntView(i.user.id,m,hp,energy)
+    await i.followup.send(f"🏹 **WoodsClub Hunt**\nYou encountered {m[1]} **{m[2]}**!\n\n{v.text('Choose your action.')}",view=v)
+
+def battle_active(db,uid):
+    return db.query(RPGBattle).filter(RPGBattle.status=="active",((RPGBattle.challenger_id==uid)|(RPGBattle.opponent_id==uid))).first()
+
+def battle_state(bid):
+    with SessionLocal() as db:
+        b=db.get(RPGBattle,bid)
+        if not b:return None
+        return b.challenger_id,b.opponent_id,b.challenger_hp,b.opponent_hp,b.challenger_energy,b.opponent_energy,b.turn_user_id,b.bet
+
+def battle_text(s,extra=""):
+    if not s:return "This battle is no longer active."
+    return f"⚔️ **WoodsClub RPG Battle**\n<@{s[0]}> ❤️ **{s[2]}** • ⚡ {s[4]}\n<@{s[1]}> ❤️ **{s[3]}** • ⚡ {s[5]}\n\n{extra}\n\nTurn: <@{s[6]}>"
+
+class PvPView(discord.ui.View):
+    def __init__(self,bid):
+        super().__init__(timeout=600);self.bid=bid
+        for label,style,emoji,fn in (
+            ("Attack",discord.ButtonStyle.danger,"⚔️",self.attack),
+            ("Skill",discord.ButtonStyle.primary,"✨",self.skill),
+            ("Defend",discord.ButtonStyle.secondary,"🛡️",self.defend),
+            ("Surrender",discord.ButtonStyle.danger,"🏳️",self.surrender),
+        ):
+            b=discord.ui.Button(label=label,style=style,emoji=emoji);b.callback=fn;self.add_item(b)
+    async def act(self,i,kind):
+        await i.response.defer()
+        def run():
+            with SessionLocal() as db:
+                b=db.query(RPGBattle).filter_by(id=self.bid).with_for_update().first()
+                if not b or b.status!="active":return {"error":"This battle is no longer active."}
+                if i.user.id!=b.turn_user_id:return {"error":"It is not your turn."}
+                actor=i.user.id;target=b.opponent_id if actor==b.challenger_id else b.challenger_id
+                ap=profile(db,actor);tp=profile(db,target);_,atk,adef,spd=stats(db,ap);_,_,tdef,_=stats(db,tp)
+                energy=b.challenger_energy if actor==b.challenger_id else b.opponent_energy
+                if kind=="surrender":
+                    winner=target;damage=0;action="🏳️ Surrender"
+                elif kind=="defend":
+                    winner=None;damage=0;action="🛡️ Defend"
+                else:
+                    if kind=="skill":
+                        if energy<20:return {"error":"You need **20 energy**."}
+                        energy-=20;mult=1.65;action="✨ Power Strike"
+                    else:mult=1;action="⚔️ Attack"
+                    damage,crit=hit(atk,tdef,min(.35,.05+spd/5000),mult);winner=None;action+=(" 💥 CRITICAL" if crit else "")
+                if actor==b.challenger_id:
+                    b.challenger_energy=min(100,energy+5);b.opponent_hp=max(0,b.opponent_hp-damage)
+                else:
+                    b.opponent_energy=min(100,energy+5);b.challenger_hp=max(0,b.challenger_hp-damage)
+                if kind=="surrender" or b.challenger_hp<=0 or b.opponent_hp<=0:
+                    if kind!="surrender":winner=actor
+                    b.status="completed";b.winner_id=winner
+                    wp=profile(db,winner);loser=target if winner==actor else actor;lp=profile(db,loser)
+                    wp.wins+=1;wp.win_streak+=1;wp.best_win_streak=max(wp.best_win_streak,wp.win_streak);lp.losses+=1;lp.win_streak=0
+                    reward=500
+                    if b.bet:
+                        aa=db.get(EconomyAccount,b.challenger_id);bb=db.get(EconomyAccount,b.opponent_id)
+                        if not aa or aa.balance<b.bet or not bb or bb.balance<b.bet:return {"error":"The battle bet can no longer be covered; no payout was made."}
+                        aa.balance-=b.bet;bb.balance-=b.bet;reward=b.bet*2
+                    a=db.get(EconomyAccount,winner)
+                    if not a:a=EconomyAccount(user_id=winner,balance=0,bank=0);db.add(a)
+                    a.balance+=reward
+                    quest_reward=quest_update(db,winner,0,1,0,reward)
+                    db.commit()
+                    return {"end":True,"text":f"{action}."+"\n🏆 **<@"+str(winner)+"> wins!**\n💰 Reward: **"+f"{reward:,} WC**"+(f"\n🎯 Daily quests complete! +{quest_reward:,} WC" if quest_reward else "")}
+                b.turn_user_id=target;db.commit()
+                return {"text":f"{action} dealt **{damage}**.\nNow it is <@{target}>'s turn."}
+        result=await db_run(run)
+        if result.get("error"):return await i.followup.send(result["error"],ephemeral=True)
+        if result.get("end"):
+            for c in self.children:c.disabled=True
+            return await i.edit_original_response(content=result["text"],view=self)
+        state=await db_run(lambda:battle_state(self.bid))
+        await i.edit_original_response(content=battle_text(state,result["text"]),view=self)
+    async def attack(self,i):await self.act(i,"attack")
+    async def skill(self,i):await self.act(i,"skill")
+    async def defend(self,i):await self.act(i,"defend")
+    async def surrender(self,i):await self.act(i,"surrender")
+
+class BattleInvite(discord.ui.View):
+    def __init__(self,bid,opponent):
+        super().__init__(timeout=180);self.bid=bid;self.opponent=opponent
+        a=discord.ui.Button(label="Accept",style=discord.ButtonStyle.success,emoji="⚔️");a.callback=self.accept;self.add_item(a)
+        d=discord.ui.Button(label="Decline",style=discord.ButtonStyle.danger,emoji="✖");d.callback=self.decline;self.add_item(d)
+    async def accept(self,i):
+        if i.user.id!=self.opponent:return await i.response.send_message("Only the invited player can accept.",ephemeral=True)
+        await i.response.defer()
+        def start():
+            with SessionLocal() as db:
+                b=db.query(RPGBattle).filter_by(id=self.bid).with_for_update().first()
+                if not b or b.status!="pending":return None,"This challenge is no longer pending."
+                if b.expires_at<=now():b.status="expired";db.commit();return None,"This challenge expired."
+                if battle_active(db,b.challenger_id) or battle_active(db,b.opponent_id):return None,"One player is already in an RPG battle."
+                cp=profile(db,b.challenger_id);op=profile(db,b.opponent_id);b.status="active";b.turn_user_id=b.challenger_id;b.challenger_hp=stats(db,cp)[0];b.opponent_hp=stats(db,op)[0];b.challenger_energy=100;b.opponent_energy=100;db.commit();return b.id,None
+        bid,error=await db_run(start)
+        if error:return await i.followup.send(error,ephemeral=True)
+        await i.edit_original_response(content=battle_text(await db_run(lambda:battle_state(bid)),"🔥 Battle started!"),view=PvPView(bid))
+    async def decline(self,i):
+        if i.user.id!=self.opponent:return await i.response.send_message("Only the invited player can decline.",ephemeral=True)
+        await i.response.defer()
+        def close():
+            with SessionLocal() as db:
+                b=db.get(RPGBattle,self.bid)
+                if not b or b.status!="pending":return False
+                b.status="declined";db.commit();return True
+        await db_run(close);await i.edit_original_response(content="🏳️ RPG battle declined.",view=None)
+
+async def challenge(i,opponent,bet):
+    if opponent.id==i.user.id:return await i.response.send_message("You cannot battle yourself.",ephemeral=True)
+    if bet<0 or bet>1_000_000:return await i.response.send_message("Bet must be between 0 and 1,000,000 WC.",ephemeral=True)
+    await i.response.defer()
+    def create():
+        with SessionLocal() as db:
+            if battle_active(db,i.user.id) or battle_active(db,opponent.id):return None,"One player is already in an RPG battle."
+            if bet:
+                a=db.get(EconomyAccount,i.user.id);b=db.get(EconomyAccount,opponent.id)
+                if not a or a.balance<bet:return None,"You do not have enough wallet WC for that bet."
+                if not b or b.balance<bet:return None,"The opponent does not have enough wallet WC for that bet."
+            row=RPGBattle(guild_id=i.guild.id if i.guild else None,challenger_id=i.user.id,opponent_id=opponent.id,bet=bet,status="pending",expires_at=now()+timedelta(minutes=3));db.add(row);db.commit();return row.id,None
+    bid,error=await db_run(create)
+    if error:return await i.followup.send(error,ephemeral=True)
+    await i.followup.send(f"⚔️ **RPG Battle Challenge**\n<@{i.user.id}> challenged <@{opponent.id}>.\nBet: **{bet:,} WC each**\nExpires in 3 minutes.",view=BattleInvite(bid,opponent.id))
+
+async def rpg_profile(i):
+    await i.response.defer()
+    def read():
+        with SessionLocal() as db:
+            p=profile(db,i.user.id);hp,atk,defense,speed=stats(db,p);load=db.get(RPGLoadout,i.user.id);count=sum(x.quantity for x in db.query(RPGInventory).filter_by(user_id=i.user.id).all());return p,hp,atk,defense,speed,load,count
+    p,hp,atk,defense,speed,load,count=await db_run(read)
+    e=discord.Embed(title=f"⚔️ {i.user.display_name}'s WoodsClub RPG",color=0x8B5CF6)
+    e.add_field(name="Level",value=f"**{p.level}**\nXP {p.xp}/{xp_needed(p.level)}",inline=True)
+    e.add_field(name="Stats",value=f"❤️ {hp}\n⚔️ {atk}\n🛡️ {defense}\n⚡ {speed}",inline=True)
+    e.add_field(name="Record",value=f"🏹 {p.hunts} hunts\n☠️ {p.kills} kills\n🏆 {p.wins} wins\n💀 {p.losses} losses\n🔥 {p.best_win_streak} streak",inline=True)
+    e.add_field(name="Equipment",value=f"⚔️ {EQUIPMENT.get(load.weapon,('','','',0,0,0,0))[1] if load and load.weapon else 'None'}\n🛡️ {EQUIPMENT.get(load.armor,('','','',0,0,0,0))[1] if load and load.armor else 'None'}\n💍 {EQUIPMENT.get(load.accessory,('','','',0,0,0,0))[1] if load and load.accessory else 'None'}",inline=False)
+    e.set_footer(text="WoodsClub RPG • Uses your existing global WC")
+    await i.followup.send(embed=e)
+
+async def rpg_inventory(i):
+    await i.response.defer(ephemeral=True)
+    rows=await db_run(lambda:_inventory_rows(i.user.id))
+    if not rows:return await i.followup.send("🎒 Your RPG inventory is empty.",ephemeral=True)
+    lines=[]
+    for key,q,kind in rows:
+        x=LOOT.get(key)
+        if x:lines.append(f"{x[0]} **{x[1]}** ×{q} • {kind}")
+        elif key in EQUIPMENT:lines.append(f"{EQUIPMENT[key][0]} **{EQUIPMENT[key][1]}** ×{q} • equipment")
+    await i.followup.send("🎒 **RPG Inventory**\n"+"
+".join(lines[:50]),ephemeral=True)
+def _inventory_rows(uid):
+    with SessionLocal() as db:return [(x.item_key,x.quantity,x.item_type) for x in db.query(RPGInventory).filter_by(user_id=uid).order_by(RPGInventory.item_type,RPGInventory.item_key).all()]
+
+def choices(data):
+    return [app_commands.Choice(name=v[1][:100],value=k) for k,v in data.items()]
+
+async def rpg_equipment(i):
+    lines=[f"{v[0]} **{v[1]}** • Lv {v[3]} • +{v[4]} ATK / +{v[5]} DEF / {v[6]:+} SPD" for v in EQUIPMENT.values()]
+    await i.response.send_message("⚔️ **RPG Equipment**\n"+"
+".join(lines),ephemeral=True)
+
+async def equip(i,key):
+    x=EQUIPMENT.get(key)
+    if not x:return await i.response.send_message("Unknown equipment.",ephemeral=True)
+    await i.response.defer(ephemeral=True)
+    def save():
+        with SessionLocal() as db:
+            p=profile(db,i.user.id)
+            if p.level<x[3]:return f"🔒 Requires RPG level **{x[3]}**."
+            inv=db.query(RPGInventory).filter_by(user_id=i.user.id,item_key=key).with_for_update().first()
+            if not inv or inv.quantity<1:return "❌ You do not own that equipment. Forge it or find it while hunting."
+            load=db.get(RPGLoadout,i.user.id)
+            if not load:load=RPGLoadout(user_id=i.user.id);db.add(load)
+            setattr(load,x[2],key);db.commit();return f"✅ Equipped **{x[0]} {x[1]}**."
+    await i.followup.send(await db_run(save),ephemeral=True)
+
+async def forge(i,key):
+    recipe=RECIPES.get(key)
+    if not recipe:return await i.response.send_message("That item cannot be forged.",ephemeral=True)
+    await i.response.defer(ephemeral=True)
+    def craft():
+        with SessionLocal() as db:
+            p=profile(db,i.user.id)
+            if p.level<recipe[0]:return f"🔒 Requires RPG level **{recipe[0]}**."
+            a=db.get(EconomyAccount,i.user.id)
+            if not a or a.balance<recipe[1]:return f"💰 You need **{recipe[1]:,} WC**."
+            rows={x.item_key:x for x in db.query(RPGInventory).filter_by(user_id=i.user.id).with_for_update().all()}
+            for k,q in recipe[2].items():
+                if not rows.get(k) or rows[k].quantity<q:return f"❌ You need **{q}× {LOOT[k][1]}**."
+            for k,q in recipe[2].items():
+                rows[k].quantity-=q
+                if rows[k].quantity<=0:db.delete(rows[k])
+            a.balance-=recipe[1];add_item(db,i.user.id,key,1,"equipment");db.commit();return f"🔨 Forged **{EQUIPMENT[key][0]} {EQUIPMENT[key][1]}** for **{recipe[1]:,} WC**."
+    await i.followup.send(await db_run(craft),ephemeral=True)
+
+async def sell(i,key,qty):
+    x=LOOT.get(key)
+    if not x:return await i.response.send_message("Only RPG loot can be sold.",ephemeral=True)
+    if qty<1 or qty>1000:return await i.response.send_message("Quantity must be 1–1000.",ephemeral=True)
+    await i.response.defer(ephemeral=True)
+    def do():
+        with SessionLocal() as db:
+            row=db.query(RPGInventory).filter_by(user_id=i.user.id,item_key=key).with_for_update().first()
+            if not row or row.quantity<qty:return "❌ You do not have enough of that loot."
+            a=db.get(EconomyAccount,i.user.id)
+            if not a:a=EconomyAccount(user_id=i.user.id,balance=0,bank=0);db.add(a)
+            total=x[2]*qty;a.balance+=total;row.quantity-=qty
+            if row.quantity<=0:db.delete(row)
+            db.commit();return f"💰 Sold **{x[1]} ×{qty}** for **{total:,} WC**."
+    await i.followup.send(await db_run(do),ephemeral=True)
+
+async def skills(i):
+    level=await db_run(lambda:_level(i.user.id))
+    lines=[f"{e} **{n}** • Lv {lv} • {en} energy • {'✅ Unlocked' if level>=lv else '🔒 Locked'}" for _,e,n,lv,en,_ in SKILLS]
+    await i.response.send_message("✨ **RPG Skills**\n"+"
+".join(lines),ephemeral=True)
+def _level(uid):
+    with SessionLocal() as db:return profile(db,uid).level
+
+async def quests(i):
+    day=now().date().isoformat()
+    def read():
+        with SessionLocal() as db:
+            q=db.get(RPGQuestState,i.user.id)
+            if not q or q.day_key!=day:return 0,0,0,0,False
+            return q.hunts,q.wins,q.kills,q.wc_earned,q.rewarded
+    h,w,k,c,rewarded=await db_run(read)
+    await i.response.send_message(f"🎯 **Daily RPG Quests**\n🏹 Hunts: **{min(h,3)}/3**\n🏆 PvP wins: **{min(w,1)}/1**\n☠️ Kills: **{min(k,5)}/5**\n💰 RPG earnings: **{min(c,2000):,}/2,000**\n\n{'✅ Reward claimed today.' if rewarded else 'Complete all four for 5,000 WC.'}",ephemeral=True)
+
+class BossView(discord.ui.View):
+    def __init__(self,bid):
+        super().__init__(timeout=300);self.bid=bid;b=discord.ui.Button(label="Attack Boss",style=discord.ButtonStyle.danger,emoji="⚔️");b.callback=self.attack;self.add_item(b)
+    async def attack(self,i):
+        await i.response.defer(ephemeral=True)
+        def do():
+            with SessionLocal() as db:
+                b=db.query(RPGBoss).filter_by(id=self.bid).with_for_update().first()
+                if not b or b.status!="active":return "🏁 Today's boss is already defeated."
+                p=profile(db,i.user.id);_,atk,_,spd=stats(db,p);damage,_=hit(atk,b.defense,min(.35,.05+spd/5000));damage=min(damage,b.hp);b.hp-=damage;p.boss_damage+=damage
+                c=db.query(RPGBossContribution).filter_by(boss_id=b.id,user_id=i.user.id).first()
+                if not c:c=RPGBossContribution(boss_id=b.id,user_id=i.user.id,damage=0);db.add(c)
+                c.damage+=damage
+                if b.hp<=0:
+                    b.status="defeated";a=db.get(EconomyAccount,i.user.id)
+                    if not a:a=EconomyAccount(user_id=i.user.id,balance=0,bank=0);db.add(a)
+                    a.balance+=10000;p.xp+=1000;levels=level_up(p);db.commit()
+                    return f"🏆 **WORLD BOSS DEFEATED!**\nYour final hit dealt **{damage:,}**.\n💰 +**10,000 WC** • ✨ +**1,000 XP**"+(f"\n🎉 Level up → **{levels[-1]}**" if levels else "")
+                db.commit();return f"⚔️ You dealt **{damage:,}** damage.\n❤️ Boss HP: **{b.hp:,}/{b.max_hp:,}**."
+        await i.followup.send(await db_run(do),ephemeral=True)
+
+async def boss(i):
+    day=now().date().isoformat()
+    def get():
+        with SessionLocal() as db:
+            b=db.query(RPGBoss).filter_by(day_key=day).first()
+            if not b:
+                b=RPGBoss(day_key=day,name="Ancient Woods Dragon",emoji="🐉",max_hp=250000,hp=250000,attack=700,defense=300,status="active",ends_at=now()+timedelta(days=1));db.add(b);db.commit()
+            return b.id,b.name,b.emoji,b.hp,b.max_hp,b.status
+    bid,name,emoji,hp,mhp,status=await db_run(get)
+    if status!="active":return await i.followup.send(f"🏁 **{emoji} {name}** has already been defeated today.")
+    await i.response.defer()
+    await i.followup.send(f"👑 **WoodsClub World Boss**\n{emoji} **{name}**\n❤️ **{hp:,}/{mhp:,} HP**\n\nEveryone can participate.",view=BossView(bid))
+
+async def leaderboard(i):
+    await i.response.defer()
+    rows=await db_run(lambda:_top())
+    lines=[]
+    for n,(uid,lv,xp,wins) in enumerate(rows,1):
+        u=i.guild.get_member(uid) if i.guild else None
+        if not u:
+            try:u=await i.client.fetch_user(uid)
+            except Exception:u=None
+        lines.append(f"**#{n}** {u.mention if u else f'<@{uid}>'} • Lv **{lv}** • {xp} XP • {wins} wins")
+    await i.followup.send("🏆 **WoodsClub RPG Leaderboard**\n"+"
+".join(lines) if lines else "No RPG players yet.")
+def _top():
+    with SessionLocal() as db:return [(p.user_id,p.level,p.xp,p.wins) for p in db.query(RPGProfile).order_by(RPGProfile.level.desc(),RPGProfile.xp.desc(),RPGProfile.wins.desc()).limit(10).all()]
+
+def register_rpg(bot):
+    group=app_commands.Group(name="rpg",description="WoodsClub RPG: hunt, battle, equipment, skills and bosses")
+    @group.command(name="profile",description="View your RPG character")
+    async def _profile(i):await rpg_profile(i)
+    @group.command(name="hunt",description="Hunt a monster for WC, XP and loot")
+    async def _hunt(i):await hunt(i)
+    @group.command(name="battle",description="Challenge another player to an RPG battle")
+    @app_commands.describe(opponent="Player to challenge",bet="Optional WC bet per player")
+    async def _battle(i,opponent:discord.User,bet:int=0):await challenge(i,opponent,bet)
+    @group.command(name="inventory",description="View RPG loot and equipment")
+    async def _inventory(i):await rpg_inventory(i)
+    @group.command(name="equipment",description="View all RPG equipment")
+    async def _equipment(i):await rpg_equipment(i)
+    @group.command(name="equip",description="Equip an RPG item you own")
+    @app_commands.describe(item="Equipment")
+    @app_commands.choices(item=choices(EQUIPMENT))
+    async def _equip(i,item:str):await equip(i,item)
+    @group.command(name="forge",description="Forge RPG equipment from loot")
+    @app_commands.describe(item="Equipment")
+    @app_commands.choices(item=choices(EQUIPMENT))
+    async def _forge(i,item:str):await forge(i,item)
+    @group.command(name="sell",description="Sell RPG loot for WC")
+    @app_commands.describe(item="Loot",quantity="Quantity")
+    @app_commands.choices(item=choices(LOOT))
+    async def _sell(i,item:str,quantity:int=1):await sell(i,item,quantity)
+    @group.command(name="skills",description="View RPG skills")
+    async def _skills(i):await skills(i)
+    @group.command(name="quests",description="View daily RPG quests")
+    async def _quests(i):await quests(i)
+    @group.command(name="boss",description="View today's world boss")
+    async def _boss(i):await boss(i)
+    @group.command(name="leaderboard",description="View RPG leaderboard")
+    async def _leaderboard(i):await leaderboard(i)
+    bot.tree.add_command(group)
+
+    @bot.tree.command(name="hunt",description="Hunt a monster for WC, XP and loot")
+    async def hunt_alias(i):await hunt(i)
