@@ -169,10 +169,29 @@ def stats(db,p):
     defense=35+p.level*8
     speed=50+p.level*3
     load=db.get(RPGLoadout,p.user_id)
-    for key in ((load.weapon if load else None),(load.armor if load else None),(load.accessory if load else None),(load.pet if load else None)):
+    equipped=((load.weapon if load else None),(load.armor if load else None),(load.accessory if load else None),(load.pet if load else None))
+    for key in equipped:
         item=EQUIPMENT.get(key or "")
         if item:
             atk+=item[4];defense+=item[5];speed+=item[6]
+    passive={
+        "rust_sword":("atk",1.08),"iron_blade":("atk",1.10),"flame_katana":("atk",1.12),
+        "shadow_blade":("speed",1.08),"frost_reaver":("def",1.12),"dragon_slayer":("atk",1.15),
+        "void_edge":("atk",1.18),"leather_armor":("speed",1.05),"iron_armor":("def",1.10),
+        "flame_armor":("hp",1.08),"shadow_armor":("speed",1.10),"frost_armor":("def",1.15),
+        "dragon_armor":("hp",1.12),"swift_charm":("speed",1.12),"warrior_amulet":("atk",1.08),
+        "phoenix_ring":("hp",1.10),"void_pendant":("atk",1.10),"wolf_companion":("atk",1.08),
+        "ember_fox_pet":("atk",1.10),"guardian_turtle":("def",1.12),"phoenix_pet":("hp",1.10),
+        "lucky_owl":("speed",1.12),"void_dragonling":("atk",1.15),
+    }
+    for key in equipped:
+        effect=passive.get(key)
+        if not effect:continue
+        stat,mult=effect
+        if stat=="atk":atk=int(atk*mult)
+        elif stat=="def":defense=int(defense*mult)
+        elif stat=="speed":speed=int(speed*mult)
+        elif stat=="hp":hp=int(hp*mult)
     return hp,max(1,atk),max(1,defense),max(1,speed)
 
 def level_up(p):
@@ -460,8 +479,9 @@ def choices(data):
     return [app_commands.Choice(name=v[1][:100],value=k) for k,v in data.items()]
 
 async def rpg_equipment(i):
-    lines=[f"{v[0]} **{v[1]}** • Lv {v[3]} • +{v[4]} ATK / +{v[5]} DEF / {v[6]:+} SPD" for v in EQUIPMENT.values()]
-    await i.response.send_message("⚔️ **RPG Equipment**\n"+"\n".join(lines),ephemeral=True)
+    lines=[f"{v[0]} **{v[1]}** • Lv {v[3]} • +{v[4]} ATK / +{v[5]} DEF / {v[6]:+} SPD\n✨ {v[7]} • 🛒 Buy from /shop" for v in EQUIPMENT.values()]
+    await i.response.send_message("⚔️ **WoodsClub RPG Equipment & Pets**\n\n"+"
+".join(lines),ephemeral=True)
 
 async def equip(i,key):
     x=EQUIPMENT.get(key)
