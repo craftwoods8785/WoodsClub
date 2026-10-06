@@ -1,0 +1,30 @@
+name: Validate WoodsClub Bot
+
+on:
+  push:
+    paths:
+      - "bot/**"
+      - "database/**"
+      - "shared/**"
+      - "requirements.txt"
+      - ".github/workflows/validate-bot.yml"
+  pull_request:
+    paths:
+      - "bot/**"
+      - "database/**"
+      - "shared/**"
+      - "requirements.txt"
+      - ".github/workflows/validate-bot.yml"
+
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Compile bot and database modules
+        run: python -m py_compile bot/main.py bot/rpg.py database/models.py database/core.py
