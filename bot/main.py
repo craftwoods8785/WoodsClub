@@ -695,6 +695,14 @@ class WoodsBot(commands.Bot):
         except Exception:
             log.exception("Could not send WoodsClub onboarding card to guild %s", guild.id)
 
+    async def on_invite_create(self, invite):
+        # Keep invite snapshots current when admins create a new invite.
+        await _refresh_invite_cache(invite.guild)
+
+    async def on_invite_delete(self, invite):
+        # Refresh after deletions so removed invite codes do not linger.
+        await _refresh_invite_cache(invite.guild)
+
     async def on_member_join(self,member):
         inviter_id=None
         try:
@@ -2096,40 +2104,45 @@ async def chest(interaction):
         reward=random.randint(500,3000); account(db,interaction.user.id).balance+=reward; db.commit()
     await interaction.followup.send(f"🎁 Mystery Chest: **{money(reward)}**",ephemeral=True)
 
-@bot.tree.command(name="invites",description="View your server invite statistics")
+@bot.tree.command(name="invites",description="View invite statistics for you or another member")
+@app_commands.describe(member="Member whose invite statistics you want to view")
 @guild_only()
-async def invites(interaction):
+async def invites(interaction, member: discord.Member | None = None):
     await interaction.response.defer()
+    target = member or interaction.user
     with SessionLocal() as db:
         rows=db.query(InviteRecord).filter_by(
             guild_id=interaction.guild.id,
-            inviter_id=interaction.user.id,
+            inviter_id=target.id,
         ).all()
+
+    # A join is the first recorded arrival of a member; rejoin events are
+    # tracked separately and never inflate the valid invite total.
     joins=sum(1 for row in rows if not row.is_rejoin)
     fake=sum(1 for row in rows if row.is_fake and not row.is_rejoin)
     rejoins=sum(1 for row in rows if row.is_rejoin)
     left=sum(1 for row in rows if row.left_at is not None)
-    total=max(0,joins-fake)
+    valid_total=max(0, joins-fake)
+    still_here=sum(1 for row in rows if not row.is_rejoin and not row.is_fake and row.left_at is None)
 
     embed=discord.Embed(
-        title="✨ Invite Statistics",
+        title="🌲 WoodsClub • Invite Statistics",
         description=(
-            f"**{interaction.user.display_name}**, here are your invite statistics for "
-            f"**{interaction.guild.name}**.\n\n"
-            "Fake accounts and rejoin events are excluded from **Total Invites**."
+            f"Statistics for {target.mention} in **{interaction.guild.name}**.\n"
+            "Accounts younger than 30 days are counted as fake; rejoin events are shown separately."
         ),
-        color=0x8B5CF6,
+        color=0xD4AF37,
         timestamp=datetime.now(timezone.utc),
     )
-    embed.set_thumbnail(url=interaction.user.display_avatar.url)
+    embed.set_thumbnail(url=target.display_avatar.url)
     if interaction.guild.icon:
         embed.set_author(name=interaction.guild.name,icon_url=interaction.guild.icon.url)
-    embed.add_field(name="🏆 Total Invites",value=f"**{total}**",inline=True)
-    embed.add_field(name="👥 Joins",value=f"**{joins}**",inline=True)
-    embed.add_field(name="🤖 Fake Invites",value=f"**{fake}**",inline=True)
+    embed.add_field(name="🏆 Valid Invites",value=f"**{valid_total}**",inline=True)
+    embed.add_field(name="👥 First Joins",value=f"**{joins}**",inline=True)
+    embed.add_field(name="🤖 Fake",value=f"**{fake}**",inline=True)
     embed.add_field(name="🔁 Rejoins",value=f"**{rejoins}**",inline=True)
     embed.add_field(name="🚪 Left",value=f"**{left}**",inline=True)
-    embed.add_field(name="📌 Server",value=f"**{interaction.guild.name}**",inline=True)
+    embed.add_field(name="🟢 Valid Members Here",value=f"**{still_here}**",inline=True)
     embed.set_footer(text="WoodsClub Invite Tracker • Made by Himanshu")
     await send_interaction(interaction,embed=embed)
 
