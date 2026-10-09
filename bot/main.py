@@ -2147,6 +2147,37 @@ async def invites(interaction, member: discord.Member | None = None):
     await send_interaction(interaction,embed=embed)
 
 
+invite_group = app_commands.Group(name="invite", description="Server invite management")
+
+
+@invite_group.command(name="reset", description="Reset a member's invite statistics in this server")
+@app_commands.describe(user="Member whose invite statistics should be reset")
+@app_commands.default_permissions(manage_guild=True)
+@app_commands.checks.has_permissions(manage_guild=True)
+@guild_only()
+async def invite_reset(interaction, user: discord.Member):
+    """Delete only this member's inviter-attributed records in the current guild."""
+    await interaction.response.defer(ephemeral=True)
+    with SessionLocal() as db:
+        records = db.query(InviteRecord).filter_by(
+            guild_id=interaction.guild.id,
+            inviter_id=user.id,
+        ).all()
+        deleted = len(records)
+        for record in records:
+            db.delete(record)
+        db.commit()
+
+    await interaction.followup.send(
+        f"✅ Reset **{deleted}** invite record(s) for {user.mention} in **{interaction.guild.name}**. "
+        "This only affects invite statistics for this server; other servers and the member's Discord account are unchanged.",
+        ephemeral=True,
+    )
+
+
+bot.tree.add_command(invite_group)
+
+
 @bot.tree.command(name="global-leaderboard",description="View global WoodsClub XP rankings")
 async def global_leaderboard(interaction):
     await interaction.response.defer(ephemeral=False)
