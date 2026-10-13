@@ -28,13 +28,14 @@ else:
         "options": "-c statement_timeout=15000 -c lock_timeout=5000",
     }
 
-engine = create_engine(
-    url,
-    pool_pre_ping=True,
-    pool_size=3 if not url.startswith("sqlite") else None,
-    max_overflow=2 if not url.startswith("sqlite") else None,
-    connect_args=connect_args,
-)
+engine_options = {
+    "pool_pre_ping": True,
+    "connect_args": connect_args,
+}
+if not url.startswith("sqlite"):
+    engine_options.update(pool_size=3, max_overflow=2)
+
+engine = create_engine(url, **engine_options)
 SessionLocal = sessionmaker(bind=engine, expire_on_commit=False, autoflush=False)
 
 

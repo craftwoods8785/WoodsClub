@@ -6,25 +6,55 @@ on:
       - "bot/**"
       - "database/**"
       - "shared/**"
+      - "website/**"
+      - "scripts/**"
       - "requirements.txt"
+      - "requirements-render.txt"
       - ".github/workflows/validate-bot.yml"
   pull_request:
     paths:
       - "bot/**"
       - "database/**"
       - "shared/**"
+      - "website/**"
+      - "scripts/**"
       - "requirements.txt"
+      - "requirements-render.txt"
       - ".github/workflows/validate-bot.yml"
 
 jobs:
-  syntax:
+  syntax-and-dependencies:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      - name: Setup Python
+
+      - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.13"
-      - name: Compile bot and database modules
-        run: python -m py_compile bot/main.py bot/rpg.py database/models.py database/core.py
+          # Match the Python version configured for the Render web service.
+          python-version: "3.12.11"
+          cache: "pip"
+          cache-dependency-path: |
+            requirements.txt
+            requirements-render.txt
+
+      - name: Install declared runtime dependencies
+        run: python -m pip install -r requirements.txt -r requirements-render.txt
+
+      - name: Compile every Python module
+        run: python -m compileall -q bot database shared website scripts
+
+      - name: Verify critical application modules can be imported
+        env:
+          # Safe placeholders allow import-time configuration without exposing secrets.
+          DISCORD_TOKEN: "ci-placeholder-token"
+          DATABASE_URL: "sqlite:///data/woodsclub-ci.db"
+          OWNER_ID: "1"
+          SESSION_SECRET: "ci-only-session-secret-not-for-production"
+          GROQ_API_KEY: ""
+          INIT_DB_ON_START: "0"
+        run: |
+          python -c "import shared.config; import database.models; import database.core"
+          python -c "import bot.main"
+          python -c "import website"
