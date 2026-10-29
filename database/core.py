@@ -20,12 +20,11 @@ elif url.startswith("postgresql+psycopg2://"):
 if url.startswith("sqlite"):
     connect_args = {"check_same_thread": False}
 else:
-    # Never let a Render deploy wait indefinitely for PostgreSQL.
-    # statement_timeout also prevents schema migration/inspection from
-    # hanging forever on a locked database.
+    # Neon and some PostgreSQL poolers reject startup options passed through
+    # libpq. Keep the connection arguments portable across direct and pooled
+    # Neon URLs; connect_timeout still bounds connection establishment.
     connect_args = {
         "connect_timeout": 10,
-        "options": "-c statement_timeout=15000 -c lock_timeout=5000",
     }
 
 engine = create_engine(
