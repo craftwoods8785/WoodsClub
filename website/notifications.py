@@ -40,12 +40,6 @@ def _premium_active(db, user_id):
         expires = expires.replace(tzinfo=timezone.utc)
     return expires > _now()
 
-BROADCAST_TOPICS = {
-    "all": "woodsclub_all",
-    "premium": "woodsclub_premium",
-    "free": "woodsclub_free",
-}
-
 def _firebase_app():
     import os
     try:
@@ -95,25 +89,6 @@ def _push(title, message, tokens, action_url=None):
             log.exception("FCM multicast send failed for %d device(s).", len(batch))
     return sent
 
-def _push_topic(title, message, topic, action_url=None):
-    app = _firebase_app()
-    if app is None:
-        return False
-
-    from firebase_admin import messaging
-    try:
-        payload = messaging.Message(
-            notification=messaging.Notification(title=title, body=message),
-            data={"action_url": action_url or "", "category": "woodsclub"},
-            topic=topic,
-        )
-        messaging.send(payload, app=app)
-        log.info("FCM topic broadcast accepted: topic=%s", topic)
-        return True
-    except Exception:
-        log.exception("FCM topic broadcast failed: topic=%s", topic)
-        return False
-
 def _device_tokens(db, user_ids):
     if not user_ids:
         return []
@@ -158,15 +133,9 @@ def create_notification(title, message, audience="all", category="announcement",
         tokens = _device_tokens(db, target_ids)
         db.commit()
 
-    # Owner broadcasts use FCM topics as the primary delivery path. This avoids
-    # depending on the app successfully uploading a registration token to the
-    # WoodsClub database before a broadcast can reach the device.
-    if not user_ids and audience in BROADCAST_TOPICS and target_ids:
-        if _push_topic(title, message, BROADCAST_TOPICS[audience], action_url):
-            return row.id, len(target_ids), len(target_ids)
-
-    # Keep direct-token delivery as the fallback for failed topic broadcasts
-    # and for user-specific notifications/automations.
+    # Use server-selected device tokens only. FCM topics are intentionally not
+    # used for audience targeting because any app client can subscribe to a topic.
+    # The database audience filter is authoritative for All/Premium/Free sends.
     pushed = _push(title, message, tokens, action_url)
     return row.id, len(target_ids), pushed
 
