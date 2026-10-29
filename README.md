@@ -153,9 +153,15 @@ Daily automation:
 - Automated notifications are deduplicated per user/day.
 - Owner-created notifications are persisted in PostgreSQL and can also be pushed through FCM.
 
+Configure push notifications securely:
+
+- In Render, set `FIREBASE_SERVICE_ACCOUNT_JSON` to the Firebase service-account JSON for the same Firebase project used by the Android app. Keep it only as a private environment variable; never commit it.
+- In GitHub repository Actions secrets, set `FIREBASE_ANDROID_CONFIG_B64` to the Base64-encoded contents of Firebase's Android `google-services.json`. This is used only during the APK build. The workflow already expects this secret.
+- The backend uses authenticated device tokens and database-selected audiences for All/Premium/Free notifications. It deliberately does not use publicly subscribable FCM topics for audience targeting.
+
 Create a Render Cron Job with:
 
 `python -m scripts.notification_cron`
 
-Run it once daily with the same environment variables as the website. Set `FIREBASE_SERVICE_ACCOUNT_JSON` only as a private Render environment variable.
+Run it once daily with the same environment variables as the website. The existing in-app notification center remains the durable notification history; Firebase push delivery is an additional channel.
 
