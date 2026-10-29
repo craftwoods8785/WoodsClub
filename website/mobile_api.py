@@ -17,7 +17,7 @@ from database.models import (
     AppNotification, AppNotificationRead, EconomyAccount, MobileAuthCode,
     MobileSession, MobileDevice, PlayerProgress, PremiumUser, User,
     Server, ServerConfig, SecurityConfig, LevelProfile, BankTransaction,
-    ShopItem, InventoryItem, CustomCommand, Suggestion, Ticket,
+    ShopItem, InventoryItem, CustomCommand, Suggestion, Ticket, SiteSetting,
     AnalyticsEvent, AuditLog, Giveaway, Event, Birthday,
 )
 from website.notifications import _premium_active, create_notification
@@ -25,6 +25,14 @@ from website.notifications import _premium_active, create_notification
 mobile_api = Blueprint("mobile_api", __name__, url_prefix="/api/v1/mobile")
 DISCORD_API = "https://discord.com/api/v10"
 APP_SCHEME = "woodsclub://auth"
+SEASON_THEMES = {
+    "default": {"label": "Classic WoodsClub", "emoji": "✦"},
+    "winter": {"label": "Winter Wonderland", "emoji": "❄️"},
+    "spring": {"label": "Spring Bloom", "emoji": "🌸"},
+    "summer": {"label": "Summer Glow", "emoji": "☀️"},
+    "autumn": {"label": "Autumn Leaves", "emoji": "🍂"},
+}
+
 
 
 def _hash(value):
@@ -397,6 +405,33 @@ def auth_exchange():
                          "discord_username": user.discord_username if user else None,
                          "avatar": _avatar(uid, user.avatar if user else None)},
                    premium=premium)
+
+
+@mobile_api.get("/theme")
+def mobile_get_theme():
+    with SessionLocal() as db:
+        row = db.get(SiteSetting, "seasonal_theme")
+        selected = row.value if row and row.value in SEASON_THEMES else "default"
+    return jsonify(theme=selected, themes=SEASON_THEMES)
+
+
+@mobile_api.post("/admin/theme")
+@_token_user
+def mobile_set_theme():
+    if int(request.woods_user_id) != int(OWNER_ID):
+        return jsonify(error="Owner access required."), 403
+    data = request.get_json(silent=True) or {}
+    selected = str(data.get("theme", "default")).strip().lower()
+    if selected not in SEASON_THEMES:
+        return jsonify(error="Invalid seasonal theme."), 400
+    with SessionLocal() as db:
+        setting = db.get(SiteSetting, "seasonal_theme")
+        if setting is None:
+            db.add(SiteSetting(key="seasonal_theme", value=selected))
+        else:
+            setting.value = selected
+        db.commit()
+    return jsonify(ok=True, theme=selected, label=SEASON_THEMES[selected]["label"])
 
 
 @mobile_api.get("/admin")
