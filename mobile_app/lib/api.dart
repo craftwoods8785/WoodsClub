@@ -33,6 +33,8 @@ class WoodsApi {
   Future<Map<String,dynamic>> exchange(String code)async{final r=await http.post(Uri.parse('$base/auth/exchange'),headers:{'Content-Type':'application/json'},body:jsonEncode({'code':code}));final d=jsonDecode(r.body)as Map<String,dynamic>;if(r.statusCode>=400)throw Exception(d['error']??'Could not complete sign-in.');await saveToken(d['token']as String);return d;}
   Future<Map<String,dynamic>> me()=>_request('/me');
   Future<Map<String,dynamic>> admin()=>_request('/admin');
+  Future<Map<String,dynamic>> theme()=>_request('/theme');
+  Future<Map<String,dynamic>> adminSetTheme(String theme)=>_request('/admin/theme',method:'POST',body:{'theme':theme});
   Future<Map<String,dynamic>> adminSendNotification(String audience,String title,String message,{String actionUrl=''})=>_request('/admin/notifications',method:'POST',body:{'audience':audience,'title':title,'message':message,'action_url':actionUrl});
   Future<Map<String,dynamic>> adminShopCreate(String name,String description,int price,int stock,String category,int foodRestore)=>_request('/admin/shop',method:'POST',body:{'name':name,'description':description,'price':price,'stock':stock,'category':category,'food_restore':foodRestore});
   Future<Map<String,dynamic>> adminShopEdit(int id,String name,String description,int price,int stock,String category,int foodRestore)=>_request('/admin/shop/$id',method:'PUT',body:{'name':name,'description':description,'price':price,'stock':stock,'category':category,'food_restore':foodRestore});
