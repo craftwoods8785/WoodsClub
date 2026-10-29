@@ -5,6 +5,13 @@ from .core import Base
 
 def now(): return datetime.now(timezone.utc)
 
+class SiteSetting(Base):
+    """Persistent key/value settings shared by the website."""
+    __tablename__ = "site_settings"
+    key: Mapped[str] = mapped_column(String(80), primary_key=True)
+    value: Mapped[str] = mapped_column(String(120), default="")
+
+
 class User(Base):
     __tablename__="users"
     id: Mapped[int]=mapped_column(BigInteger,primary_key=True)
