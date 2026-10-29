@@ -9,6 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'api.dart';
 
 const bg=Color(0xFF02040D),panel=Color(0xCC070B22),gold=Color(0xFFBFA7FF),purple=Color(0xFF7C3AED),blue=Color(0xFF2563EB);
+final ValueNotifier<String> globalSeasonTheme=ValueNotifier<String>('default');
 final notificationsPlugin=FlutterLocalNotificationsPlugin();
 const woodsclubChannel=AndroidNotificationChannel(
   'woodsclub_default',
@@ -60,6 +61,7 @@ Future<void> main() async {
   await Firebase.initializeApp();
   FirebaseMessaging.onBackgroundMessage(firebaseBackground);
   await initLocalNotifications();
+  try { final selected=await WoodsApi().theme(); globalSeasonTheme.value=(selected['theme']??'default').toString(); } catch (_) {}
   await FirebaseMessaging.instance.setAutoInitEnabled(true);
   runApp(const WoodsClubApp());
 }
@@ -101,21 +103,23 @@ class WoodsClubApp extends StatelessWidget{
 
 class RootPage extends StatefulWidget{const RootPage({super.key});@override State<RootPage> createState()=>_RootState();}
 class _RootState extends State<RootPage>{
-  final api=WoodsApi(),links=AppLinks();StreamSubscription? sub;Map<String,dynamic>? me;bool loading=true;String? error;
+  final api=WoodsApi(),links=AppLinks();StreamSubscription? sub;Timer? themeRefresh;Map<String,dynamic>? me;bool loading=true;String? error;
   @override void initState(){super.initState();boot();}
   Future<void> boot()async{
     try{final u=await links.getInitialLink();if(u!=null)await handle(u);}catch(_){}
     sub=links.uriLinkStream.listen(handle);
+    themeRefresh=Timer.periodic(const Duration(seconds:60),(_)=>refreshGlobalTheme());
     if(await api.token()!=null){try{me=await api.me();}catch(_){await api.clearToken();}}
     if(mounted)setState(()=>loading=false);
   }
+  Future<void> refreshGlobalTheme()async{try{final selected=await api.theme();final next=(selected['theme']??'default').toString();if(next!=globalSeasonTheme.value)globalSeasonTheme.value=next;}catch(_){}}
   Future<void> handle(Uri u)async{
     if(u.scheme!='woodsclub'||u.host!='auth')return;
     final code=u.queryParameters['code'];if(code==null||code.isEmpty)return;
     try{setState(()=>loading=true);await api.exchange(code);me=await api.me();}catch(e){error=e.toString();}
     finally{if(mounted)setState(()=>loading=false);}
   }
-  @override void dispose(){sub?.cancel();super.dispose();}
+  @override void dispose(){sub?.cancel();themeRefresh?.cancel();super.dispose();}
   @override Widget build(BuildContext c){
     if(loading)return const Splash();
     if(me==null)return LoginPage(api:api,error:error,onLoggedIn:(v)=>setState(()=>me=v));
@@ -824,7 +828,8 @@ class _OwnerAdminState extends State<OwnerAdminPage>{
   final shopName=TextEditingController(),shopDescription=TextEditingController(),shopPrice=TextEditingController(text:'0'),shopStock=TextEditingController(text:'-1'),shopFoodRestore=TextEditingController(text:'25');
   String shopCategory='other';
   final premiumUser=TextEditingController(),premiumDays=TextEditingController(text:'30');
-  bool sending=false,shopBusy=false,premiumBusy=false;
+  bool sending=false,shopBusy=false,premiumBusy=false,themeBusy=false;
+  String selectedTheme='default';
 
   @override void initState(){super.initState();load();}
   @override void dispose(){
@@ -836,7 +841,15 @@ class _OwnerAdminState extends State<OwnerAdminPage>{
   Future<void> load()async{
     try{data=await widget.api.admin();}
     catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
+    try{final theme=await widget.api.theme();selectedTheme=(theme['theme']??'default').toString();globalSeasonTheme.value=selectedTheme;}catch(_){}
     if(mounted)setState((){});
+  }
+
+  Future<void> applySeasonTheme()async{
+    setState(()=>themeBusy=true);
+    try{final result=await widget.api.adminSetTheme(selectedTheme);globalSeasonTheme.value=(result['theme']??selectedTheme).toString();if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('${result['label']??'Theme'} applied globally.')));}
+    catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
+    finally{if(mounted)setState(()=>themeBusy=false);}
   }
 
   Future<void> send()async{
@@ -945,6 +958,31 @@ class _OwnerAdminState extends State<OwnerAdminPage>{
       ]),
       const SizedBox(height:18),
       glass(c,Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        const Row(children:[Icon(Icons.palette_outlined,color:gold),SizedBox(width:10),Expanded(child:Text('SEASONAL THEME MANAGER',style:TextStyle(fontSize:20,fontWeight:FontWeight.w900)))]),
+        const SizedBox(height:5),
+        const Text('Choose the global WoodsClub app theme. It syncs for all app users and the website.',style:TextStyle(color:Colors.white54,height:1.4)),
+        const SizedBox(height:12),
+        DropdownButtonFormField<String>(
+          value:selectedTheme,
+          decoration:const InputDecoration(labelText:'Active global theme'),
+          items:const[
+            DropdownMenuItem(value:'default',child:Text('✦ Classic WoodsClub')),
+            DropdownMenuItem(value:'winter',child:Text('❄️ Winter Wonderland')),
+            DropdownMenuItem(value:'spring',child:Text('🌸 Spring Bloom')),
+            DropdownMenuItem(value:'summer',child:Text('☀️ Summer Glow')),
+            DropdownMenuItem(value:'autumn',child:Text('🍂 Autumn Leaves')),
+          ],
+          onChanged:themeBusy?null:(v){if(v!=null)setState(()=>selectedTheme=v);},
+        ),
+        const SizedBox(height:12),
+        SizedBox(width:double.infinity,height:48,child:FilledButton.icon(
+          onPressed:themeBusy?null:applySeasonTheme,
+          icon:themeBusy?const SizedBox(width:18,height:18,child:CircularProgressIndicator(strokeWidth:2)):const Icon(Icons.public_rounded),
+          label:const Text('Apply theme to everyone'),
+        )),
+      ])),
+      const SizedBox(height:18),
+      glass(c,Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         const Text('GLOBAL SHOP',style:TextStyle(fontSize:21,fontWeight:FontWeight.w900)),const SizedBox(height:5),
         const Text('Owner-controlled inventory',style:TextStyle(color:Colors.white54)),
         const SizedBox(height:14),
@@ -1031,6 +1069,29 @@ class GalaxyPainter extends CustomPainter{
   @override bool shouldRepaint(covariant GalaxyPainter oldDelegate)=>false;
 }
 
-class GalaxyBackdrop extends StatelessWidget{final Widget child;const GalaxyBackdrop({super.key,required this.child});@override Widget build(BuildContext context)=>Stack(fit:StackFit.expand,children:[Positioned.fill(child:CustomPaint(painter:GalaxyPainter())),Positioned.fill(child:DecoratedBox(decoration:BoxDecoration(gradient:LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,colors:[Colors.transparent,Color(0x33000000)])))),child]);}
+class GalaxyBackdrop extends StatelessWidget{
+  final Widget child;
+  const GalaxyBackdrop({super.key,required this.child});
+  @override Widget build(BuildContext context)=>ValueListenableBuilder<String>(
+    valueListenable:globalSeasonTheme,
+    builder:(context,season,_) {
+      final accent=switch(season){
+        'winter'=>const Color(0xFF38BDF8),
+        'spring'=>const Color(0xFFF472B6),
+        'summer'=>const Color(0xFFFBBF24),
+        'autumn'=>const Color(0xFFFB923C),
+        _=>const Color(0xFF7C3AED),
+      };
+      return Stack(fit:StackFit.expand,children:[
+        Positioned.fill(child:CustomPaint(painter:GalaxyPainter())),
+        Positioned.fill(child:DecoratedBox(decoration:BoxDecoration(
+          gradient:RadialGradient(center:const Alignment(-.8,-.9),radius:1.15,colors:[accent.withOpacity(.20),Colors.transparent]),
+        ))),
+        Positioned.fill(child:DecoratedBox(decoration:BoxDecoration(gradient:LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,colors:[Colors.transparent,Color(0x33000000)])))),
+        child,
+      ]);
+    },
+  );
+}
 
 class LogoMark extends StatelessWidget{final double size;const LogoMark({super.key,required this.size});@override Widget build(BuildContext c)=>ClipRRect(borderRadius:BorderRadius.circular(size*.25),child:Image.asset('assets/woodsclub_logo.jpg',width:size,height:size,fit:BoxFit.cover,errorBuilder:(_,__,___)=>Container(width:size,height:size,decoration:BoxDecoration(borderRadius:BorderRadius.circular(size*.25),color:panel,border:Border.all(color:gold.withOpacity(.65),width:1.3)),child:Center(child:Text('W',style:TextStyle(fontSize:size*.52,fontWeight:FontWeight.w900,fontStyle:FontStyle.italic,color:gold))))));}
