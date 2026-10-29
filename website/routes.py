@@ -137,6 +137,27 @@ def audit(gid, actor, action, details=""):
         db.add(AuditLog(guild_id=gid, actor_id=actor, action=action, details=details)); db.commit()
 
 
+SEASON_THEMES = {
+    "default": {"label": "Classic WoodsClub", "emoji": "✦"},
+    "winter": {"label": "Winter Wonderland", "emoji": "❄️"},
+    "spring": {"label": "Spring Bloom", "emoji": "🌸"},
+    "summer": {"label": "Summer Glow", "emoji": "☀️"},
+    "autumn": {"label": "Autumn Leaves", "emoji": "🍂"},
+}
+
+
+def get_global_theme():
+    """Read the globally selected theme from the database."""
+    try:
+        with SessionLocal() as db:
+            row = db.get(SiteSetting, "seasonal_theme")
+            value = row.value if row and row.value else "default"
+            return value if value in SEASON_THEMES else "default"
+    except Exception:
+        log.exception("Could not read global seasonal theme")
+        return "default"
+
+
 def base_context(**extra):
     u = current_user()
     return dict(brand=BRAND, tagline=TAGLINE, footer=FOOTER, user=u, csrf=csrf_token(),
@@ -146,7 +167,7 @@ def base_context(**extra):
 
 @bp.app_context_processor
 def inject():
-    return {"brand": BRAND, "csrf": csrf_token(), "features": FEATURES}
+    return {"brand": BRAND, "csrf": csrf_token(), "features": FEATURES, "season_theme": get_global_theme(), "season_themes": SEASON_THEMES}
 
 
 @bp.get("/")
@@ -1071,6 +1092,30 @@ def admin():
     with SessionLocal() as db:
         users=db.query(User).count(); premium=db.query(PremiumUser).count(); accounts=db.query(EconomyAccount).count(); items=db.query(ShopItem).order_by(ShopItem.name).all(); balance=sum(x.balance for x in db.query(EconomyAccount).all())
     return render_template("admin.html", **base_context(users=users,premium_count=premium,accounts=accounts,items=items,total_balance=balance))
+
+
+@bp.post("/admin/theme")
+def admin_theme_update():
+    r = require_login()
+    if r: return r
+    if int(current_user()["id"]) != OWNER_ID: abort(403)
+    if request.form.get("csrf") != csrf_token(): abort(400)
+
+    selected = request.form.get("theme", "default").strip().lower()
+    if selected not in SEASON_THEMES:
+        abort(400, "Invalid seasonal theme.")
+
+    with SessionLocal() as db:
+        setting = db.get(SiteSetting, "seasonal_theme")
+        if setting is None:
+            setting = SiteSetting(key="seasonal_theme", value=selected)
+            db.add(setting)
+        else:
+            setting.value = selected
+        db.commit()
+
+    flash(f"{SEASON_THEMES[selected]['label']} is now active for all WoodsClub website visitors.", "success")
+    return redirect(url_for("main.admin"))
 
 
 @bp.get("/admin/notifications")
