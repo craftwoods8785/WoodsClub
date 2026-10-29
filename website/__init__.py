@@ -33,11 +33,11 @@ def create_app():
     app.register_blueprint(mobile_api)
     app.register_blueprint(assistant_bp)
 
-    # Database initialization must never be allowed to hang Gunicorn forever.
-    # database/core.py applies short PostgreSQL connection/statement timeouts.
-    # If PostgreSQL is temporarily unavailable, let the web process start so
-    # Render can detect the service; normal requests can retry the DB later.
-    if os.getenv("INIT_DB_ON_START", "0").lower() not in {"0", "false", "no"}:
+    # Initialize/migrate the database on startup by default. This is important
+    # for fresh Neon databases, where the tables do not exist yet. Operators can
+    # explicitly set INIT_DB_ON_START=0 to disable startup initialization.
+    # database/core.py applies a bounded connection timeout for PostgreSQL.
+    if os.getenv("INIT_DB_ON_START", "1").lower() not in {"0", "false", "no"}:
         try:
             init_db()
         except Exception:
