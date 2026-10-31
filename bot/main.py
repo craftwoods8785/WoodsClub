@@ -613,6 +613,7 @@ class WoodsBot(commands.Bot):
         self.custom_command_premium_loop.start()
         ticket_call_loop.start()
         giveaway_loop.start()
+        poll_loop.start()
         self.heartbeat_loop.start()
         self.leaderboard_identity_loop.start()
 
@@ -636,6 +637,31 @@ class WoodsBot(commands.Bot):
                         pass
         except Exception:
             log.exception("Failed to restore active giveaway buttons")
+
+        # Restore poll buttons and close polls whose deadlines passed while offline.
+        try:
+            now=datetime.now(timezone.utc)
+            with SessionLocal() as db:
+                data=[(r.id,r.guild_id,r.channel_id,r.message_id,list(r.options or []),r.ends_at) for r in db.query(Poll).filter(Poll.active==True).all()]
+            for pid,gid,cid,mid,options,end in data:
+                if end and end.tzinfo is None: end=end.replace(tzinfo=timezone.utc)
+                expired=bool(end and end<=now)
+                if expired:
+                    with SessionLocal() as db:
+                        row=db.get(Poll,pid)
+                        if row: row.active=False; db.commit()
+                view=PollView(pid,options,disabled=expired)
+                self.add_view(view,message_id=mid)
+                guild=self.get_guild(gid); channel=guild.get_channel(cid) if guild else None
+                if channel:
+                    try:
+                        message=await channel.fetch_message(mid)
+                        with SessionLocal() as db:
+                            row=db.get(Poll,pid)
+                            if row: await message.edit(embed=_poll_embed(row,ended=not row.active),view=view)
+                    except (discord.NotFound,discord.Forbidden,discord.HTTPException): pass
+        except Exception:
+            log.exception("Failed to restore active poll buttons")
 
     async def on_ready(self):
         log.info("WoodsClub online as %s | %d guilds", self.user, len(self.guilds))
@@ -2266,18 +2292,129 @@ async def suggest(interaction,content:str):
             e=discord.Embed(title="New WoodsClub Suggestion",description=content,color=0x8b5cf6);e.set_footer(text=f"Suggestion #{row.id} • {interaction.user}");await ch.send(embed=e)
     await send_interaction(interaction,f"💡 Suggestion #{row.id} submitted.",ephemeral=True)
 
-@bot.tree.command(name="poll",description="Create a simple community poll")
-@app_commands.describe(question="Question",options="Options separated by |")
+
+def _poll_embed(row, ended=None):
+    votes=row.votes if isinstance(row.votes,dict) else {}
+    options=row.options if isinstance(row.options,list) else []
+    counts=[0]*len(options)
+    for value in votes.values():
+        try:
+            index=int(value)
+            if 0 <= index < len(counts): counts[index]+=1
+        except (TypeError,ValueError): pass
+    total=sum(counts)
+    active=bool(row.active) if ended is None else not ended
+    lines=[]
+    for i,option in enumerate(options):
+        pct=round(counts[i]*100/total) if total else 0
+        filled=round(pct/10)
+        lines.append(f"**{i+1}. {option}**\n{'█'*filled}{'░'*(10-filled)}  **{counts[i]}** · {pct}%")
+    end=row.ends_at
+    if end and end.tzinfo is None: end=end.replace(tzinfo=timezone.utc)
+    end_text=f"Ends <t:{int(end.timestamp())}:R>" if end else "No end time"
+    embed=discord.Embed(title=f"📊 {row.question}"[:256],description="\n\n".join(lines),color=0x38BDF8 if active else 0x747F8D,timestamp=datetime.now(timezone.utc))
+    embed.add_field(name="Poll status",value=f"{'🟢 Voting is open' if active else '🔒 Poll ended'}\n{end_text}\n🗳️ **{total}** total votes",inline=False)
+    embed.set_footer(text="WoodsClub Poll • You can change your vote")
+    return embed
+
+
+class PollView(discord.ui.View):
+    def __init__(self,poll_id:int,options:list[str],disabled:bool=False):
+        super().__init__(timeout=None)
+        self.poll_id=int(poll_id)
+        for index,option in enumerate(options[:10]):
+            button=discord.ui.Button(label=str(option)[:80],style=discord.ButtonStyle.primary,custom_id=f"woodsclub:poll:{self.poll_id}:vote:{index}",row=index//5,disabled=disabled)
+            button.callback=self._vote_callback(index)
+            self.add_item(button)
+        close=discord.ui.Button(label="Close Poll",emoji="🔒",style=discord.ButtonStyle.secondary,custom_id=f"woodsclub:poll:{self.poll_id}:close",row=2,disabled=disabled)
+        close.callback=self._close_callback()
+        self.add_item(close)
+
+    def _vote_callback(self,index):
+        async def callback(interaction:discord.Interaction):
+            with SessionLocal() as db:
+                row=db.get(Poll,self.poll_id)
+                if not row or not row.active:
+                    return await interaction.response.send_message("This poll has ended.",ephemeral=True)
+                end=row.ends_at
+                if end and end.tzinfo is None: end=end.replace(tzinfo=timezone.utc)
+                if end and datetime.now(timezone.utc)>=end:
+                    row.active=False
+                    db.commit()
+                    return await interaction.response.send_message("This poll has ended.",ephemeral=True)
+                if index>=len(row.options or []):
+                    return await interaction.response.send_message("That option is unavailable.",ephemeral=True)
+                votes=dict(row.votes or {})
+                votes[str(interaction.user.id)]=index
+                row.votes=votes
+                db.commit()
+                embed=_poll_embed(row)
+                view=PollView(row.id,row.options,disabled=not row.active)
+            await interaction.response.edit_message(embed=embed,view=view)
+        return callback
+
+    def _close_callback(self):
+        async def callback(interaction:discord.Interaction):
+            member=interaction.user
+            if not isinstance(member,discord.Member) or not (member.guild_permissions.manage_guild or member.guild_permissions.administrator):
+                return await interaction.response.send_message("You need Manage Server or Administrator permission to close this poll.",ephemeral=True)
+            with SessionLocal() as db:
+                row=db.get(Poll,self.poll_id)
+                if not row: return await interaction.response.send_message("Poll not found.",ephemeral=True)
+                row.active=False
+                db.commit()
+                embed=_poll_embed(row,ended=True)
+                view=PollView(row.id,row.options,disabled=True)
+            await interaction.response.edit_message(embed=embed,view=view)
+        return callback
+
+
+@tasks.loop(seconds=30)
+async def poll_loop():
+    now=datetime.now(timezone.utc)
+    with SessionLocal() as db:
+        rows=db.query(Poll).filter(Poll.active==True,Poll.ends_at.is_not(None)).all()
+        expired=[]
+        for row in rows:
+            end=row.ends_at
+            if end and end.tzinfo is None: end=end.replace(tzinfo=timezone.utc)
+            if end and end<=now:
+                row.active=False
+                expired.append((row.id,row.guild_id,row.channel_id,row.message_id,list(row.options or [])))
+        if expired: db.commit()
+    for poll_id,guild_id,channel_id,message_id,options in expired:
+        guild=bot.get_guild(guild_id)
+        channel=guild.get_channel(channel_id) if guild else None
+        if not channel: continue
+        try:
+            message=await channel.fetch_message(message_id)
+            with SessionLocal() as db:
+                row=db.get(Poll,poll_id)
+                if row: await message.edit(embed=_poll_embed(row,ended=True),view=PollView(poll_id,options,disabled=True))
+        except (discord.NotFound,discord.Forbidden,discord.HTTPException):
+            log.warning("Could not finalize poll %s message=%s",poll_id,message_id)
+
+@bot.tree.command(name="poll",description="Create an interactive poll with voting buttons")
+@app_commands.describe(question="Poll question",options="Options separated by | (2 to 10 options)",minutes="Voting duration in minutes (1 to 10080; default 60)")
 @guild_only()
-async def poll(interaction,question:str,options:str):
-    await interaction.response.defer()
+async def poll(interaction,question:str,options:str,minutes:app_commands.Range[int,1,10080]=60):
+    await interaction.response.defer(ephemeral=True)
+    if not isinstance(interaction.user,discord.Member) or not (interaction.user.guild_permissions.manage_guild or interaction.user.guild_permissions.administrator):
+        return await send_interaction(interaction,"You need Manage Server or Administrator permission to create a poll.",ephemeral=True)
     opts=[x.strip() for x in options.split("|") if x.strip()][:10]
-    if len(opts)<2:return await send_interaction(interaction,"Provide at least two options separated by `|`.",ephemeral=True)
-    text="\n".join(f"{i+1}. {x}" for i,x in enumerate(opts))
-    e=discord.Embed(title=question,description=text,color=0x38bdf8);e.set_footer(text="WoodsClub Poll")
-    msg=await interaction.channel.send(embed=e)
-    with SessionLocal() as db: db.add(Poll(guild_id=interaction.guild.id,channel_id=interaction.channel.id,message_id=msg.id,question=question,options=opts,votes={}));db.commit()
-    await send_interaction(interaction,"📊 Poll created.",ephemeral=True)
+    if len(opts)<2: return await send_interaction(interaction,"Provide at least two options separated by `|`.",ephemeral=True)
+    question=question.strip()
+    if not question: return await send_interaction(interaction,"Poll question cannot be empty.",ephemeral=True)
+    if any(len(x)>80 for x in opts): return await send_interaction(interaction,"Each option must be 80 characters or fewer.",ephemeral=True)
+    ends_at=datetime.now(timezone.utc)+timedelta(minutes=int(minutes))
+    with SessionLocal() as db:
+        row=Poll(guild_id=interaction.guild.id,channel_id=interaction.channel.id,message_id=0,question=question[:256],options=opts,votes={},active=True,ends_at=ends_at)
+        db.add(row);db.flush()
+        message=await interaction.channel.send(embed=_poll_embed(row),view=PollView(row.id,opts))
+        row.message_id=message.id
+        db.commit()
+        poll_id=row.id
+    await send_interaction(interaction,f"📊 Poll **#{poll_id}** created. Voting ends <t:{int(ends_at.timestamp())}:R>.",ephemeral=True)
 
 @bot.tree.command(name="giveaway",description="Create an interactive giveaway")
 @app_commands.describe(
