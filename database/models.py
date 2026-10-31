@@ -248,6 +248,7 @@ class Poll(Base):
     options: Mapped[list]=mapped_column(JSON,default=list)
     votes: Mapped[dict]=mapped_column(JSON,default=dict)
     active: Mapped[bool]=mapped_column(Boolean,default=True)
+    ends_at: Mapped[datetime|None]=mapped_column(DateTime(timezone=True),nullable=True)
 
 class Reminder(Base):
     __tablename__="reminders"
