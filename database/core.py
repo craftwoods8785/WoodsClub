@@ -51,6 +51,13 @@ def _migrate_legacy_schema():
     """
     inspector = inspect(engine)
 
+    if "polls" in inspector.get_table_names():
+        columns = {column["name"] for column in inspector.get_columns("polls")}
+        if "ends_at" not in columns:
+            with engine.begin() as connection:
+                column_type = "TIMESTAMP WITH TIME ZONE" if engine.dialect.name == "postgresql" else "DATETIME"
+                connection.execute(text(f"ALTER TABLE polls ADD COLUMN ends_at {column_type}"))
+
     if "shop_items" in inspector.get_table_names():
         columns = {column["name"] for column in inspector.get_columns("shop_items")}
 
