@@ -76,15 +76,32 @@ def avatar_url(user_id, avatar=None):
     return f"https://cdn.discordapp.com/embed/avatars/{default_index}.png?size=128"
 
 
+_discord_get_cache = {}
+
+
 def bot_request(path, method="GET", **kwargs):
     if not DISCORD_TOKEN: return None, "Discord bot token is not configured."
+    cache_key = None
+    now = time.monotonic()
+    if method.upper() == "GET" and not kwargs:
+        cache_key = path
+        cached = _discord_get_cache.get(cache_key)
+        if cached and cached[0] > now:
+            return cached[1], None
     headers = kwargs.pop("headers", {})
     headers["Authorization"] = f"Bot {DISCORD_TOKEN}"
     headers.setdefault("User-Agent", "WoodsClub/1.0")
     try:
-        r = requests.request(method, DISCORD_API + path, headers=headers, timeout=12, **kwargs)
+        r = requests.request(method, DISCORD_API + path, headers=headers, timeout=8, **kwargs)
         if r.status_code >= 400: return None, f"Discord API returned {r.status_code}."
-        return (r.json() if r.content else {}), None
+        data = r.json() if r.content else {}
+        if cache_key is not None:
+            _discord_get_cache[cache_key] = (now + 30.0, data)
+            if len(_discord_get_cache) > 500:
+                for key, value in list(_discord_get_cache.items()):
+                    if value[0] <= now:
+                        _discord_get_cache.pop(key, None)
+        return data, None
     except requests.RequestException as exc:
         return None, str(exc)
 
