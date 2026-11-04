@@ -1,11 +1,14 @@
 import asyncio
 import random
+import logging
 from datetime import datetime, timezone, timedelta
 
 import discord
 from discord import app_commands
 
 from database.core import SessionLocal
+
+logger = logging.getLogger("woodsclub.rpg")
 from database.models import (
     EconomyAccount, InventoryItem, ShopItem, RPGProfile, RPGInventory, RPGLoadout, RPGBattle,
     RPGBoss, RPGBossContribution, RPGQuestState,
@@ -307,8 +310,18 @@ class HuntView(discord.ui.View):
                 return levels,drops,reward
         try:
             levels,drops,qreward=await db_run(save)
-        except Exception:
-            await i.edit_original_response(content=self.text("⚠️ Victory reached, but the reward database is temporarily unavailable. The hunt remains open; press **Attack** again to retry saving rewards."),view=self)
+        except Exception as exc:
+            logger.exception(
+                "RPG hunt reward save failed | user_id=%s monster=%s error=%s",
+                self.uid, self.m[0], exc,
+            )
+            await i.edit_original_response(
+                content=self.text(
+                    "⚠️ Victory reached, but rewards could not be confirmed as saved. "
+                    "Please don't retry repeatedly; an administrator should check the bot log."
+                ),
+                view=self,
+            )
             return
         self.done=True
         for c in self.children:c.disabled=True
