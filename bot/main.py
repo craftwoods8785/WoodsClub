@@ -402,100 +402,82 @@ def _giveaway_embed(
 @tasks.loop(seconds=30)
 async def giveaway_loop():
     now = datetime.now(timezone.utc)
-    with SessionLocal() as db:
-        rows = db.query(Giveaway).filter(
-            Giveaway.status == "running",
-            Giveaway.ends_at <= now,
-        ).limit(50).all()
-        giveaway_data = [
-            (
-                row.id,
-                row.guild_id,
-                row.channel_id,
-                row.message_id,
-                row.prize,
-                row.winners,
-                getattr(row, "required_role_id", None),
-                getattr(row, "custom_message", None),
-                row.ends_at,
-            )
-            for row in rows
-        ]
+
+    def _load_due():
+        with SessionLocal() as db:
+            rows = db.query(Giveaway).filter(
+                Giveaway.status == "running",
+                Giveaway.ends_at <= now,
+            ).limit(50).all()
+            return [
+                (row.id, row.guild_id, row.channel_id, row.message_id, row.prize,
+                 row.winners, getattr(row, "required_role_id", None),
+                 getattr(row, "custom_message", None), row.ends_at)
+                for row in rows
+            ]
+
+    try:
+        giveaway_data = await asyncio.to_thread(_load_due)
+    except Exception:
+        log.exception("Giveaway loop database read failed; will retry next cycle")
+        return
 
     for giveaway_id, guild_id, channel_id, message_id, prize, winner_count, required_role_id, custom_message, end in giveaway_data:
         try:
-            with SessionLocal() as db:
-                giveaway = db.get(Giveaway, giveaway_id)
-                if not giveaway or giveaway.status != "running" or giveaway.ends_at > now:
-                    continue
+            def _load_entries():
+                with SessionLocal() as db:
+                    giveaway = db.get(Giveaway, giveaway_id)
+                    if not giveaway or giveaway.status != "running" or giveaway.ends_at > now:
+                        return None
+                    entries = db.query(GiveawayEntry).filter_by(giveaway_id=giveaway_id).all()
+                    return [int(entry.user_id) for entry in entries]
 
-                entries = db.query(GiveawayEntry).filter_by(giveaway_id=giveaway_id).all()
-                joined_count = len(entries)
-                user_ids = [int(entry.user_id) for entry in entries]
-
-                # Only current server members who still satisfy the role restriction
-                # are eligible at draw time.
-                guild = bot.get_guild(guild_id)
-                if guild and required_role_id:
-                    role = guild.get_role(int(required_role_id))
-                    if role:
-                        eligible = []
-                        for uid in user_ids:
-                            member = guild.get_member(uid)
-                            if member and role in member.roles:
-                                eligible.append(uid)
-                        user_ids = eligible
-                    else:
-                        user_ids = []
-
-                selected = random.sample(
-                    user_ids,
-                    min(int(winner_count), len(user_ids)),
-                ) if user_ids else []
-
-                giveaway.status = "ended"
-                giveaway.winner_ids = selected
-                db.commit()
-
+            user_ids = await asyncio.to_thread(_load_entries)
+            if user_ids is None:
+                continue
+            joined_count = len(user_ids)
             guild = bot.get_guild(guild_id)
+            if guild and required_role_id:
+                role = guild.get_role(int(required_role_id))
+                user_ids = [uid for uid in user_ids if (member := guild.get_member(uid)) and role and role in member.roles] if role else []
+
+            selected = random.sample(user_ids, min(int(winner_count), len(user_ids))) if user_ids else []
+
+            def _save_result():
+                with SessionLocal() as db:
+                    giveaway = db.get(Giveaway, giveaway_id)
+                    if not giveaway or giveaway.status != "running" or giveaway.ends_at > now:
+                        return False
+                    giveaway.status = "ended"
+                    giveaway.winner_ids = selected
+                    db.commit()
+                    return True
+
+            if not await asyncio.to_thread(_save_result):
+                continue
+
             channel = guild.get_channel(channel_id) if guild else None
             if not channel:
                 log.warning("Giveaway %s ended but channel %s was unavailable", giveaway_id, channel_id)
                 continue
-
             result_embed = _giveaway_embed(
-                prize,
-                winner_count,
-                end,
-                custom_message=custom_message,
-                ended=True,
-                selected=selected,
-                joined_count=joined_count,
+                prize, winner_count, end, custom_message=custom_message,
+                ended=True, selected=selected, joined_count=joined_count,
             )
-
             message = await channel.fetch_message(message_id)
             await message.edit(embed=result_embed, view=None)
-
             if selected:
                 mentions = " ".join(f"<@{uid}>" for uid in selected)
                 await channel.send(
                     f"🎊 **Congratulations {mentions}!** You won **{prize}**! 🎊",
-                    allowed_mentions=discord.AllowedMentions(
-                        users=True,
-                        roles=False,
-                        everyone=False,
-                    ),
+                    allowed_mentions=discord.AllowedMentions(users=True, roles=False, everyone=False),
                 )
             else:
-                await channel.send(
-                    f"🎉 The giveaway for **{prize}** has ended, but there were no eligible entries."
-                )
+                await channel.send(f"🎉 The giveaway for **{prize}** has ended, but there were no eligible entries.")
         except (discord.NotFound, discord.Forbidden, discord.HTTPException):
             log.exception("Could not publish giveaway result for giveaway %s", giveaway_id)
         except Exception:
             log.exception("Giveaway finalization failed for giveaway %s", giveaway_id)
-
-
 
 
 @giveaway_loop.before_loop
@@ -1081,16 +1063,43 @@ class WoodsBot(commands.Bot):
 
     @tasks.loop(seconds=30)
     async def reminder_loop(self):
-        now=datetime.now(timezone.utc)
-        with SessionLocal() as db: rows=db.query(Reminder).filter(Reminder.sent==False,Reminder.remind_at<=now).limit(50).all()
-        for row in rows:
-            user=self.get_user(row.user_id)
-            if user:
-                try: await user.send(f"⏰ **WoodsClub reminder**\n{row.message}")
-                except discord.HTTPException: pass
+        now = datetime.now(timezone.utc)
+
+        def _load_due():
             with SessionLocal() as db:
-                fresh=db.get(Reminder,row.id)
-                if fresh: fresh.sent=True; db.commit()
+                rows = db.query(Reminder).filter(
+                    Reminder.sent == False,
+                    Reminder.remind_at <= now,
+                ).limit(50).all()
+                return [(row.id, int(row.user_id), row.message) for row in rows]
+
+        try:
+            rows = await asyncio.to_thread(_load_due)
+        except Exception:
+            log.exception("Reminder loop database read failed; will retry next cycle")
+            return
+
+        for reminder_id, user_id, message in rows:
+            user = self.get_user(user_id)
+            delivered = False
+            if user:
+                try:
+                    await user.send(f"⏰ **WoodsClub reminder**\n{message}")
+                    delivered = True
+                except discord.HTTPException:
+                    log.warning("Could not deliver reminder %s to user %s", reminder_id, user_id)
+
+            def _mark_processed():
+                with SessionLocal() as db:
+                    fresh = db.get(Reminder, reminder_id)
+                    if fresh:
+                        fresh.sent = True
+                        db.commit()
+
+            try:
+                await asyncio.to_thread(_mark_processed)
+            except Exception:
+                log.exception("Could not mark reminder %s as processed", reminder_id)
 
 bot=WoodsBot()
 
@@ -2383,28 +2392,53 @@ class PollView(discord.ui.View):
 
 @tasks.loop(seconds=30)
 async def poll_loop():
-    now=datetime.now(timezone.utc)
-    with SessionLocal() as db:
-        rows=db.query(Poll).filter(Poll.active==True,Poll.ends_at.is_not(None)).all()
-        expired=[]
-        for row in rows:
-            end=row.ends_at
-            if end and end.tzinfo is None: end=end.replace(tzinfo=timezone.utc)
-            if end and end<=now:
-                row.active=False
-                expired.append((row.id,row.guild_id,row.channel_id,row.message_id,list(row.options or [])))
-        if expired: db.commit()
-    for poll_id,guild_id,channel_id,message_id,options in expired:
-        guild=bot.get_guild(guild_id)
-        channel=guild.get_channel(channel_id) if guild else None
-        if not channel: continue
+    now = datetime.now(timezone.utc)
+
+    def _close_expired():
+        with SessionLocal() as db:
+            rows = db.query(Poll).filter(
+                Poll.active == True,
+                Poll.ends_at.is_not(None),
+                Poll.ends_at <= now,
+            ).limit(100).all()
+            expired = []
+            for row in rows:
+                row.active = False
+                expired.append((
+                    row.id, row.guild_id, row.channel_id, row.message_id,
+                    list(row.options or []), dict(row.votes or {}),
+                    row.question, row.ends_at,
+                ))
+            if expired:
+                db.commit()
+            return expired
+
+    try:
+        expired = await asyncio.to_thread(_close_expired)
+    except Exception:
+        log.exception("Poll loop database operation failed; will retry next cycle")
+        return
+
+    from types import SimpleNamespace
+    for poll_id, guild_id, channel_id, message_id, options, votes, question, ends_at in expired:
+        guild = bot.get_guild(guild_id)
+        channel = guild.get_channel(channel_id) if guild else None
+        if not channel:
+            continue
         try:
-            message=await channel.fetch_message(message_id)
-            with SessionLocal() as db:
-                row=db.get(Poll,poll_id)
-                if row: await message.edit(embed=_poll_embed(row,ended=True),view=PollView(poll_id,options,disabled=True))
-        except (discord.NotFound,discord.Forbidden,discord.HTTPException):
-            log.warning("Could not finalize poll %s message=%s",poll_id,message_id)
+            message = await channel.fetch_message(message_id)
+            snapshot = SimpleNamespace(
+                votes=votes, options=options, active=False,
+                ends_at=ends_at, question=question,
+            )
+            await message.edit(
+                embed=_poll_embed(snapshot, ended=True),
+                view=PollView(poll_id, options, disabled=True),
+            )
+        except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+            log.warning("Could not finalize poll %s message=%s", poll_id, message_id)
+        except Exception:
+            log.exception("Poll finalization failed for poll %s", poll_id)
 
 @bot.tree.command(name="poll",description="Create an interactive poll with voting buttons")
 @app_commands.describe(question="Poll question",options="Options separated by | (2 to 10 options)",minutes="Voting duration in minutes (1 to 10080; default 60)")
