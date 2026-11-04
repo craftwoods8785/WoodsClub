@@ -11,7 +11,8 @@
   let seen = false;
   try { seen = sessionStorage.getItem('wc-intro-seen') === '1'; } catch (_) {}
   if (intro) {
-    if (reduceMotion || seen) {
+    const isHomePage = window.location.pathname === "/";
+    if (!isHomePage || reduceMotion || seen) {
       intro.remove();
     } else {
       document.body.classList.add('wc-intro-active');
