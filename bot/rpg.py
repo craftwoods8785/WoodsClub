@@ -263,6 +263,7 @@ class HuntView(discord.ui.View):
     async def turn(self,i,mult=1,cost=0,label="⚔️ Attack"):
         async with self.action_lock:
             if self.done:return await i.response.send_message("This hunt is already finished.",ephemeral=True)
+            if cost and self.energy<cost:return await i.response.send_message("You need **20 energy**.",ephemeral=True)
             await i.response.defer()
             _,attack,_,speed=await db_run(lambda:read_stats(self.uid))
             self.energy-=cost;damage,crit=hit(attack,self.m[6],min(.35,.05+speed/5000),mult);self.mhp=max(0,self.mhp-damage)
@@ -272,7 +273,6 @@ class HuntView(discord.ui.View):
             await i.edit_original_response(content=self.text(f"{label} dealt **{damage}**{' 💥 CRITICAL' if crit else ''}.\n👹 Enemy dealt **{enemy}**."),view=self)
     async def attack(self,i):await self.turn(i)
     async def skill(self,i):
-        if self.energy<20:return await i.response.send_message("You need **20 energy**.",ephemeral=True)
         await self.turn(i,1.65,20,"✨ Power Strike")
     async def defend(self,i):
         async with self.action_lock:
