@@ -240,8 +240,9 @@ def loot_text(items):
 
 class HuntView(discord.ui.View):
     def __init__(self,uid,m,hp,energy):
-        super().__init__(timeout=180)
+        super().__init__(timeout=600)
         self.uid=uid;self.m=m;self.hp=hp;self.max_hp=hp;self.mhp=m[4];self.energy=energy;self.done=False
+        self.action_lock=asyncio.Lock()
         for label,style,emoji,fn in (
             ("Attack",discord.ButtonStyle.danger,"⚔️",self.attack),
             ("Skill",discord.ButtonStyle.primary,"✨",self.skill),
@@ -260,30 +261,33 @@ class HuntView(discord.ui.View):
         damage,_=hit(self.m[5],defense,mult=.55 if guard else 1)
         self.hp=max(0,self.hp-damage);return damage
     async def turn(self,i,mult=1,cost=0,label="⚔️ Attack"):
-        if self.done:return await i.response.send_message("This hunt is already finished.",ephemeral=True)
-        await i.response.defer();_,attack,_,speed=await db_run(lambda:read_stats(self.uid))
-        self.energy-=cost;damage,crit=hit(attack,self.m[6],min(.35,.05+speed/5000),mult);self.mhp=max(0,self.mhp-damage)
-        if self.mhp<=0:return await self.win(i,damage,crit,label)
-        enemy=await self.enemy()
-        if self.hp<=0:return await self.lose(i,"💀 The monster defeated you.")
-        await i.edit_original_response(content=self.text(f"{label} dealt **{damage}**{' 💥 CRITICAL' if crit else ''}.\n👹 Enemy dealt **{enemy}**."),view=self)
+        async with self.action_lock:
+            if self.done:return await i.response.send_message("This hunt is already finished.",ephemeral=True)
+            await i.response.defer()
+            _,attack,_,speed=await db_run(lambda:read_stats(self.uid))
+            self.energy-=cost;damage,crit=hit(attack,self.m[6],min(.35,.05+speed/5000),mult);self.mhp=max(0,self.mhp-damage)
+            if self.mhp<=0:return await self.win(i,damage,crit,label)
+            enemy=await self.enemy()
+            if self.hp<=0:return await self.lose(i,"💀 Your HP reached 0. The monster defeated you.")
+            await i.edit_original_response(content=self.text(f"{label} dealt **{damage}**{' 💥 CRITICAL' if crit else ''}.\\n👹 Enemy dealt **{enemy}**."),view=self)
     async def attack(self,i):await self.turn(i)
     async def skill(self,i):
         if self.energy<20:return await i.response.send_message("You need **20 energy**.",ephemeral=True)
         await self.turn(i,1.65,20,"✨ Power Strike")
     async def defend(self,i):
-        if self.done:return await i.response.send_message("This hunt is already finished.",ephemeral=True)
-        await i.response.defer();damage=await self.enemy(True)
-        if self.hp<=0:return await self.lose(i,"💀 The monster defeated you.")
-        await i.edit_original_response(content=self.text(f"🛡️ You guarded. Enemy dealt only **{damage}**."),view=self)
+        async with self.action_lock:
+            if self.done:return await i.response.send_message("This hunt is already finished.",ephemeral=True)
+            await i.response.defer();damage=await self.enemy(True)
+            if self.hp<=0:return await self.lose(i,"💀 Your HP reached 0. The monster defeated you.")
+            await i.edit_original_response(content=self.text(f"🛡️ You guarded. Enemy dealt only **{damage}**."),view=self)
     async def run(self,i):
-        if self.done:return await i.response.send_message("This hunt is already finished.",ephemeral=True)
-        self.done=True
-        for c in self.children:c.disabled=True
-        await i.response.edit_message(content="🏃 You escaped. No rewards were granted.",view=self)
+        async with self.action_lock:
+            if self.done:return await i.response.send_message("This hunt is already finished.",ephemeral=True)
+            self.done=True
+            for c in self.children:c.disabled=True
+            await i.response.edit_message(content="🏃 You escaped. No rewards were granted.",view=self)
     async def win(self,i,damage,crit,label):
-        self.done=True
-        for c in self.children:c.disabled=True
+        # Commit all rewards before marking the view complete.
         def save():
             with SessionLocal() as db:
                 p=profile(db,self.uid);a=db.get(EconomyAccount,self.uid)
@@ -292,15 +296,21 @@ class HuntView(discord.ui.View):
                 drops=[]
                 for key,lo,hi in self.m[9]:
                     q=random.randint(lo,hi);add_item(db,self.uid,key,q);drops.append((key,q))
-                if random.random()<.10:
+                if self.m[9] and random.random()<.10:
                     bonus_key=random.choice(self.m[9])[0]
                     add_item(db,self.uid,bonus_key,1,"material");drops.append((bonus_key,1))
                 levels=level_up(p);reward=quest_update(db,self.uid,1,0,1,self.m[8]);p.last_hunt=now();db.commit()
                 return levels,drops,reward
-        levels,drops,qreward=await db_run(save)
-        msg=f"{label} dealt **{damage}**{' 💥 CRITICAL' if crit else ''}.\n\n🏆 **Victory!**\n💰 +**{self.m[8]:,} WC** • ✨ +**{self.m[7]} XP**\n🎁 {loot_text(drops)}"
-        if levels:msg+=f"\n🎉 **Level up → {levels[-1]}**"
-        if qreward:msg+=f"\n🎯 **Daily quests complete! +{qreward:,} WC**"
+        try:
+            levels,drops,qreward=await db_run(save)
+        except Exception:
+            await i.edit_original_response(content=self.text("⚠️ Victory reached, but the reward database is temporarily unavailable. The hunt remains open; press **Attack** again to retry saving rewards."),view=self)
+            return
+        self.done=True
+        for c in self.children:c.disabled=True
+        msg=f"{label} dealt **{damage}**{' 💥 CRITICAL' if crit else ''}.\\n\\n🏆 **Victory!**\\n💰 +**{self.m[8]:,} WC** • ✨ +**{self.m[7]} XP**\\n🎁 {loot_text(drops)}"
+        if levels:msg+=f"\\n🎉 **Level up → {levels[-1]}**"
+        if qreward:msg+=f"\\n🎯 **Daily quests complete! +{qreward:,} WC**"
         await i.edit_original_response(content=self.text(msg),view=self)
     async def lose(self,i,reason):
         self.done=True
