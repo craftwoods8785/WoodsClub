@@ -2,6 +2,7 @@ import logging
 import re
 from collections import defaultdict, deque
 from datetime import datetime, timezone
+import asyncio
 from groq import AsyncGroq
 
 from database.core import SessionLocal
@@ -71,6 +72,19 @@ def effective_owner(data, ai_cfg=None):
     return data.get("configured_by") or (getattr(ai_cfg, "configured_by", None) if ai_cfg else None)
 
 
+async def premium_async(uid):
+    return await asyncio.to_thread(premium, uid)
+
+
+async def settings_async(gid):
+    return await asyncio.to_thread(settings, gid)
+
+
+async def allowed_async(data, item, ai_cfg=None):
+    owner = effective_owner(data, ai_cfg)
+    return bool(owner and item.get("enabled") and await premium_async(owner))
+
+
 def allowed(data, item, ai_cfg=None):
     owner = effective_owner(data, ai_cfg)
     return bool(owner and item.get("enabled") and premium(owner))
@@ -121,7 +135,7 @@ async def generate_reply(guild_id, user_id, username, content, config):
     if not config or not config.enabled:
         return None
     owner = getattr(config, "configured_by", None)
-    if not owner or not premium(owner):
+    if not owner or not await premium_async(owner):
         return None
     if cooldown("chat", guild_id, user_id):
         return None
@@ -164,14 +178,16 @@ async def handle_message(message, ai_cfg):
     gid = message.guild.id
     uid = message.author.id
     text = message.content.strip()
-    data, features = settings(gid)
+    data, features = await settings_async(gid)
 
     # Keep the dedicated AIConfig row authoritative as a fallback. This also
     # makes old dashboard configurations continue working after upgrades.
     if not ai_cfg:
         try:
-            with SessionLocal() as db:
-                ai_cfg = db.get(__import__("database.models", fromlist=["AIConfig"]).AIConfig, gid)
+            def _load_ai_cfg():
+                with SessionLocal() as db:
+                    return db.get(__import__("database.models", fromlist=["AIConfig"]).AIConfig, gid)
+            ai_cfg = await asyncio.to_thread(_load_ai_cfg)
         except Exception:
             log.exception("FRIDAY AIConfig fallback lookup failed for guild %s", gid)
 
@@ -195,7 +211,7 @@ async def handle_message(message, ai_cfg):
 
     if chat_cfg and chat_cfg.enabled and chat_cfg.channel_id == message.channel.id:
         owner = getattr(chat_cfg, "configured_by", None)
-        if owner and premium(owner):
+        if owner and await premium_async(owner):
             if not chat_cfg.mention_only or (
                 message.guild.me and message.guild.me in message.mentions
             ):
@@ -213,7 +229,7 @@ async def handle_message(message, ai_cfg):
         return None
 
     item = features.get("faq", {})
-    if allowed(data, item, ai_cfg) and channel_ok(item, message.channel.id):
+    if await allowed_async(data, item, ai_cfg) and channel_ok(item, message.channel.id):
         if any(x in text.lower() for x in ("faq", "how do i", "how can i", "rules", "help")) and not cooldown("faq", gid, uid):
             return await ask(
                 "Answer only from the supplied server FAQ. If the answer is missing, say that it is not in the configured FAQ. Never invent server rules.",
@@ -282,12 +298,14 @@ async def handle_message(message, ai_cfg):
         "enabled": bool(ticket_settings.get("ai_enabled")),
         "configured_by": ticket_settings.get("ai_owner"),
     }
-    if ticket_ai["enabled"] and ticket_ai["configured_by"] and premium(ticket_ai["configured_by"]):
+    if ticket_ai["enabled"] and ticket_ai["configured_by"] and await premium_async(ticket_ai["configured_by"]):
         try:
-            with SessionLocal() as db:
-                ticket = db.query(Ticket).filter_by(
-                    guild_id=gid, channel_id=message.channel.id, status="open"
-                ).first()
+            def _load_ticket():
+                with SessionLocal() as db:
+                    return db.query(Ticket).filter_by(
+                        guild_id=gid, channel_id=message.channel.id, status="open"
+                    ).first()
+            ticket = await asyncio.to_thread(_load_ticket)
         except Exception:
             log.exception("FRIDAY ticket lookup failed")
             ticket = None
@@ -313,9 +331,9 @@ async def handle_message(message, ai_cfg):
 async def welcome_assistant(member):
     if not client:
         return None
-    data, features = settings(member.guild.id)
+    data, features = await settings_async(member.guild.id)
     item = features.get("welcome", {})
-    if not allowed(data, item):
+    if not await allowed_async(data, item):
         return None
     channel_id = item.get("channel_id")
     channel = member.guild.get_channel(int(channel_id)) if channel_id else None
@@ -332,7 +350,7 @@ async def welcome_assistant(member):
 async def moderation_suggestion(message):
     if not message.guild or not client or message.author.bot:
         return None
-    data, features = settings(message.guild.id)
+    data, features = await settings_async(message.guild.id)
     item = features.get("moderation", {})
     if not allowed(data, item):
         return None
