@@ -225,7 +225,7 @@ async def handle_message(message, ai_cfg):
             log.info("FRIDAY chat blocked: active Premium not found for configured_by=%s guild=%s", owner, gid)
 
     owner = effective_owner(data, ai_cfg)
-    if not owner or not premium(owner):
+    if not owner or not await premium_async(owner):
         return None
 
     item = features.get("faq", {})
@@ -237,7 +237,7 @@ async def handle_message(message, ai_cfg):
             )
 
     item = features.get("translation", {})
-    if allowed(data, item, ai_cfg) and channel_ok(item, message.channel.id):
+    if await allowed_async(data, item, ai_cfg) and channel_ok(item, message.channel.id):
         match = re.match(r"^(?:translate|tr)\s*[:=-]\s*(.+)$", text, re.I | re.S)
         if match and not cooldown("translation", gid, uid):
             return await ask(
@@ -352,7 +352,7 @@ async def moderation_suggestion(message):
         return None
     data, features = await settings_async(message.guild.id)
     item = features.get("moderation", {})
-    if not allowed(data, item):
+    if not await allowed_async(data, item):
         return None
 
     signals = (
