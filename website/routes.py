@@ -24,6 +24,13 @@ def login_required(view):
 
 
 bp = Blueprint("main", __name__)
+
+@bp.get("/privacy")
+def privacy_policy():
+    """Public privacy policy for the WoodsClub website and Android app."""
+    return render_template("privacy.html")
+
+
 log = logging.getLogger("woodsclub.website")
 DISCORD_API = "https://discord.com/api/v10"
 
