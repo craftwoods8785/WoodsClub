@@ -29,7 +29,13 @@ else:
 
 engine = create_engine(
     url,
-    pool_pre_ping=True,
+    # Do not perform a synchronous network ping on the Discord event loop every
+    # time a pooled connection is checked out. Database work in async handlers
+    # must be moved to asyncio.to_thread; stale connections are invalidated by
+    # SQLAlchemy when a real operation detects a disconnect.
+    pool_pre_ping=False,
+    pool_recycle=300 if not url.startswith("sqlite") else -1,
+    pool_timeout=5 if not url.startswith("sqlite") else 30,
     pool_size=3 if not url.startswith("sqlite") else None,
     max_overflow=2 if not url.startswith("sqlite") else None,
     connect_args=connect_args,
