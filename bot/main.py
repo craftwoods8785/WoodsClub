@@ -3436,7 +3436,12 @@ async def ticket_call_loop():
             ).limit(100).all()
             return [(row.id, row.guild_id, row.channel_id, row.ticket_message_id) for row in rows]
 
-    work = await asyncio.to_thread(_load_ticket_call_work)
+    try:
+        work = await asyncio.to_thread(_load_ticket_call_work)
+    except Exception:
+        # A transient PostgreSQL disconnect must not permanently stop this loop.
+        log.exception("Ticket call scheduler database read failed; will retry next cycle")
+        return
 
     for ticket_id, guild_id, channel_id, message_id in work:
         guild = bot.get_guild(guild_id)
