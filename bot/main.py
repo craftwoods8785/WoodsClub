@@ -1172,19 +1172,30 @@ async def ping(interaction):
 @bot.tree.command(name="balance",description="View your global WoodsClub wallet")
 async def balance(interaction):
     await interaction.response.defer()
-    with SessionLocal() as db:
-        a=account(db,interaction.user.id)
-        db.commit()
-        embed=discord.Embed(
-            title="💰 WoodsClub Wallet",
-            description="Your global WoodsClub currency balance.",
-            color=0x8B5CF6,
-        )
-        embed.add_field(name="💵 Wallet",value=f"**{money(a.balance)}**",inline=True)
-        embed.add_field(name="🏦 Bank",value=f"**{money(a.bank)}**",inline=True)
-        embed.add_field(name="💎 Total",value=f"**{money(a.balance + a.bank)}**",inline=False)
-        embed.set_footer(text="WoodsClub Economy • Made by Himanshu")
-        await send_interaction(interaction,embed=embed)
+
+    def _load_balance():
+        with SessionLocal() as db:
+            a = account(db, interaction.user.id)
+            result = (int(a.balance or 0), int(a.bank or 0))
+            db.commit()
+            return result
+
+    try:
+        wallet, bank = await asyncio.to_thread(_load_balance)
+    except Exception:
+        log.exception("Balance lookup failed for user %s", interaction.user.id)
+        return await send_interaction(interaction, "⚠️ Your balance could not be loaded right now. Please try again.", ephemeral=True)
+
+    embed = discord.Embed(
+        title="💰 WoodsClub Wallet",
+        description="Your global WoodsClub currency balance.",
+        color=0x8B5CF6,
+    )
+    embed.add_field(name="💵 Wallet", value=f"**{money(wallet)}**", inline=True)
+    embed.add_field(name="🏦 Bank", value=f"**{money(bank)}**", inline=True)
+    embed.add_field(name="💎 Total", value=f"**{money(wallet + bank)}**", inline=False)
+    embed.set_footer(text="WoodsClub Economy • Made by Himanshu")
+    await send_interaction(interaction, embed=embed)
 
 bank_group=app_commands.Group(name="bank",description="View your WoodsClub bank and bank history")
 
