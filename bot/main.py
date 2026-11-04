@@ -983,8 +983,14 @@ class WoodsBot(commands.Bot):
                 log.exception("WoodsClub message database work failed")
 
         try:
-            with SessionLocal() as db:
-                ai_cfg = db.get(AIConfig, message.guild.id) if message.guild else None
+            # SQLAlchemy uses a synchronous driver. Never let a PostgreSQL
+            # connection checkout/query block Discord's heartbeat thread.
+            def _load_ai_config():
+                if not message.guild:
+                    return None
+                with SessionLocal() as db:
+                    return db.get(AIConfig, message.guild.id)
+            ai_cfg = await asyncio.to_thread(_load_ai_config)
             answer = await handle_message(message, ai_cfg)
             if answer:
                 await message.channel.send(
@@ -1323,10 +1329,16 @@ async def work(interaction):
 async def pay(interaction,user:discord.User,amount:int):
     await interaction.response.defer()
     if amount<=0:return await send_interaction(interaction,"Amount must be positive.",ephemeral=True)
-    with SessionLocal() as db:
-        a=account(db,interaction.user.id); b=account(db,user.id)
-        if a.balance<amount:return await send_interaction(interaction,"You do not have enough global currency.",ephemeral=True)
-        a.balance-=amount; b.balance+=amount; db.commit()
+    def _transfer():
+        with SessionLocal() as db:
+            a=account(db,interaction.user.id); b=account(db,user.id)
+            if a.balance<amount:
+                return False
+            a.balance-=amount; b.balance+=amount; db.commit()
+            return True
+    paid=await asyncio.to_thread(_transfer)
+    if not paid:
+        return await send_interaction(interaction,"You do not have enough global currency.",ephemeral=True)
     await send_interaction(interaction,f"💸 {interaction.user.mention} paid {user.mention} **{money(amount)}**.")
 
 HUNGER_MAX=100
