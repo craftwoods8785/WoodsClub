@@ -247,7 +247,7 @@ async def handle_message(message, ai_cfg):
             )
 
     item = features.get("code", {})
-    if allowed(data, item, ai_cfg) and channel_ok(item, message.channel.id):
+    if await allowed_async(data, item, ai_cfg) and channel_ok(item, message.channel.id):
         if text.lower().startswith(("code:", "debug:", "fix code:", "review code:")) and not cooldown("code", gid, uid):
             return await ask(
                 "You are FRIDAY Code Helper. Diagnose code, explain briefly and provide a corrected example. Never claim to execute code.",
@@ -256,7 +256,7 @@ async def handle_message(message, ai_cfg):
             )
 
     item = features.get("summary", {})
-    if allowed(data, item, ai_cfg) and channel_ok(item, message.channel.id):
+    if await allowed_async(data, item, ai_cfg) and channel_ok(item, message.channel.id):
         if re.match(r"^(?:summarize|summary|summarise)\b", text, re.I) and not cooldown("summary", gid, uid):
             lines = []
             try:
@@ -274,7 +274,7 @@ async def handle_message(message, ai_cfg):
             )
 
     item = features.get("stats", {})
-    if allowed(data, item, ai_cfg) and channel_ok(item, message.channel.id):
+    if await allowed_async(data, item, ai_cfg) and channel_ok(item, message.channel.id):
         if any(x in text.lower() for x in ("server stats", "server statistics", "how many members")) and not cooldown("stats", gid, uid):
             guild = message.guild
             return await ask(
@@ -284,7 +284,7 @@ async def handle_message(message, ai_cfg):
             )
 
     item = features.get("announcement", {})
-    if allowed(data, item, ai_cfg) and channel_ok(item, message.channel.id):
+    if await allowed_async(data, item, ai_cfg) and channel_ok(item, message.channel.id):
         match = re.match(r"^(?:announcement|announce)\s*[:=-]\s*(.+)$", text, re.I | re.S)
         if match and not cooldown("announcement", gid, uid):
             return await ask(
