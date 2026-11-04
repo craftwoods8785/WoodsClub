@@ -261,10 +261,12 @@ class HuntView(discord.ui.View):
         damage,_=hit(self.m[5],defense,mult=.55 if guard else 1)
         self.hp=max(0,self.hp-damage);return damage
     async def turn(self,i,mult=1,cost=0,label="⚔️ Attack"):
+        # Acknowledge the component interaction before waiting on the turn lock
+        # or doing database work; Discord requires an initial response within 3s.
+        await i.response.defer()
         async with self.action_lock:
-            if self.done:return await i.response.send_message("This hunt is already finished.",ephemeral=True)
-            if cost and self.energy<cost:return await i.response.send_message("You need **20 energy**.",ephemeral=True)
-            await i.response.defer()
+            if self.done:return await i.followup.send("This hunt is already finished.",ephemeral=True)
+            if cost and self.energy<cost:return await i.followup.send("You need **20 energy**.",ephemeral=True)
             _,attack,_,speed=await db_run(lambda:read_stats(self.uid))
             self.energy-=cost;damage,crit=hit(attack,self.m[6],min(.35,.05+speed/5000),mult);self.mhp=max(0,self.mhp-damage)
             if self.mhp<=0:return await self.win(i,damage,crit,label)
@@ -275,17 +277,19 @@ class HuntView(discord.ui.View):
     async def skill(self,i):
         await self.turn(i,1.65,20,"✨ Power Strike")
     async def defend(self,i):
+        await i.response.defer()
         async with self.action_lock:
-            if self.done:return await i.response.send_message("This hunt is already finished.",ephemeral=True)
-            await i.response.defer();damage=await self.enemy(True)
+            if self.done:return await i.followup.send("This hunt is already finished.",ephemeral=True)
+            damage=await self.enemy(True)
             if self.hp<=0:return await self.lose(i,"💀 Your HP reached 0. The monster defeated you.")
             await i.edit_original_response(content=self.text(f"🛡️ You guarded. Enemy dealt only **{damage}**."),view=self)
     async def run(self,i):
+        await i.response.defer()
         async with self.action_lock:
-            if self.done:return await i.response.send_message("This hunt is already finished.",ephemeral=True)
+            if self.done:return await i.followup.send("This hunt is already finished.",ephemeral=True)
             self.done=True
             for c in self.children:c.disabled=True
-            await i.response.edit_message(content="🏃 You escaped. No rewards were granted.",view=self)
+            await i.edit_original_response(content="🏃 You escaped. No rewards were granted.",view=self)
     async def win(self,i,damage,crit,label):
         # Commit all rewards before marking the view complete.
         def save():
