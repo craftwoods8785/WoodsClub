@@ -20,6 +20,7 @@ def create_app():
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
         SESSION_COOKIE_SECURE=os.getenv("FLASK_SECURE_COOKIE", "0") == "1",
+        SEND_FILE_MAX_AGE_DEFAULT=3600,
     )
 
     limiter = Limiter(
