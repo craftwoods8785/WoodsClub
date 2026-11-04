@@ -205,9 +205,27 @@ def level_up(p):
 
 def add_item(db,uid,key,qty=1,kind="material"):
     if qty<=0:return
-    row=db.query(RPGInventory).filter_by(user_id=uid,item_key=key).first()
-    if row:row.quantity+=qty
-    else:db.add(RPGInventory(user_id=uid,item_key=key,quantity=qty,item_type=kind))
+    # Atomic upsert: inventory has a composite (user_id, item_key) primary key.
+    # This also safely combines duplicate drops in the same hunt.
+    dialect=db.bind.dialect.name
+    if dialect=="postgresql":
+        from sqlalchemy.dialects.postgresql import insert
+    elif dialect=="sqlite":
+        from sqlalchemy.dialects.sqlite import insert
+    else:
+        row=db.query(RPGInventory).filter_by(user_id=uid,item_key=key).with_for_update().first()
+        if row:
+            row.quantity+=qty;row.item_type=kind
+        else:
+            db.add(RPGInventory(user_id=uid,item_key=key,quantity=qty,item_type=kind))
+            db.flush()
+        return
+    stmt=insert(RPGInventory).values(user_id=uid,item_key=key,quantity=qty,item_type=kind)
+    stmt=stmt.on_conflict_do_update(
+        index_elements=[RPGInventory.user_id,RPGInventory.item_key],
+        set_={"quantity":RPGInventory.quantity+stmt.excluded.quantity,"item_type":kind},
+    )
+    db.execute(stmt)
 
 def hit(attack,defense,crit=0,mult=1):
     raw=max(1,int(attack*random.uniform(.88,1.12)*mult-defense*random.uniform(.65,.9)))
@@ -221,9 +239,29 @@ def read_stats(uid):
         p=profile(db,uid);return stats(db,p)
 
 def quest_update(db,uid,hunts=0,wins=0,kills=0,wc=0):
-    day=now().date().isoformat();q=db.get(RPGQuestState,uid)
-    if not q or q.day_key!=day:
-        q=RPGQuestState(user_id=uid,day_key=day);db.add(q);db.flush()
+    day=now().date().isoformat()
+    # Ensure the single per-user row exists without racing another RPG action.
+    dialect=db.bind.dialect.name
+    if dialect=="postgresql":
+        from sqlalchemy.dialects.postgresql import insert
+    elif dialect=="sqlite":
+        from sqlalchemy.dialects.sqlite import insert
+    else:
+        insert=None
+    if insert is not None:
+        stmt=insert(RPGQuestState).values(
+            user_id=uid,day_key=day,hunts=0,wins=0,kills=0,wc_earned=0,rewarded=False
+        ).on_conflict_do_nothing(index_elements=[RPGQuestState.user_id])
+        db.execute(stmt)
+    else:
+        q=db.get(RPGQuestState,uid)
+        if q is None:
+            q=RPGQuestState(user_id=uid,day_key=day,hunts=0,wins=0,kills=0,wc_earned=0,rewarded=False)
+            db.add(q);db.flush()
+    q=db.query(RPGQuestState).filter_by(user_id=uid).with_for_update().one()
+    # Reset the existing row in place for a new day; never INSERT a duplicate PK.
+    if q.day_key!=day:
+        q.day_key=day;q.hunts=0;q.wins=0;q.kills=0;q.wc_earned=0;q.rewarded=False
     q.hunts+=hunts;q.wins+=wins;q.kills+=kills;q.wc_earned+=wc
     complete=q.hunts>=3 and q.wins>=1 and q.kills>=5 and q.wc_earned>=2000
     reward=0
