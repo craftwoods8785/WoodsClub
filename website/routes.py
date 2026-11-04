@@ -3,6 +3,7 @@ from datetime import datetime, timezone, timedelta
 from urllib.parse import urlencode
 import secrets
 import logging
+import time
 import re
 import requests
 from flask import Blueprint, render_template, redirect, url_for, session, request, abort, jsonify, flash
@@ -146,16 +147,26 @@ SEASON_THEMES = {
 }
 
 
+_theme_cache_value = "default"
+_theme_cache_until = 0.0
+
+
 def get_global_theme():
-    """Read the globally selected theme from the database."""
+    """Cache the global theme briefly to avoid a database round-trip on every page."""
+    global _theme_cache_value, _theme_cache_until
+    now = time.monotonic()
+    if now < _theme_cache_until:
+        return _theme_cache_value
     try:
         with SessionLocal() as db:
             row = db.get(SiteSetting, "seasonal_theme")
             value = row.value if row and row.value else "default"
-            return value if value in SEASON_THEMES else "default"
+            _theme_cache_value = value if value in SEASON_THEMES else "default"
+            _theme_cache_until = now + 30.0
     except Exception:
         log.exception("Could not read global seasonal theme")
-        return "default"
+        _theme_cache_until = now + 5.0
+    return _theme_cache_value
 
 
 def base_context(**extra):
