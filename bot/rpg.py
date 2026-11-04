@@ -269,7 +269,7 @@ class HuntView(discord.ui.View):
             if self.mhp<=0:return await self.win(i,damage,crit,label)
             enemy=await self.enemy()
             if self.hp<=0:return await self.lose(i,"💀 Your HP reached 0. The monster defeated you.")
-            await i.edit_original_response(content=self.text(f"{label} dealt **{damage}**{' 💥 CRITICAL' if crit else ''}.\\n👹 Enemy dealt **{enemy}**."),view=self)
+            await i.edit_original_response(content=self.text(f"{label} dealt **{damage}**{' 💥 CRITICAL' if crit else ''}.\n👹 Enemy dealt **{enemy}**."),view=self)
     async def attack(self,i):await self.turn(i)
     async def skill(self,i):
         if self.energy<20:return await i.response.send_message("You need **20 energy**.",ephemeral=True)
@@ -308,9 +308,9 @@ class HuntView(discord.ui.View):
             return
         self.done=True
         for c in self.children:c.disabled=True
-        msg=f"{label} dealt **{damage}**{' 💥 CRITICAL' if crit else ''}.\\n\\n🏆 **Victory!**\\n💰 +**{self.m[8]:,} WC** • ✨ +**{self.m[7]} XP**\\n🎁 {loot_text(drops)}"
-        if levels:msg+=f"\\n🎉 **Level up → {levels[-1]}**"
-        if qreward:msg+=f"\\n🎯 **Daily quests complete! +{qreward:,} WC**"
+        msg=f"{label} dealt **{damage}**{' 💥 CRITICAL' if crit else ''}.\n\n🏆 **Victory!**\n💰 +**{self.m[8]:,} WC** • ✨ +**{self.m[7]} XP**\n🎁 {loot_text(drops)}"
+        if levels:msg+=f"\n🎉 **Level up → {levels[-1]}**"
+        if qreward:msg+=f"\n🎯 **Daily quests complete! +{qreward:,} WC**"
         await i.edit_original_response(content=self.text(msg),view=self)
     async def lose(self,i,reason):
         self.done=True
