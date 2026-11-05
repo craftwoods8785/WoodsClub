@@ -1,25 +1,28 @@
 {% extends 'base.html' %}
 {% block title %}Support Center — WoodsClub{% endblock %}
 {% block content %}
-<section class="page-head support-head"><div class="eyebrow">WOODSCLUB SUPPORT CENTER</div><h1>We’re here when your community <em>needs us.</em></h1><p>Report a bug, request help, report an issue, or suggest the next WoodsClub feature.</p></section>
+<section class="page-head support-head"><div class="eyebrow">WOODSCLUB SUPPORT CENTER</div><h1>Let's get your community <em>back on track.</em></h1><p>Ask for help, report a bug, submit a report or suggest a feature. Requests are sent to the WoodsClub team.</p></section>
 <section class="support-layout">
   <form class="settings-card support-form" method="post">
     <input type="hidden" name="csrf" value="{{csrf}}">
-    <div class="card-title"><div><span class="eyebrow">NEW REQUEST</span><h2>Contact WoodsClub</h2></div><span class="badge">SECURE</span></div>
+    <div class="card-title"><div><span class="eyebrow">NEW REQUEST</span><h2>Contact WoodsClub</h2></div><span class="badge">ACCOUNT REQUIRED</span></div>
+    <p class="muted">You must sign in with Discord before submitting a request. Please do not include passwords, API keys, bot tokens, recovery codes or other secrets.</p>
     <div class="support-types">
-      {% for value,label,icon in [('support','Support','◉'),('bug','Bug Report','⚠'),('report','Report','⚑'),('feature','Feature Request','✦')] %}
+      {% for value,label,icon in [('support','General Support','◉'),('bug','Bug Report','⚠'),('report','Safety / Abuse Report','⚑'),('feature','Feature Request','✦')] %}
       <label><input type="radio" name="request_type" value="{{value}}" {% if loop.first %}checked{% endif %}><span>{{icon}} {{label}}</span></label>
       {% endfor %}
     </div>
-    <label>Subject<input name="subject" maxlength="200" required placeholder="What can we help with?"></label>
-    <label>Server ID <small>(optional)</small><input name="guild_id" inputmode="numeric" placeholder="Discord server ID"></label>
-    <label>Details<textarea name="message" rows="9" maxlength="5000" required placeholder="Tell us what happened, what you expected, and any useful steps to reproduce it."></textarea></label>
-    <button class="btn primary">Send Request ↗</button>
+    <label>Subject<input name="subject" maxlength="200" required placeholder="Briefly describe your request"></label>
+    <label>Discord Server ID <small>(optional)</small><input name="guild_id" inputmode="numeric" placeholder="Only if this concerns a specific server"></label>
+    <label>Details<textarea name="message" rows="9" maxlength="5000" required minlength="10" placeholder="Tell us what happened, which WoodsClub feature is involved, what you expected, and steps to reproduce the issue. Please remove personal data and secrets."></textarea></label>
+    <button class="btn primary">Submit Request ↗</button>
+    <small class="muted">Subject: up to 200 characters. Details: 10–5,000 characters.</small>
   </form>
   <aside class="support-side">
-    <div class="support-card"><span>📚</span><h3>Documentation</h3><p>Find setup guides and feature explanations before opening a request.</p><a href="{{url_for('main.docs')}}">Browse Docs →</a></div>
-    <div class="support-card"><span>◉</span><h3>System Status</h3><p>Check Discord bot, database, website and FRIDAY AI availability.</p><a href="{{url_for('main.status')}}">View Status →</a></div>
-    <div class="support-card"><span>💬</span><h3>Community</h3><p>Join the official WoodsClub community for announcements and help.</p><a href="https://discord.gg/mXhtdxzkJ8" target="_blank" rel="noopener">Join Discord →</a></div>
+    <div class="support-card"><span>📚</span><h3>Documentation & Setup</h3><p>Read feature guides, setup instructions and troubleshooting steps.</p><a href="{{url_for('main.docs')}}">Browse Docs →</a> · <a href="{{url_for('main.setup')}}">Quick Setup</a></div>
+    <div class="support-card"><span>◉</span><h3>System Status</h3><p>Review the latest website, database, bot heartbeat and FRIDAY AI checks.</p><a href="{{url_for('main.status')}}">View Status →</a></div>
+    <div class="support-card"><span>💎</span><h3>Premium Help</h3><p>Ask about account activation, Premium access and feature availability.</p><a href="{{url_for('main.premium')}}">Premium Details →</a></div>
+    <div class="support-card"><span>💬</span><h3>Official Community</h3><p>Join the WoodsClub Discord for community announcements and assistance.</p><a href="https://discord.gg/mXhtdxzkJ8" target="_blank" rel="noopener noreferrer">Join Discord →</a></div>
   </aside>
 </section>
 {% endblock %}
