@@ -440,19 +440,19 @@ def _rpg_system_reference():
                 f"{emoji} {name}: Lv {level}; {hp} HP; {attack} ATK; {defense} DEF; "
                 f"{xp} XP; {wc} WC; drops: {', '.join(drop_names)}"
             )
-        sections.append("\\nLOOT (sell values per item):")
+        sections.append("\nLOOT (sell values per item):")
         for _, (emoji, name, value) in LOOT.items():
             sections.append(f"{emoji} {name}: {value} WC")
-        sections.append("\\nEQUIPMENT (slot, minimum level, ATK/DEF/SPD, passive):")
+        sections.append("\nEQUIPMENT (slot, minimum level, ATK/DEF/SPD, passive):")
         for _, (emoji, name, slot, level, atk, defense, speed, ability) in EQUIPMENT.items():
             sections.append(f"{emoji} {name}: {slot}; Lv {level}; +{atk} ATK / +{defense} DEF / {speed:+} SPD; {ability}")
-        sections.append("\\nSKILLS (required level, energy cost, damage multiplier):")
+        sections.append("\nSKILLS (required level, energy cost, damage multiplier):")
         for _, emoji, name, level, energy, multiplier in SKILLS:
             sections.append(f"{emoji} {name}: Lv {level}; {energy} energy; x{multiplier} damage")
-        sections.append("\\nFOOD:")
+        sections.append("\nFOOD:")
         for emoji, name, description, price, restore in RPG_STORE_FOOD:
             sections.append(f"{emoji} {name}: {price} WC; restores {restore} hunger; {description}")
-        return "\\n".join(sections)
+        return "\n".join(sections)
     except Exception:
         log.exception("Could not load WoodsClub RPG reference")
         return "RPG catalogue unavailable; do not guess."
