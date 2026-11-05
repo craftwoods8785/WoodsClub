@@ -171,26 +171,16 @@ SEASON_THEMES = {
 }
 
 
-_theme_cache_value = "default"
-_theme_cache_until = 0.0
-
-
 def get_global_theme():
-    """Cache the global theme briefly to avoid a database round-trip on every page."""
-    global _theme_cache_value, _theme_cache_until
-    now = time.monotonic()
-    if now < _theme_cache_until:
-        return _theme_cache_value
+    """Read the persisted global theme on each request so every worker/device sees updates immediately."""
     try:
         with SessionLocal() as db:
             row = db.get(SiteSetting, "seasonal_theme")
             value = row.value if row and row.value else "default"
-            _theme_cache_value = value if value in SEASON_THEMES else "default"
-            _theme_cache_until = now + 30.0
+            return value if value in SEASON_THEMES else "default"
     except Exception:
         log.exception("Could not read global seasonal theme")
-        _theme_cache_until = now + 5.0
-    return _theme_cache_value
+        return "default"
 
 
 def base_context(**extra):
@@ -1148,6 +1138,13 @@ def admin_theme_update():
         else:
             setting.value = selected
         db.commit()
+        db.refresh(setting)
+        saved_theme = setting.value
+
+    # Confirm the database stored exactly the selected, supported theme.
+    if saved_theme != selected:
+        log.error("Seasonal theme save mismatch: selected=%s saved=%s", selected, saved_theme)
+        abort(500, "The seasonal theme could not be saved.")
 
     flash(f"{SEASON_THEMES[selected]['label']} is now active for all WoodsClub website visitors.", "success")
     return redirect(url_for("main.admin"))
