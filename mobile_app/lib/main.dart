@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui';
 import 'package:app_links/app_links.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
@@ -158,9 +159,9 @@ class _HomeState extends State<HomePage>{
   int tab=0;Map<String,dynamic>? feed;Map<String,dynamic>? servers;Map<String,dynamic>? leaderboard;bool loading=false;
   @override void initState(){super.initState();_bootHome();}
   Future<void> _bootHome()async{
+    unawaited(_push());
     final p=await SharedPreferences.getInstance();
     if(p.getBool('refresh_on_open')??true)await load();
-    await _push();
   }
   Future<void> _push()async{
     try{await initLocalNotifications();}catch(e){
@@ -233,22 +234,38 @@ class _HomeState extends State<HomePage>{
   }
 
   Future<void> load()async{
-    try{feed=await widget.api.notifications();}catch(_){}
-    try{servers=await widget.api.servers();}catch(_){}
-    try{leaderboard=await widget.api.leaderboard();}catch(_){}
-    if(mounted)setState((){});
+    final results=await Future.wait<Map<String,dynamic>?>([
+      widget.api.notifications().then<Map<String,dynamic>?>((v)=>v).catchError((_)=>null),
+      widget.api.servers().then<Map<String,dynamic>?>((v)=>v).catchError((_)=>null),
+      widget.api.leaderboard().then<Map<String,dynamic>?>((v)=>v).catchError((_)=>null),
+    ]);
+    if(!mounted)return;
+    setState((){if(results[0]!=null)feed=results[0];if(results[1]!=null)servers=results[1];if(results[2]!=null)leaderboard=results[2];});
   }
   @override Widget build(BuildContext c)=>Scaffold(
     appBar:AppBar(backgroundColor:Colors.transparent,title:const Row(children:[LogoMark(size:34),SizedBox(width:10),Text('WoodsClub',style:TextStyle(fontWeight:FontWeight.w800))]),actions:[IconButton(onPressed:load,icon:const Icon(Icons.refresh_rounded),tooltip:'Refresh'),IconButton(onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>ProfilePage(api:widget.api,me:widget.me,onLogout:widget.onLogout))),icon:const Icon(Icons.account_circle_outlined),tooltip:'Profile')]),
     body:RefreshIndicator(onRefresh:load,child:ListView(padding:const EdgeInsets.fromLTRB(18,8,18,110),children:[
       if(tab==0)overview(c),if(tab==1)ServersView(api:widget.api,servers:servers),if(tab==2)LeaderboardView(data:leaderboard),if(tab==3)EconomyView(api:widget.api,me:widget.me),if(tab==4)NotificationView(api:widget.api,feed:feed,onReload:load)
     ])),
-    bottomNavigationBar:NavigationBar(selectedIndex:tab,onDestinationSelected:(v)=>setState(()=>tab=v),destinations:const[
-      NavigationDestination(icon:Icon(Icons.grid_view_rounded),label:'Home'),NavigationDestination(icon:Icon(Icons.dns_rounded),label:'Servers'),
-      NavigationDestination(icon:Icon(Icons.emoji_events_rounded),label:'Rankings'),NavigationDestination(icon:Icon(Icons.account_balance_wallet_rounded),label:'Economy'),
-      NavigationDestination(icon:Icon(Icons.notifications_none_rounded),selectedIcon:Icon(Icons.notifications_rounded),label:'Alerts')]));
+    bottomNavigationBar:_glassNavigationBar());
+  Widget _glassNavigationBar(){
+    const labels=['Home','Servers','Rankings','Economy','Alerts'];
+    const icons=[Icons.grid_view_rounded,Icons.dns_rounded,Icons.emoji_events_rounded,Icons.account_balance_wallet_rounded,Icons.notifications_none_rounded];
+    return SafeArea(top:false,child:Padding(padding:const EdgeInsets.fromLTRB(14,0,14,8),child:ClipRRect(
+      borderRadius:BorderRadius.circular(26),child:BackdropFilter(filter:ImageFilter.blur(sigmaX:20,sigmaY:20),child:Container(
+        height:72,decoration:BoxDecoration(color:const Color(0xD9080B20),borderRadius:BorderRadius.circular(26),border:Border.all(color:gold.withOpacity(.20)),boxShadow:[BoxShadow(color:purple.withOpacity(.16),blurRadius:24)]),
+        child:Row(children:[for(int i=0;i<labels.length;i++)Expanded(child:InkWell(
+          borderRadius:BorderRadius.circular(22),onTap:()=>setState(()=>tab=i),
+          child:AnimatedContainer(duration:const Duration(milliseconds:220),curve:Curves.easeOut,margin:const EdgeInsets.symmetric(horizontal:3,vertical:7),
+            decoration:BoxDecoration(color:tab==i?purple.withOpacity(.42):Colors.transparent,borderRadius:BorderRadius.circular(20)),
+            child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[Icon(icons[i],size:23,color:tab==i?gold:Colors.white70),const SizedBox(height:4),Text(labels[i],style:TextStyle(fontSize:10,fontWeight:FontWeight.w800,color:tab==i?Colors.white:Colors.white70))]),
+          ),
+        ))]),
+      )),
+    )));
+  }
   Widget overview(BuildContext c){
-    final u=(widget.me['user']as Map?)??{},e=(widget.me['economy']as Map?)??{},p=(widget.me['progression']as Map?)??{},pr=(widget.me['premium']as Map?)??{};
+    final u=(widget.me['user']as Map?)??widget.me,e=(widget.me['economy']as Map?)??{},p=(widget.me['progression']as Map?)??{},pr=(widget.me['premium']as Map?)??{};
     final premium=pr['active']==true;
     return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       const SizedBox(height:6),
@@ -513,9 +530,10 @@ class _ServerState extends State<ServerPage>{
   Map<String,dynamic>? info;bool loading=true;
   @override void initState(){super.initState();load();}
   Future<void> load()async{try{info=await widget.api.server(int.parse(widget.server['key'].toString()));}catch(e){}if(mounted)setState(()=>loading=false);}
-  @override Widget build(BuildContext c){if(loading)return const Scaffold(body:Center(child:CircularProgressIndicator()));final s=(info?['server']as Map?)??widget.server;final stats=(info?['stats']as Map?)??{};
+  @override Widget build(BuildContext c){final s=(info?['server']as Map?)??widget.server;final stats=(info?['stats']as Map?)??{};
     return Scaffold(appBar:AppBar(title:Text(s['name']??'Server')),body:ListView(padding:const EdgeInsets.fromLTRB(18,8,18,30),children:[
-      glass(c,Row(children:[ClipRRect(borderRadius:BorderRadius.circular(15),child:s['icon']!=null?Image.network(s['icon'],width:58,height:58):const LogoMark(size:58)),const SizedBox(width:14),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(s['name']??'',style:const TextStyle(fontSize:22,fontWeight:FontWeight.w900)),Text('${stats['members']??0} members • ${stats['open_tickets']??0} open tickets',style:const TextStyle(color:Colors.white54))]))])),
+      if(loading)const Padding(padding:EdgeInsets.only(bottom:10),child:LinearProgressIndicator(minHeight:2)),
+      glass(c,Row(children:[ClipRRect(borderRadius:BorderRadius.circular(15),child:s['icon']!=null?Image.network(s['icon'],width:58,height:58):const LogoMark(size:58)),const SizedBox(width:14),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(s['name']??'',style:const TextStyle(fontSize:22,fontWeight:FontWeight.w900)),Text('${stats['members']??s['member_count']??0} members • ${stats['open_tickets']??0} open tickets',style:const TextStyle(color:Colors.white54))]))])), 
       const SizedBox(height:18),const Text('Control Center',style:TextStyle(fontSize:26,fontWeight:FontWeight.w900)),const SizedBox(height:10),
       for(final m in modules)Padding(padding:const EdgeInsets.only(bottom:10),child:InkWell(borderRadius:BorderRadius.circular(20),onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>FeaturePage(api:widget.api,guildId:int.parse(widget.server['key'].toString()),module:m,serverInfo:info??{}))),child:glass(c,Row(children:[Text(m[1],style:const TextStyle(fontSize:25)),const SizedBox(width:14),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(m[2],style:const TextStyle(fontWeight:FontWeight.w800,fontSize:16)),Text(m[3],style:const TextStyle(color:Colors.white54,fontSize:12))])),const Icon(Icons.chevron_right_rounded,color:gold)]))))
     ]));}
@@ -762,7 +780,15 @@ class EconomyView extends StatefulWidget{
 class _EconomyState extends State<EconomyView>{
   Map<String,dynamic>? bank,shop,inventory;bool busy=false;
   @override void initState(){super.initState();load();}
-  Future<void> load()async{try{bank=await widget.api.bankHistory();shop=await widget.api.shop();inventory=await widget.api.inventory();}catch(_){}if(mounted)setState((){});}
+  Future<void> load()async{
+    final results=await Future.wait<Map<String,dynamic>?>([
+      widget.api.bankHistory().then<Map<String,dynamic>?>((v)=>v).catchError((_)=>null),
+      widget.api.shop().then<Map<String,dynamic>?>((v)=>v).catchError((_)=>null),
+      widget.api.inventory().then<Map<String,dynamic>?>((v)=>v).catchError((_)=>null),
+    ]);
+    if(!mounted)return;
+    setState((){if(results[0]!=null)bank=results[0];if(results[1]!=null)shop=results[1];if(results[2]!=null)inventory=results[2];});
+  }
   Future<void> amountAction(String action)async{
     final ctl=TextEditingController();
     final v=await showDialog<String>(context:context,builder:(c)=>AlertDialog(title:Text(action=='deposit'?'Deposit WC':'Withdraw WC'),content:TextField(controller:ctl,keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Amount')),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(c,ctl.text),child:const Text('Continue'))]));
