@@ -163,11 +163,11 @@ def audit(gid, actor, action, details=""):
 
 
 SEASON_THEMES = {
-    "default": {"label": "Classic WoodsClub", "emoji": "✦"},
-    "winter": {"label": "Winter Wonderland", "emoji": "❄️"},
-    "spring": {"label": "Spring Bloom", "emoji": "🌸"},
-    "summer": {"label": "Summer Glow", "emoji": "☀️"},
-    "autumn": {"label": "Autumn Leaves", "emoji": "🍂"},
+    "spring": {"label": "Spring", "emoji": "🌸", "primary": "#F4A7BB", "secondary": "#A8DDB5", "accent": "#C7B5EA", "background": "#14231D", "cards": "#203329", "text": "#FFF0D9"},
+    "summer": {"label": "Summer", "emoji": "☀️", "primary": "#FFD166", "secondary": "#7ED6DF", "accent": "#FF8C69", "background": "#101827", "cards": "#1C293B", "text": "#F4F7FB"},
+    "autumn": {"label": "Autumn", "emoji": "🍂", "primary": "#C65D32", "secondary": "#D69E36", "accent": "#A34343", "background": "#211812", "cards": "#302219", "text": "#F3E5C8"},
+    "winter": {"label": "Winter", "emoji": "❄️", "primary": "#DCEEFF", "secondary": "#FFFFFF", "accent": "#AAB7C4", "background": "#101B2A", "cards": "#1B293A", "text": "#F4F7FB"},
+    "default": {"label": "Other (Default)", "emoji": "👑", "primary": "#D4AF37", "secondary": "#00D9FF", "accent": "#8B5CF6", "background": "#111111", "cards": "#252525", "text": "#E5E5E5"},
 }
 
 
