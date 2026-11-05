@@ -1529,15 +1529,30 @@ class InventoryView(discord.ui.View):
         super().__init__(timeout=120);self.user_id=user_id
         f=discord.ui.Button(label="Feed",style=discord.ButtonStyle.success,emoji="🍖");b=discord.ui.Button(label="Battle",style=discord.ButtonStyle.primary,emoji="⚔️");f.callback=self.feed;b.callback=self.battle;self.add_item(f);self.add_item(b)
     async def feed(self,interaction):
-        if interaction.user.id!=self.user_id:return await interaction.response.send_message("This inventory belongs to another player.",ephemeral=True)
-        with SessionLocal() as db:
-            state=_hunger_state(db,self.user_id);foods=[]
-            for inv in db.query(InventoryItem).filter_by(user_id=self.user_id).all():
-                item=db.get(ShopItem,inv.item_id)
-                if item and (item.category or "other")=="food" and inv.quantity>0:foods.append({"id":item.id,"name":item.name,"quantity":inv.quantity,"restore":int(item.food_restore or 0)})
-            db.commit()
-        if not foods:return await interaction.response.send_message("🍽️ You have no food in your inventory.",ephemeral=True)
-        await interaction.response.send_message(f"🍽️ **Feed**\nCurrent hunger: **{state.hunger}%**\nSelect food below.",view=FeedView(foods),ephemeral=True)
+        if interaction.user.id!=self.user_id:
+            return await interaction.response.send_message("This inventory belongs to another player.",ephemeral=True)
+        # Acknowledge the component interaction immediately. Database reads can
+        # take longer than Discord's 3-second initial-response deadline.
+        await interaction.response.defer(ephemeral=True,thinking=True)
+        def load_foods():
+            with SessionLocal() as db:
+                state=_hunger_state(db,self.user_id)
+                foods=[]
+                for inv in db.query(InventoryItem).filter_by(user_id=self.user_id).all():
+                    item=db.get(ShopItem,inv.item_id)
+                    if item and (item.category or "other")=="food" and inv.quantity>0:
+                        foods.append({"id":item.id,"name":item.name,"quantity":inv.quantity,"restore":int(item.food_restore or 0)})
+                hunger=state.hunger
+                db.commit()
+                return hunger,foods
+        try:
+            hunger,foods=await asyncio.to_thread(load_foods)
+        except Exception:
+            log.exception("Inventory feed menu failed for user %s",self.user_id)
+            return await interaction.followup.send("⚠️ Food inventory could not be loaded right now. Please try again.",ephemeral=True)
+        if not foods:
+            return await interaction.followup.send("🍽️ You have no food in your inventory.",ephemeral=True)
+        await interaction.followup.send(f"🍽️ **Feed**\nCurrent hunger: **{hunger}%**\nSelect food below.",view=FeedView(foods),ephemeral=True)
     async def battle(self,interaction):
         if interaction.user.id!=self.user_id:return await interaction.response.send_message("This inventory belongs to another player.",ephemeral=True)
         if not interaction.guild:return await interaction.response.send_message("⚔️ Start battles inside a Discord server.",ephemeral=True)
