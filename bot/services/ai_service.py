@@ -437,14 +437,14 @@ async def handle_woodsclub_helper(message, command_tree=None):
     history = list(_helper_histories[uid])
     command_lines = _format_command_tree(command_tree or [])
     command_context = (
-        "\\n\\nLIVE REGISTERED WOODSCLUB SLASH COMMANDS (source of truth; do not omit or invent):\\n"
-        + "\\n".join(command_lines[:250])
+        "\n\nLIVE REGISTERED WOODSCLUB SLASH COMMANDS (source of truth; do not omit or invent):\n"
+        + "\n".join(command_lines[:250])
         if command_lines else
-        "\\n\\nNo live command list was supplied. Do not guess command names; tell the user the command list could not be loaded."
+        "\n\nNo live command list was supplied. Do not guess command names; tell the user the command list could not be loaded."
     )
     answer = await ask(
         _HELPER_SYSTEM + command_context,
-        f"User: {message.author.display_name}\\nQuestion: {message.content.strip()}",
+        f"User: {message.author.display_name}\nQuestion: {message.content.strip()}",
         history=history,
         tokens=900,
     )
