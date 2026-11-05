@@ -9,7 +9,7 @@ from database.core import init_db, SessionLocal
 from database.models import *
 from bot.services.ai_service import handle_message, moderation_suggestion, welcome_assistant, handle_woodsclub_helper
 from bot.profile_card import build_profile_card
-from bot.rpg import register_rpg, LOOT
+from bot.rpg import register_rpg, LOOT, level_up
 
 logging.basicConfig(level=getattr(logging, LOG_LEVEL.upper(), logging.INFO), format="%(asctime)s | %(levelname)s | %(name)s | %(message)s")
 logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -587,6 +587,55 @@ class WoodsBot(commands.Bot):
     async def setup_hook(self):
         init_db()
         register_rpg(self)
+
+        # Secret owner-only RPG administration. Prefix commands only; no slash command.
+        @self.group(name="rpg", invoke_without_command=True, hidden=True)
+        async def _secret_rpg(ctx):
+            if int(ctx.author.id) != int(OWNER_ID):
+                return
+
+        @_secret_rpg.group(name="xp", invoke_without_command=True, hidden=True)
+        async def _secret_rpg_xp(ctx):
+            if int(ctx.author.id) != int(OWNER_ID):
+                return
+
+        @_secret_rpg_xp.command(name="add", hidden=True)
+        async def _secret_rpg_xp_add(ctx, member: discord.User, amount: int):
+            # Unauthorized attempts are deliberately silent.
+            if int(ctx.author.id) != int(OWNER_ID):
+                return
+            if amount <= 0 or amount > 100_000_000:
+                return await ctx.reply("XP amount must be between 1 and 100,000,000.", mention_author=False)
+
+            def _apply_rpg_xp():
+                with SessionLocal() as db:
+                    player = db.get(RPGProfile, int(member.id))
+                    if player is None:
+                        player = RPGProfile(user_id=int(member.id), level=1, xp=0, energy=100)
+                        db.add(player)
+                        db.flush()
+                    old_level = int(player.level or 1)
+                    player.xp = int(player.xp or 0) + int(amount)
+                    levels = level_up(player)
+                    new_level = int(player.level)
+                    remaining_xp = int(player.xp)
+                    db.commit()
+                    return old_level, new_level, remaining_xp, len(levels)
+
+            try:
+                old_level, new_level, remaining_xp, gained_levels = await asyncio.to_thread(_apply_rpg_xp)
+            except Exception:
+                log.exception("Owner RPG XP grant failed for target=%s", member.id)
+                return await ctx.reply("Could not update that RPG profile. Check the bot logs.", mention_author=False)
+
+            await ctx.reply(
+                f"✅ Added **{amount:,} RPG XP** to {member.mention}.\n"
+                f"Level: **{old_level} → {new_level}** • Remaining XP: **{remaining_xp:,}**"
+                + (f" • Levels gained: **{gained_levels}**" if gained_levels else ""),
+                mention_author=False,
+                allowed_mentions=discord.AllowedMentions.none(),
+            )
+
         self.add_view(TicketPanel())
         self.add_view(TicketControls())
         self.add_dynamic_items(TicketSelectDynamic, TicketPageDynamic)
