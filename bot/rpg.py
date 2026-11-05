@@ -31,6 +31,11 @@ MONSTERS = [
     ("abyssal_kraken","🦑","Abyssal Kraken",80,14000,1020,560,3800,7600,(("kraken_ink",2,4),("abyssal_pearl",1,3))),
     ("infernal_behemoth","🔥","Infernal Behemoth",90,18500,1190,650,5200,10500,(("infernal_core",1,3),("molten_plate",2,4))),
     ("celestial_chimera","🦁","Celestial Chimera",100,24000,1380,760,7500,15000,(("celestial_fang",1,3),("star_essence",1,3))),
+    ("forest_boar","🐗","Forest Boar",2,480,82,38,90,140,(("wolf_fang",1,2),("raw_meat",1,3))),
+    ("wild_bear","🐻","Wild Bear",4,720,110,55,140,220,(("raw_meat",2,4),("beast_claw",1,2))),
+    ("iron_jaw_wolf","🐺","Ironjaw Wolf",8,980,145,75,220,340,(("wolf_fang",2,4),("ember_shard",1,2))),
+    ("frost_troll","🧌","Frost Troll",12,1350,190,100,320,500,(("frozen_hide",1,2),("ancient_scale",1,2))),
+    ("mountain_ogre","👹","Mountain Ogre",15,1750,245,130,450,720,(("beast_claw",2,4),("cursed_steel",1,2))),
 ]
 LOOT = {
     "wolf_fang":("🦷","Wolf Fang",45),"raw_meat":("🥩","Raw Meat",30),
@@ -283,19 +288,29 @@ def quest_update(db,uid,hunts=0,wins=0,kills=0,wc=0):
     return reward
 
 def monster_for(level):
-    # Keep encounters close to the player's progression. New tiers unlock as
-    # the player levels; low-level mobs stop dominating high-level hunts.
-    eligible=[m for m in MONSTERS if m[3]<=level+2] or [MONSTERS[0]]
-    tier=[m for m in eligible if m[3]>=max(1,level-12)]
-    return random.choice(tier or eligible)
+    # Player level brackets define the allowed monster-level range.
+    if level<=3: low,high=1,3
+    elif level<=10: low,high=4,10
+    elif level<=15: low,high=10,15
+    elif level<=25: low,high=16,25
+    elif level<=35: low,high=26,35
+    elif level<=50: low,high=36,50
+    elif level<=65: low,high=51,65
+    elif level<=80: low,high=66,80
+    else: low,high=81,100
+    eligible=[m for m in MONSTERS if low<=m[3]<=high]
+    # Keep every level bracket playable if the catalogue is later edited.
+    if not eligible:
+        eligible=[min(MONSTERS,key=lambda m:abs(m[3]-min(high,max(low,level))))]
+    return random.choice(eligible)
 
 def loot_text(items):
     return ", ".join(f"{LOOT[k][0]} {LOOT[k][1]} ×{q}" for k,q in items)
 
 class HuntView(discord.ui.View):
-    def __init__(self,uid,m,hp,energy):
+    def __init__(self,uid,m,hp,energy,is_boss=False):
         super().__init__(timeout=600)
-        self.uid=uid;self.m=m;self.hp=hp;self.max_hp=hp;self.mhp=m[4];self.energy=energy;self.done=False
+        self.uid=uid;self.m=m;self.hp=hp;self.max_hp=hp;self.mhp=m[4];self.energy=energy;self.done=False;self.is_boss=is_boss
         self.action_lock=asyncio.Lock()
         for label,style,emoji,fn in (
             ("Attack",discord.ButtonStyle.danger,"⚔️",self.attack),
@@ -350,17 +365,21 @@ class HuntView(discord.ui.View):
             with SessionLocal() as db:
                 p=profile(db,self.uid);a=db.get(EconomyAccount,self.uid)
                 if not a:a=EconomyAccount(user_id=self.uid,balance=0,bank=0);db.add(a)
-                a.balance+=self.m[8];p.xp+=self.m[7];p.hunts+=1;p.kills+=1;p.hunt_earnings+=self.m[8];p.energy=min(100,p.energy+10)
+                a.balance+=self.m[8];p.xp+=self.m[7]
+                if not self.is_boss:p.hunts+=1;p.kills+=1
+                p.hunt_earnings+=self.m[8];p.energy=min(100,p.energy+10)
                 drops=[]
                 for key,lo,hi in self.m[9]:
                     q=random.randint(lo,hi);add_item(db,self.uid,key,q);drops.append((key,q))
                 if self.m[9] and random.random()<.10:
                     bonus_key=random.choice(self.m[9])[0]
                     add_item(db,self.uid,bonus_key,1,"material");drops.append((bonus_key,1))
-                levels=level_up(p);reward=quest_update(db,self.uid,1,0,1,self.m[8]);p.last_hunt=now();db.commit()
-                return levels,drops,reward
+                levels=level_up(p);reward=0 if self.is_boss else quest_update(db,self.uid,1,0,1,self.m[8]);p.last_hunt=now()
+                spawn_boss=(not self.is_boss and p.kills>0 and p.kills%10==0)
+                db.commit()
+                return levels,drops,reward,spawn_boss
         try:
-            levels,drops,qreward=await db_run(save)
+            levels,drops,qreward,spawn_boss=await db_run(save)
         except Exception as exc:
             logger.exception(
                 "RPG hunt reward save failed | user_id=%s monster=%s error=%s",
@@ -379,6 +398,17 @@ class HuntView(discord.ui.View):
         msg=f"{label} dealt **{damage}**{' 💥 CRITICAL' if crit else ''}.\n\n🏆 **Victory!**\n💰 +**{self.m[8]:,} WC** • ✨ +**{self.m[7]} XP**\n🎁 {loot_text(drops)}"
         if levels:msg+=f"\n🎉 **Level up → {levels[-1]}**"
         if qreward:msg+=f"\n🎯 **Daily quests complete! +{qreward:,} WC**"
+        if spawn_boss:
+            # A personal boss scales from the strongest monster in the player's
+            # current hunt bracket, with substantially higher HP and damage.
+            base=self.m
+            boss_mon=(f"hunt_boss_{self.uid}","👑",f"10-Kill Apex Boss: {base[2]}",base[3],
+                max(5000,base[4]*3),max(120,base[5]*2),max(50,base[6]*2),
+                max(500,base[7]*3),max(1000,base[8]*3),base[9])
+            boss_view=HuntView(self.uid,boss_mon,self.max_hp,self.energy,is_boss=True)
+            msg+="\n\n👑 **10 MONSTER STREAK! A powerful boss has appeared!**"
+            await i.edit_original_response(content=self.text(msg)+"\n\n"+boss_view.text("Defeat this boss for bonus WC, XP and loot!"),view=boss_view)
+            return
         await i.edit_original_response(content=self.text(msg),view=self)
     async def lose(self,i,reason):
         self.done=True
