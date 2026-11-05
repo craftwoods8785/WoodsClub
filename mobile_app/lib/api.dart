@@ -8,8 +8,14 @@ class WoodsApi {
   static final Map<String,DateTime> _getCacheAt={};
   static const base='https://woodsclub.onrender.com/api/v1/mobile';
   Future<String?> token() async=>(await SharedPreferences.getInstance()).getString('session_token');
-  Future<void> saveToken(String v) async=>(await SharedPreferences.getInstance()).setString('session_token',v);
-  Future<void> clearToken() async=>(await SharedPreferences.getInstance()).remove('session_token');
+  Future<void> saveToken(String v) async{
+    await (await SharedPreferences.getInstance()).setString('session_token',v);
+    _getCache.clear();_getCacheAt.clear();
+  }
+  Future<void> clearToken() async{
+    await (await SharedPreferences.getInstance()).remove('session_token');
+    _getCache.clear();_getCacheAt.clear();
+  }
 
   Future<Map<String,dynamic>> _request(String path,{String method='GET',Map<String,dynamic>? body}) async{
     final t=await token();final h=<String,String>{'Content-Type':'application/json'};if(t!=null)h['Authorization']='Bearer $t';
