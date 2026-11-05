@@ -4,6 +4,8 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 class WoodsApi {
+  static final Map<String,Map<String,dynamic>> _getCache={};
+  static final Map<String,DateTime> _getCacheAt={};
   static const base='https://woodsclub.onrender.com/api/v1/mobile';
   Future<String?> token() async=>(await SharedPreferences.getInstance()).getString('session_token');
   Future<void> saveToken(String v) async=>(await SharedPreferences.getInstance()).setString('session_token',v);
@@ -11,6 +13,10 @@ class WoodsApi {
 
   Future<Map<String,dynamic>> _request(String path,{String method='GET',Map<String,dynamic>? body}) async{
     final t=await token();final h=<String,String>{'Content-Type':'application/json'};if(t!=null)h['Authorization']='Bearer $t';
+    if(method=='GET'){
+      final cached=_getCache[path],at=_getCacheAt[path];
+      if(cached!=null&&at!=null&&DateTime.now().difference(at)<const Duration(seconds:20))return Map<String,dynamic>.from(cached);
+    }
     final u=Uri.parse('$base$path');late http.Response r;
     try{
       if(method=='PUT')r=await http.put(u,headers:h,body:jsonEncode(body??{})).timeout(const Duration(seconds:25));
@@ -32,6 +38,13 @@ class WoodsApi {
         : 'WoodsClub server returned an invalid response${detail.isEmpty ? '.' : ': $detail'}');
     }
     if(r.statusCode>=400)throw Exception(d['error']??'WoodsClub API request failed (HTTP ${r.statusCode}).');
+    if(method=='GET'){
+      _getCache[path]=Map<String,dynamic>.from(d);
+      _getCacheAt[path]=DateTime.now();
+    }else{
+      _getCache.clear();
+      _getCacheAt.clear();
+    }
     return d;
   }
   Future<String> loginUrl()async{final r=await http.get(Uri.parse('$base/auth/start'));final d=jsonDecode(r.body)as Map<String,dynamic>;if(r.statusCode>=400)throw Exception(d['error']??'Could not start Discord sign-in.');return d['authorization_url']as String;}
