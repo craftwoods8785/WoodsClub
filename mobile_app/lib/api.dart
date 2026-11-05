@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -11,10 +12,14 @@ class WoodsApi {
   Future<Map<String,dynamic>> _request(String path,{String method='GET',Map<String,dynamic>? body}) async{
     final t=await token();final h=<String,String>{'Content-Type':'application/json'};if(t!=null)h['Authorization']='Bearer $t';
     final u=Uri.parse('$base$path');late http.Response r;
-    if(method=='PUT')r=await http.put(u,headers:h,body:jsonEncode(body??{}));
-    else if(method=='POST')r=await http.post(u,headers:h,body:jsonEncode(body??{}));
-    else if(method=='DELETE')r=await http.delete(u,headers:h,body:jsonEncode(body??{}));
-    else r=await http.get(u,headers:h);
+    try{
+      if(method=='PUT')r=await http.put(u,headers:h,body:jsonEncode(body??{})).timeout(const Duration(seconds:25));
+      else if(method=='POST')r=await http.post(u,headers:h,body:jsonEncode(body??{})).timeout(const Duration(seconds:25));
+      else if(method=='DELETE')r=await http.delete(u,headers:h,body:jsonEncode(body??{})).timeout(const Duration(seconds:25));
+      else r=await http.get(u,headers:h).timeout(const Duration(seconds:25));
+    }on TimeoutException{
+      throw Exception('WoodsClub is taking too long to respond. Please check your connection and try again.');
+    }
     Map<String,dynamic> d;
     try {
       final decoded=r.body.isEmpty?<String,dynamic>{}:jsonDecode(r.body);
