@@ -27,3 +27,7 @@ SUPPORT_CHANNEL_ID = int(env("SUPPORT_CHANNEL_ID", "0") or 0)
 # FRIDAY AI is bot-side only. Never expose these values to the website frontend.
 GROQ_API_KEY = env("GROQ_API_KEY")
 GROQ_MODEL = env("GROQ_MODEL", "openai/gpt-oss-120b")
+
+# Dedicated WoodsClub-only AI support channel
+AI_HELP_CHANNEL_ID = int(env("AI_HELP_CHANNEL_ID", "0") or 0)
+AI_HELP_GUILD_ID = int(env("AI_HELP_GUILD_ID", "0") or 0)
