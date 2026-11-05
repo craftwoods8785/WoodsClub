@@ -951,7 +951,7 @@ class WoodsBot(commands.Bot):
                 # premium features and answers only WoodsClub-related questions.
                 if message.guild.id == AI_HELP_GUILD_ID and message.channel.id == AI_HELP_CHANNEL_ID:
                     try:
-                        helper_answer = await handle_woodsclub_helper(message)
+                        helper_answer = await handle_woodsclub_helper(message, self.tree.get_commands())
                         if helper_answer:
                             await message.reply(
                                 helper_answer,
