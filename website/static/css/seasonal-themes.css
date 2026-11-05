@@ -30,3 +30,51 @@ body[data-season-theme] .theme-preview-dot{background:var(--season-primary);box-
 .theme-swatches{display:flex;gap:7px;flex-wrap:wrap;margin-top:12px}
 .theme-swatch{width:25px;height:25px;border-radius:50%;border:1px solid rgba(255,255,255,.25);display:inline-block}
 @media(max-width:760px){.theme-manager-form{grid-template-columns:1fr}.seasonal-theme-manager .card-title{align-items:flex-start}}
+
+
+/* Subtle WoodsClub motion: lightweight, no intro or snow effects. */
+html{scroll-behavior:smooth}
+body[data-season-theme] .nav,
+body[data-season-theme] .wc-global-sidebar,
+body[data-season-theme] .wc-footer{transition:background-color .28s ease,border-color .28s ease}
+body[data-season-theme] .feature-card,
+body[data-season-theme] .metric,
+body[data-season-theme] .server-card,
+body[data-season-theme] .control-card,
+body[data-season-theme] .settings-card,
+body[data-season-theme] .table-card,
+body[data-season-theme] .record,
+body[data-season-theme] .shop-card,
+body[data-season-theme] .showcase-card,
+body[data-season-theme] .docs-card,
+body[data-season-theme] .price-card,
+body[data-season-theme] .support-card,
+body[data-season-theme] .setup-card,
+body[data-season-theme] .status-card{
+  transition:transform .22s ease,box-shadow .22s ease,border-color .22s ease,background-color .28s ease;
+  animation:wc-soft-enter .42s ease both;
+}
+body[data-season-theme] .feature-card:hover,
+body[data-season-theme] .server-card:hover,
+body[data-season-theme] .control-card:hover,
+body[data-season-theme] .shop-card:hover,
+body[data-season-theme] .showcase-card:hover,
+body[data-season-theme] .docs-card:hover,
+body[data-season-theme] .price-card:hover,
+body[data-season-theme] .support-card:hover,
+body[data-season-theme] .setup-card:hover,
+body[data-season-theme] .status-card:hover{
+  transform:translateY(-3px);
+  box-shadow:0 12px 30px var(--season-glow);
+}
+body[data-season-theme] .btn,
+body[data-season-theme] .nav a,
+body[data-season-theme] a{transition:color .18s ease,background-color .18s ease,border-color .18s ease,transform .18s ease}
+body[data-season-theme] .btn:hover{transform:translateY(-1px)}
+@keyframes wc-soft-enter{from{opacity:.0;transform:translateY(7px)}to{opacity:1;transform:translateY(0)}}
+@media(prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  body[data-season-theme] *,
+  body[data-season-theme] *::before,
+  body[data-season-theme] *::after{animation:none!important;transition:none!important}
+}
