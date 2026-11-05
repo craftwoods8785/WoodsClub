@@ -704,7 +704,10 @@ class BossView(discord.ui.View):
                     f"⚡ Your energy: **{p.energy}/100**\n"
                     f"❤️ Boss HP: **{b.hp:,}/{b.max_hp:,}**."
                 )
-        await i.followup.send(await db_run(do),allowed_mentions=discord.AllowedMentions.none())
+        result=await db_run(do)
+        await i.followup.send(result,allowed_mentions=discord.AllowedMentions.none())
+        if result.startswith("🏆 **WORLD BOSS DEFEATED!**") and i.channel:
+            await i.channel.send(result,allowed_mentions=discord.AllowedMentions.none())
 async def boss(i):
     await i.response.defer()
     day=now().date().isoformat()
