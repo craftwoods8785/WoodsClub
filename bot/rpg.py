@@ -247,6 +247,15 @@ def hit(attack,defense,crit=0,mult=1):
     critical=random.random()<crit
     return max(1,int(raw*(1.8 if critical else 1))),critical
 
+
+def monster_hit(attack,defense,mult=1):
+    """Monster damage with diminishing-returns defense; defense can never nullify a hit."""
+    defense=max(0,int(defense))
+    mitigation=min(0.80,defense/(defense+450))
+    damage=attack*random.uniform(.92,1.08)*(1-mitigation)*mult
+    # Even heavily geared players take at least 20% of the monster's base hit.
+    return max(1,int(max(attack*0.20*mult,damage)))
+
 async def db_run(fn): return await asyncio.to_thread(fn)
 
 def read_stats(uid):
@@ -340,7 +349,7 @@ class HuntView(discord.ui.View):
         return f"{self.m[1]} **{self.m[2]}** • Lv {self.m[3]}\n❤️ You: **{max(0,self.hp)}/{self.max_hp}**\n👹 Enemy: **{max(0,self.mhp)}/{self.m[4]}**\n⚡ Energy: **{self.energy}/100**\n\n{extra}"
     async def enemy(self,guard=False):
         _,_,defense,_=await db_run(lambda:read_stats(self.uid))
-        damage,_=hit(self.m[5],defense,mult=.55 if guard else 1)
+        damage=monster_hit(self.m[5],defense,mult=.55 if guard else 1)
         self.hp=max(0,self.hp-damage);return damage
     async def turn(self,i,mult=1,cost=0,label="⚔️ Attack"):
         # Acknowledge the component interaction before waiting on the turn lock
