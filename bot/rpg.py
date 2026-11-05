@@ -26,6 +26,11 @@ MONSTERS = [
     ("demon_knight","👹","Demon Knight",24,2200,310,165,560,950,(("demon_core",1,2),("cursed_steel",1,3))),
     ("crystal_dragon","🐉","Crystal Dragon",35,3600,460,240,900,1600,(("dragon_scale",1,3),("crystal_heart",1,2))),
     ("void_titan","🌌","Void Titan",50,6000,680,360,1500,3000,(("void_fragment",1,3),("titan_core",1,2))),
+    ("dire_mammoth","🦣","Dire Mammoth",60,8200,760,410,2100,4200,(("mammoth_tusk",1,3),("frozen_hide",1,3))),
+    ("storm_roc","🦅","Storm Roc",70,10500,880,470,2800,5600,(("storm_feather",2,4),("sky_crystal",1,3))),
+    ("abyssal_kraken","🦑","Abyssal Kraken",80,14000,1020,560,3800,7600,(("kraken_ink",2,4),("abyssal_pearl",1,3))),
+    ("infernal_behemoth","🔥","Infernal Behemoth",90,18500,1190,650,5200,10500,(("infernal_core",1,3),("molten_plate",2,4))),
+    ("celestial_chimera","🦁","Celestial Chimera",100,24000,1380,760,7500,15000,(("celestial_fang",1,3),("star_essence",1,3))),
 ]
 LOOT = {
     "wolf_fang":("🦷","Wolf Fang",45),"raw_meat":("🥩","Raw Meat",30),
@@ -36,6 +41,11 @@ LOOT = {
     "cursed_steel":("⚙️","Cursed Steel",350),"dragon_scale":("🐉","Dragon Scale",700),
     "crystal_heart":("💠","Crystal Heart",900),"void_fragment":("🌑","Void Fragment",1200),
     "titan_core":("☄️","Titan Core",1800),
+    "mammoth_tusk":("🦣","Mammoth Tusk",2200),"frozen_hide":("❄️","Frozen Hide",1900),
+    "storm_feather":("🪶","Storm Feather",2600),"sky_crystal":("🌩️","Sky Crystal",3100),
+    "kraken_ink":("🦑","Kraken Ink",3800),"abyssal_pearl":("🫧","Abyssal Pearl",4500),
+    "infernal_core":("🔥","Infernal Core",6200),"molten_plate":("🛡️","Molten Plate",5400),
+    "celestial_fang":("🌟","Celestial Fang",9000),"star_essence":("✨","Star Essence",11000),
 }
 EQUIPMENT = {
     # key: emoji, name, slot, required_level, ATK, DEF, SPD, passive ability
@@ -273,8 +283,11 @@ def quest_update(db,uid,hunts=0,wins=0,kills=0,wc=0):
     return reward
 
 def monster_for(level):
-    choices=[m for m in MONSTERS if m[3]<=level+8] or [MONSTERS[0]]
-    return random.choice(choices)
+    # Keep encounters close to the player's progression. New tiers unlock as
+    # the player levels; low-level mobs stop dominating high-level hunts.
+    eligible=[m for m in MONSTERS if m[3]<=level+2] or [MONSTERS[0]]
+    tier=[m for m in eligible if m[3]>=max(1,level-12)]
+    return random.choice(tier or eligible)
 
 def loot_text(items):
     return ", ".join(f"{LOOT[k][0]} {LOOT[k][1]} ×{q}" for k,q in items)
@@ -634,25 +647,64 @@ async def quests(i):
 
 class BossView(discord.ui.View):
     def __init__(self,bid):
-        super().__init__(timeout=300);self.bid=bid;b=discord.ui.Button(label="Attack Boss",style=discord.ButtonStyle.danger,emoji="⚔️");b.callback=self.attack;self.add_item(b)
+        super().__init__(timeout=300);self.bid=bid
+        b=discord.ui.Button(label="Attack Boss",style=discord.ButtonStyle.danger,emoji="⚔️")
+        b.callback=self.attack;self.add_item(b)
     async def attack(self,i):
         await i.response.defer(ephemeral=True)
         def do():
             with SessionLocal() as db:
                 b=db.query(RPGBoss).filter_by(id=self.bid).with_for_update().first()
                 if not b or b.status!="active":return "🏁 Today's boss is already defeated."
-                p=profile(db,i.user.id);_,atk,_,spd=stats(db,p);damage,_=hit(atk,b.defense,min(.35,.05+spd/5000));damage=min(damage,b.hp);b.hp-=damage;p.boss_damage+=damage
-                c=db.query(RPGBossContribution).filter_by(boss_id=b.id,user_id=i.user.id).first()
-                if not c:c=RPGBossContribution(boss_id=b.id,user_id=i.user.id,damage=0);db.add(c)
-                c.damage+=damage
+                p=profile(db,i.user.id)
+                if p.energy<=0:
+                    return "⚡ You are exhausted. Complete a successful hunt to restore energy before attacking again."
+                _,atk,pdef,spd=stats(db,p)
+                damage,_=hit(atk,b.defense,min(.35,.05+spd/5000))
+                damage=min(damage,b.hp);b.hp-=damage;p.boss_damage+=damage
+                contribution=db.query(RPGBossContribution).filter_by(boss_id=b.id,user_id=i.user.id).with_for_update().first()
+                if not contribution:
+                    contribution=RPGBossContribution(boss_id=b.id,user_id=i.user.id,damage=0)
+                    db.add(contribution)
+                contribution.damage+=damage
+                # The boss retaliates after every successful player strike.
+                retaliation=max(1,int(max(1,b.attack-pdef)*.02))
+                energy_lost=min(p.energy,max(5,min(25,retaliation)))
+                p.energy-=energy_lost
                 if b.hp<=0:
-                    b.status="defeated";a=db.get(EconomyAccount,i.user.id)
-                    if not a:a=EconomyAccount(user_id=i.user.id,balance=0,bank=0);db.add(a)
-                    a.balance+=10000;p.xp+=1000;levels=level_up(p);db.commit()
-                    return f"🏆 **WORLD BOSS DEFEATED!**\nYour final hit dealt **{damage:,}**.\n💰 +**10,000 WC** • ✨ +**1,000 XP**"+(f"\n🎉 Level up → **{levels[-1]}**" if levels else "")
-                db.commit();return f"⚔️ You dealt **{damage:,}** damage.\n❤️ Boss HP: **{b.hp:,}/{b.max_hp:,}**."
-        await i.followup.send(await db_run(do),ephemeral=True)
-
+                    b.status="defeated"
+                    podium=db.query(RPGBossContribution).filter(
+                        RPGBossContribution.boss_id==b.id,
+                        RPGBossContribution.damage>0
+                    ).order_by(RPGBossContribution.damage.desc(),RPGBossContribution.user_id.asc()).limit(3).all()
+                    prizes=(50000,30000,20000)
+                    winners=[]
+                    for rank,row in enumerate(podium):
+                        account=db.get(EconomyAccount,row.user_id)
+                        if not account:
+                            account=EconomyAccount(user_id=row.user_id,balance=0,bank=0)
+                            db.add(account)
+                        account.balance+=prizes[rank]
+                        winners.append((row.user_id,row.damage,prizes[rank]))
+                    db.commit()
+                    podium_text="\n".join(
+                        f"**#{rank}** <@{uid}> — **{dmg:,}** damage • **+{prize:,} WC**"
+                        for rank,(uid,dmg,prize) in enumerate(winners,1)
+                    ) or "No contributors were recorded."
+                    return (
+                        f"🏆 **WORLD BOSS DEFEATED!**\n"
+                        f"Your final hit dealt **{damage:,}** damage. The boss retaliated and drained **{energy_lost} energy**.\n\n"
+                        f"💰 **100,000 WC Top-Damage Prize Pool**\n{podium_text}\n\n"
+                        f"Only the top 3 damage contributors receive this reward."
+                    )
+                db.commit()
+                return (
+                    f"⚔️ You dealt **{damage:,}** damage.\n"
+                    f"🐉 Boss retaliated and drained **{energy_lost} energy** from you.\n"
+                    f"⚡ Your energy: **{p.energy}/100**\n"
+                    f"❤️ Boss HP: **{b.hp:,}/{b.max_hp:,}**."
+                )
+        await i.followup.send(await db_run(do),allowed_mentions=discord.AllowedMentions.none())
 async def boss(i):
     await i.response.defer()
     day=now().date().isoformat()
@@ -664,7 +716,7 @@ async def boss(i):
             return b.id,b.name,b.emoji,b.hp,b.max_hp,b.status
     bid,name,emoji,hp,mhp,status=await db_run(get)
     if status!="active":return await i.followup.send(f"🏁 **{emoji} {name}** has already been defeated today.")
-    await i.followup.send(f"👑 **WoodsClub World Boss**\n{emoji} **{name}**\n❤️ **{hp:,}/{mhp:,} HP**\n\nEveryone can participate.",view=BossView(bid))
+    await i.followup.send(f"👑 **WoodsClub World Boss**\n{emoji} **{name}**\n❤️ **{hp:,}/{mhp:,} HP**\n\n⚔️ The boss retaliates after every attack and drains player energy.\n🏆 Top damage rewards: **50,000 / 30,000 / 20,000 WC** (100,000 total).\n\nEveryone can participate.",view=BossView(bid))
 
 async def leaderboard(i):
     await i.response.defer()
