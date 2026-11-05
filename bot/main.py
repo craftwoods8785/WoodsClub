@@ -4,10 +4,10 @@ from datetime import datetime, timezone, timedelta
 import discord
 from discord import app_commands
 from discord.ext import commands, tasks
-from shared.config import DISCORD_TOKEN, LOG_LEVEL, OWNER_ID, GROQ_API_KEY
+from shared.config import DISCORD_TOKEN, LOG_LEVEL, OWNER_ID, GROQ_API_KEY, AI_HELP_CHANNEL_ID, AI_HELP_GUILD_ID
 from database.core import init_db, SessionLocal
 from database.models import *
-from bot.services.ai_service import handle_message, moderation_suggestion, welcome_assistant
+from bot.services.ai_service import handle_message, moderation_suggestion, welcome_assistant, handle_woodsclub_helper
 from bot.profile_card import build_profile_card
 from bot.rpg import register_rpg, LOOT
 
@@ -945,6 +945,27 @@ class WoodsBot(commands.Bot):
                         message.author.id,
                         "blocked-content" if blocked else "spam" if spam else "mention-limit",
                     )
+                    return
+
+                # The dedicated WoodsClub AI Help channel bypasses FRIDAY's
+                # premium features and answers only WoodsClub-related questions.
+                if message.guild.id == AI_HELP_GUILD_ID and message.channel.id == AI_HELP_CHANNEL_ID:
+                    try:
+                        helper_answer = await handle_woodsclub_helper(message)
+                        if helper_answer:
+                            await message.reply(
+                                helper_answer,
+                                mention_author=False,
+                                allowed_mentions=discord.AllowedMentions.none(),
+                            )
+                    except Exception:
+                        log.exception("WoodsClub AI Helper failed")
+                        await message.reply(
+                            "I'm temporarily unable to answer. Please try again shortly.",
+                            mention_author=False,
+                            allowed_mentions=discord.AllowedMentions.none(),
+                        )
+                    await self.process_commands(message)
                     return
 
                 try:
