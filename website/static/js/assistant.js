@@ -21,7 +21,8 @@
   }
   function toggle(force){
     const open=typeof force==="boolean"?force:!panel.classList.contains("open");
-    panel.classList.toggle("open",open);\n    if(open)positionPanel();
+    panel.classList.toggle("open",open);
+    if(open)positionPanel();
     launcher.setAttribute("aria-expanded",String(open));
     if(open) setTimeout(()=>input.focus(),80);
   }
