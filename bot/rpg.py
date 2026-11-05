@@ -304,6 +304,19 @@ def monster_for(level):
         eligible=[min(MONSTERS,key=lambda m:abs(m[3]-min(high,max(low,level))))]
     return random.choice(eligible)
 
+def strongest_monster_for(level):
+    if level<=3: low,high=1,3
+    elif level<=10: low,high=4,10
+    elif level<=15: low,high=10,15
+    elif level<=25: low,high=16,25
+    elif level<=35: low,high=26,35
+    elif level<=50: low,high=36,50
+    elif level<=65: low,high=51,65
+    elif level<=80: low,high=66,80
+    else: low,high=81,100
+    eligible=[m for m in MONSTERS if low<=m[3]<=high]
+    return max(eligible or MONSTERS,key=lambda m:m[4])
+
 def loot_text(items):
     return ", ".join(f"{LOOT[k][0]} {LOOT[k][1]} ×{q}" for k,q in items)
 
@@ -401,7 +414,7 @@ class HuntView(discord.ui.View):
         if spawn_boss:
             # A personal boss scales from the strongest monster in the player's
             # current hunt bracket, with substantially higher HP and damage.
-            base=self.m
+            base=strongest_monster_for(self.m[3])
             boss_mon=(f"hunt_boss_{self.uid}","👑",f"10-Kill Apex Boss: {base[2]}",base[3],
                 max(5000,base[4]*3),max(120,base[5]*2),max(50,base[6]*2),
                 max(500,base[7]*3),max(1000,base[8]*3),base[9])
