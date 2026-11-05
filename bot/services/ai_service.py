@@ -538,7 +538,7 @@ async def handle_woodsclub_helper(message, command_tree=None):
             return mob_reply
     reference_context = _woodsclub_reference(command_tree)
     answer = await ask(
-        _HELPER_SYSTEM + "\\n\\n" + reference_context,
+        _HELPER_SYSTEM + "\n\n" + reference_context,
         f"User: {message.author.display_name}\nQuestion: {message.content.strip()}",
         history=history,
         tokens=900,
