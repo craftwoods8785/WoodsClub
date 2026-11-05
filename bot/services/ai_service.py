@@ -416,6 +416,33 @@ def _format_command_tree(commands, depth=0):
     return lines
 
 
+def _rpg_mob_list_reply():
+    """Build a factual mob catalogue directly from the RPG source of truth."""
+    try:
+        from bot.rpg import MONSTERS
+        lines = ["🐾 **WoodsClub RPG — All Mobs**"]
+        for _, emoji, name, level, hp, attack, defense, xp, wc, drops in MONSTERS:
+            lines.append(
+                f"{emoji} **{name}** • Lv {level} • ❤️ {hp:,} HP • "
+                f"⚔️ {attack} ATK • 🛡️ {defense} DEF"
+            )
+        lines.append(f"\n**Total: {len(MONSTERS)} mobs**")
+        return "\n".join(lines)
+    except Exception:
+        log.exception("Could not load the WoodsClub RPG mob catalogue")
+        return None
+
+
+def _asks_for_all_mobs(text):
+    normalized = re.sub(r"[^a-z0-9 ]", " ", text.lower())
+    normalized = " ".join(normalized.split())
+    return bool(
+        re.search(r"\b(list|show|display|name)\b", normalized)
+        and re.search(r"\b(all|every)\b", normalized)
+        and re.search(r"\b(mobs?|monsters?)\b", normalized)
+    ) or normalized in {"mobs", "monsters", "list mobs", "list monsters"}
+
+
 async def handle_woodsclub_helper(message, command_tree=None):
     """Return a reply only for the configured dedicated WoodsClub support channel."""
     if (
@@ -435,6 +462,10 @@ async def handle_woodsclub_helper(message, command_tree=None):
     _helper_last_call[uid] = now
 
     history = list(_helper_histories[uid])
+    if _asks_for_all_mobs(message.content.strip()):
+        mob_reply = _rpg_mob_list_reply()
+        if mob_reply:
+            return mob_reply
     command_lines = _format_command_tree(command_tree or [])
     command_context = (
         "\n\nLIVE REGISTERED WOODSCLUB SLASH COMMANDS (source of truth; do not omit or invent):\n"
