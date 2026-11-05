@@ -426,24 +426,36 @@ def _format_command_tree(commands, prefix=""):
     return lines
 
 
-def _rpg_mob_reference():
-    """Return current mob stats, rewards and drop keys from the RPG source of truth."""
+def _rpg_system_reference():
+    """Return current RPG mobs, loot, equipment, skills and food from source data."""
     try:
-        from bot.rpg import MONSTERS, LOOT
-        lines = []
+        from bot.rpg import MONSTERS, LOOT, EQUIPMENT, SKILLS, RPG_STORE_FOOD
+        sections = ["MOBS:"]
         for _, emoji, name, level, hp, attack, defense, xp, wc, drops in MONSTERS:
             drop_names = []
             for key, low, high in drops:
                 loot = LOOT.get(key)
                 drop_names.append(f"{loot[1] if loot else key} ({low}-{high})")
-            lines.append(
+            sections.append(
                 f"{emoji} {name}: Lv {level}; {hp} HP; {attack} ATK; {defense} DEF; "
                 f"{xp} XP; {wc} WC; drops: {', '.join(drop_names)}"
             )
-        return "\n".join(lines)
+        sections.append("\\nLOOT (sell values per item):")
+        for _, (emoji, name, value) in LOOT.items():
+            sections.append(f"{emoji} {name}: {value} WC")
+        sections.append("\\nEQUIPMENT (slot, minimum level, ATK/DEF/SPD, passive):")
+        for _, (emoji, name, slot, level, atk, defense, speed, ability) in EQUIPMENT.items():
+            sections.append(f"{emoji} {name}: {slot}; Lv {level}; +{atk} ATK / +{defense} DEF / {speed:+} SPD; {ability}")
+        sections.append("\\nSKILLS (required level, energy cost, damage multiplier):")
+        for _, emoji, name, level, energy, multiplier in SKILLS:
+            sections.append(f"{emoji} {name}: Lv {level}; {energy} energy; x{multiplier} damage")
+        sections.append("\\nFOOD:")
+        for emoji, name, description, price, restore in RPG_STORE_FOOD:
+            sections.append(f"{emoji} {name}: {price} WC; restores {restore} hunger; {description}")
+        return "\\n".join(sections)
     except Exception:
-        log.exception("Could not load WoodsClub RPG mob reference")
-        return "Mob catalogue unavailable; do not guess."
+        log.exception("Could not load WoodsClub RPG reference")
+        return "RPG catalogue unavailable; do not guess."
 
 
 def _rpg_mob_list_reply():
@@ -486,7 +498,7 @@ def _woodsclub_reference(command_tree=None):
         "Do not promise access or quote prices unless verified in the dashboard.\n"
         "SUPPORT: use the Support Center for support requests, bug reports, reports and feature requests. Check the public Status page for service status.\n"
         "CREATOR: public credit is Himanshu / Made by Himanshu only. Do not disclose private personal information.\n"
-        "LIVE RPG MOB CATALOGUE:\n" + _rpg_mob_reference() +
+        "LIVE RPG MOB CATALOGUE:\n" + _rpg_system_reference() +
         "\n\nLIVE REGISTERED SLASH COMMANDS (exact command paths and descriptions):\n" + command_text
     )
 
