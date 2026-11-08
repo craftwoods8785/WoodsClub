@@ -9,6 +9,22 @@ from discord import app_commands
 from database.core import SessionLocal
 
 logger = logging.getLogger("woodsclub.rpg")
+
+async def _ack_hunt_interaction(interaction):
+    """Acknowledge a hunt button quickly and safely; expired Discord tokens cannot be used."""
+    try:
+        if not interaction.response.is_done():
+            await interaction.response.defer()
+        return True
+    except discord.NotFound as exc:
+        if getattr(exc, "code", None) == 10062:
+            data = getattr(interaction, "data", {}) or {}
+            logger.warning(
+                "Hunt button interaction expired before acknowledgement | user_id=%s custom_id=%s",
+                getattr(interaction.user, "id", None), data.get("custom_id"),
+            )
+            return False
+        raise
 from database.models import (
     EconomyAccount, InventoryItem, ShopItem, RPGProfile, RPGInventory, RPGLoadout, RPGBattle,
     RPGBoss, RPGBossContribution, RPGQuestState,
@@ -388,9 +404,9 @@ class HuntView(discord.ui.View):
         damage=monster_hit(self.m[5],defense,mult=.55 if guard else 1)
         self.hp=max(0,self.hp-damage);return damage
     async def turn(self,i,mult=1,cost=0,label="⚔️ Attack"):
-        # Acknowledge the component interaction before waiting on the turn lock
-        # or doing database work; Discord requires an initial response within 3s.
-        await i.response.defer()
+        # Acknowledge immediately; an expired Discord interaction must not run a turn.
+        if not await _ack_hunt_interaction(i):
+            return
         async with self.action_lock:
             if self.done:return await i.followup.send("This hunt is already finished.",ephemeral=True)
             if cost and self.energy<cost:return await i.followup.send("You need **20 energy**.",ephemeral=True)
@@ -404,14 +420,16 @@ class HuntView(discord.ui.View):
     async def skill(self,i):
         await self.turn(i,1.65,20,"✨ Power Strike")
     async def defend(self,i):
-        await i.response.defer()
+        if not await _ack_hunt_interaction(i):
+            return
         async with self.action_lock:
             if self.done:return await i.followup.send("This hunt is already finished.",ephemeral=True)
             damage=await self.enemy(True)
             if self.hp<=0:return await self.lose(i,"💀 Your HP reached 0. The monster defeated you.")
             await i.edit_original_response(content=self.text(f"🛡️ You guarded. Enemy dealt only **{damage}**."),view=self)
     async def run(self,i):
-        await i.response.defer()
+        if not await _ack_hunt_interaction(i):
+            return
         async with self.action_lock:
             if self.done:return await i.followup.send("This hunt is already finished.",ephemeral=True)
             self.done=True
