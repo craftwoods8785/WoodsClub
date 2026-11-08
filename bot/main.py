@@ -692,7 +692,8 @@ class WoodsBot(commands.Bot):
                         if player.energy<=0:return {"error":"You have no energy. Use /rpg rest or an energy item."}
                         damage,_=hit(atk,0,min(.35,.05+spd/5000))
                         damage=max(1,int(damage))
-                        boss.hp=max(0,boss.hp-damage)
+                        # Boss King is invincible: record player damage, but never reduce boss HP.
+                        boss.hp=boss.max_hp
                         row=db.query(RPGSpawnedBossDamage).filter_by(boss_id=boss.id,user_id=interaction.user.id).first()
                         if row is None:
                             row=RPGSpawnedBossDamage(boss_id=boss.id,user_id=interaction.user.id,damage=0);db.add(row)
@@ -700,7 +701,6 @@ class WoodsBot(commands.Bot):
                         incoming=min(int(player.boss_hp),int(boss.attack))
                         player.boss_hp=max(0,int(player.boss_hp)-incoming)
                         player.energy=max(0,int(player.energy)-5)
-                        if boss.hp<=0:boss.status="defeated"
                         db.commit()
                         board=db.query(RPGSpawnedBossDamage).filter_by(boss_id=boss.id).order_by(RPGSpawnedBossDamage.damage.desc()).limit(10).all()
                         return {"hp":boss.hp,"max_hp":boss.max_hp,"attack":boss.attack,"status":boss.status,
@@ -711,20 +711,20 @@ class WoodsBot(commands.Bot):
                     log.exception("Spawned boss attack failed")
                     return await interaction.followup.send("Boss attack failed. Check bot logs.",ephemeral=True)
                 if "error" in result:return await interaction.followup.send(result["error"],ephemeral=True)
-                pct=int(result["hp"]*100/result["max_hp"])
+                pct=100
                 bar="█"*(pct//5)+"░"*(20-pct//5)
                 embed=discord.Embed(title=f"👑 BOSS KING • {result['name']}",
                     description=f"❤️ **{result['hp']:,} / {result['max_hp']:,} HP**\n⚔️ Attack: **{result['attack']:,}**",
-                    color=0xD4AF37 if result["status"]=="defeated" else 0xB91C1C)
+                    color=0xB91C1C)
                 embed.add_field(name="Health",value=f"{bar} **{pct}%**",inline=False)
                 lines=[]
                 for rank,(uid,total) in enumerate(result["board"],1):
                     member=interaction.guild.get_member(uid) if interaction.guild else None
                     lines.append(f"**#{rank}** {member.display_name if member else f'<@{uid}>'} — **{total:,} damage**")
                 embed.add_field(name="Damage leaderboard",value="\n".join(lines) if lines else "No attacks yet.",inline=False)
-                embed.add_field(name="Latest attack",value=f"{interaction.user.mention} dealt **{result['damage']:,}**. Boss hit back for **{result['incoming']:,} HP**.\nYour HP: **{result['player_hp']:,}/{result['max_player_hp']:,}** • Energy: **{result['energy']}/100**",inline=False)
+                embed.add_field(name="Latest attack",value=f"{interaction.user.mention} dealt **{result['damage']:,}** damage (recorded). Boss retaliated for **{result['incoming']:,} HP**.\nYour HP: **{result['player_hp']:,}/{result['max_player_hp']:,}** • Energy: **{result['energy']}/100**\n🛡️ Boss HP remains unchanged.",inline=False)
                 if interaction.message:
-                    await interaction.message.edit(embed=embed,view=None if result["status"]=="defeated" else self)
+                    await interaction.message.edit(embed=embed,view=self)
                 await interaction.followup.send(f"You dealt {result['damage']:,} damage. Boss hit you for {result['incoming']:,} HP. Your HP: {result['player_hp']:,}/{result['max_player_hp']:,}.",ephemeral=True)
 
         spawn_group=app_commands.Group(name="spawn",description="Owner-only WoodsClub spawn controls")
@@ -748,9 +748,9 @@ class WoodsBot(commands.Bot):
                 return await interaction.response.send_message("Could not spawn Boss King. Check bot logs.",ephemeral=True)
             hp=250000000000000000000;attack=10000000000000
             embed=discord.Embed(title=f"👑 BOSS KING • {name}",
-                description=f"❤️ **{hp:,} / {hp:,} HP**\n⚔️ Attack: **{attack:,}**\n\nEveryone can participate. The boss retaliates after every attack.",
+                description=f"❤️ **{hp:,} / {hp:,} HP** • **INVINCIBLE**\n⚔️ Boss attack: **{attack:,}**\n\nEveryone can attack, but this Boss King cannot be defeated. It retaliates after every attack.",
                 color=0xB91C1C)
-            embed.add_field(name="Health",value="████████████████████ **100%**",inline=False)
+            embed.add_field(name="Status",value="🛡️ **INVINCIBLE — HP cannot be reduced**",inline=False)
             embed.add_field(name="Damage leaderboard",value="No attacks yet. Be the first!",inline=False)
             embed.set_footer(text="WoodsClub RPG • Boss King")
             await interaction.response.send_message(embed=embed,view=SpawnBossView(boss_id))
