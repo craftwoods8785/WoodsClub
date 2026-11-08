@@ -466,6 +466,7 @@ class RPGProfile(Base):
     hunt_earnings: Mapped[int]=mapped_column(Integer,default=0)
     boss_damage: Mapped[int]=mapped_column(Integer,default=0)
     last_hunt: Mapped[datetime|None]=mapped_column(DateTime(timezone=True),nullable=True)
+    last_rest: Mapped[datetime|None]=mapped_column(DateTime(timezone=True),nullable=True)
     created_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=now)
     updated_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=now,onupdate=now)
 

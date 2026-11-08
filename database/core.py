@@ -255,6 +255,14 @@ def _migrate_legacy_schema():
                         f"ALTER TABLE tickets ADD COLUMN {column_name} {column_sql}"
                     ))
 
+    # RPG energy recovery gained a persistent rest cooldown. Existing progress remains intact.
+    if "rpg_profiles" in inspector.get_table_names():
+        columns = {column["name"] for column in inspector.get_columns("rpg_profiles")}
+        if "last_rest" not in columns:
+            column_type = "TIMESTAMP WITH TIME ZONE" if engine.dialect.name == "postgresql" else "DATETIME"
+            with engine.begin() as connection:
+                connection.execute(text(f"ALTER TABLE rpg_profiles ADD COLUMN last_rest {column_type}"))
+
     # RPG loadouts gained a persistent pet slot. Existing loadouts remain valid.
     if "rpg_loadouts" in inspector.get_table_names():
         columns = {column["name"] for column in inspector.get_columns("rpg_loadouts")}
