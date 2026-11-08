@@ -1897,7 +1897,7 @@ async def leaderboard(interaction, category: app_commands.Choice[str]):
             rows = query.order_by((EconomyAccount.balance + EconomyAccount.bank).desc(), EconomyAccount.user_id.asc()).limit(10).all()
             title = "💰 " + ("Server Richest Players" if category.value == "richest" else "Global Richest Players")
             lines = [f"**{i}.** <@{p.user_id}> — **{money((p.balance or 0) + (p.bank or 0))}**" for i,p in enumerate(rows,1)]
-    embed = discord.Embed(title=title, description="\\n".join(lines) if lines else "No leaderboard data yet.", color=0xE8C98F)
+    embed = discord.Embed(title=title, description="\n".join(lines) if lines else "No leaderboard data yet.", color=0xE8C98F)
     embed.set_footer(text="WoodsClub Leaderboards • Made by Himanshu")
     await send_interaction(interaction, embed=embed)
 
