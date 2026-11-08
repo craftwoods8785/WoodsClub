@@ -626,11 +626,11 @@ async def rpg_rest(i):
                 remaining=timedelta(minutes=30)-(t-last)
                 if remaining.total_seconds()>0:
                     return {"error":f"🔥 You can rest again <t:{int((last+timedelta(minutes=30)).timestamp())}:R>."}
-            before=p.energy;p.energy=min(100,p.energy+20);p.last_rest=t;db.commit()
-            return {"before":before,"after":p.energy}
+            before=p.energy;p.energy=min(100,p.energy+20);max_hp=stats(db,p)[0];hp_before=p.boss_hp if p.boss_hp is not None else max_hp;p.boss_hp=max_hp;p.last_rest=t;db.commit()
+            return {"before":before,"after":p.energy,"hp_before":hp_before,"hp_after":p.boss_hp,"max_hp":max_hp}
     result=await db_run(recover)
     if "error" in result:return await i.followup.send(result["error"],ephemeral=True)
-    await i.followup.send(f"🔥 You rested at the WoodsClub campfire. Energy: **{result['before']}/100 → {result['after']}/100** (+20).",ephemeral=True)
+    await i.followup.send(f"🔥 You rested at the WoodsClub campfire. Energy: **{result['before']}/100 → {result['after']}/100** (+20).\n❤️ HP: **{result['hp_before']:,}/{result['max_hp']:,} → {result['hp_after']:,}/{result['max_hp']:,}**.",ephemeral=True)
 
 async def rpg_use(i,item_key):
     item_data=RPG_RECOVERY_ITEMS.get(item_key)
@@ -780,67 +780,84 @@ async def quests(i):
 
 class BossView(discord.ui.View):
     def __init__(self,bid):
-        super().__init__(timeout=300);self.bid=bid
-        b=discord.ui.Button(label="Attack Boss",style=discord.ButtonStyle.danger,emoji="⚔️")
-        b.callback=self.attack;self.add_item(b)
+        super().__init__(timeout=None);self.bid=bid
+        button=discord.ui.Button(label="Attack Boss",style=discord.ButtonStyle.danger,emoji="⚔️",custom_id=f"wc_boss_attack:{bid}")
+        button.callback=self.attack;self.add_item(button)
+
     async def attack(self,i):
         await i.response.defer(ephemeral=True)
         def do():
             with SessionLocal() as db:
                 b=db.query(RPGBoss).filter_by(id=self.bid).with_for_update().first()
-                if not b or b.status!="active":return "🏁 Today's boss is already defeated."
+                if not b or b.status!="active":return {"error":"🏁 This world boss has already been defeated."}
                 p=profile(db,i.user.id)
-                if p.energy<=0:
-                    return "⚡ You are exhausted. Complete a successful hunt to restore energy before attacking again."
-                _,atk,pdef,spd=stats(db,p)
+                max_hp,atk,pdef,spd=stats(db,p)
+                if p.boss_hp is None:p.boss_hp=max_hp
+                if p.boss_hp<=0:return {"error":"💀 Your RPG HP is depleted. Use /rpg rest to recover before attacking again."}
+                if p.energy<=0:return {"error":"⚡ You are exhausted. Use /rpg rest or an energy item before attacking."}
                 damage,_=hit(atk,b.defense,min(.35,.05+spd/5000))
                 damage=min(damage,b.hp);b.hp-=damage;p.boss_damage+=damage
                 contribution=db.query(RPGBossContribution).filter_by(boss_id=b.id,user_id=i.user.id).with_for_update().first()
                 if not contribution:
-                    contribution=RPGBossContribution(boss_id=b.id,user_id=i.user.id,damage=0)
-                    db.add(contribution)
+                    contribution=RPGBossContribution(boss_id=b.id,user_id=i.user.id,damage=0);db.add(contribution)
                 contribution.damage+=damage
-                # The boss retaliates after every successful player strike.
-                retaliation=max(1,int(max(1,b.attack-pdef)*.02))
-                energy_lost=min(p.energy,max(5,min(25,retaliation)))
+                incoming=monster_hit(b.attack,pdef,mult=.18)
+                p.boss_hp=max(0,p.boss_hp-incoming)
+                energy_lost=min(p.energy,max(3,min(15,int(b.attack/100))))
                 p.energy-=energy_lost
-                if b.hp<=0:
+                defeated=b.hp<=0
+                winners=[]
+                if defeated:
                     b.status="defeated"
                     podium=db.query(RPGBossContribution).filter(
-                        RPGBossContribution.boss_id==b.id,
-                        RPGBossContribution.damage>0
+                        RPGBossContribution.boss_id==b.id,RPGBossContribution.damage>0
                     ).order_by(RPGBossContribution.damage.desc(),RPGBossContribution.user_id.asc()).limit(3).all()
                     prizes=(50000,30000,20000)
-                    winners=[]
                     for rank,row in enumerate(podium):
                         account=db.get(EconomyAccount,row.user_id)
                         if not account:
-                            account=EconomyAccount(user_id=row.user_id,balance=0,bank=0)
-                            db.add(account)
-                        account.balance+=prizes[rank]
-                        winners.append((row.user_id,row.damage,prizes[rank]))
-                    db.commit()
-                    podium_text="\n".join(
-                        f"**#{rank}** <@{uid}> — **{dmg:,}** damage • **+{prize:,} WC**"
-                        for rank,(uid,dmg,prize) in enumerate(winners,1)
-                    ) or "No contributors were recorded."
-                    return (
-                        f"🏆 **WORLD BOSS DEFEATED!**\n"
-                        f"Your final hit dealt **{damage:,}** damage. The boss retaliated and drained **{energy_lost} energy**.\n\n"
-                        f"💰 **100,000 WC Top-Damage Prize Pool**\n{podium_text}\n\n"
-                        f"Only the top 3 damage contributors receive this reward."
-                    )
+                            account=EconomyAccount(user_id=row.user_id,balance=0,bank=0);db.add(account)
+                        account.balance+=prizes[rank];winners.append((row.user_id,row.damage,prizes[rank]))
+                rows=db.query(RPGBossContribution).filter_by(boss_id=b.id).order_by(
+                    RPGBossContribution.damage.desc(),RPGBossContribution.user_id.asc()
+                ).limit(10).all()
+                board=[(row.user_id,row.damage) for row in rows]
                 db.commit()
-                return (
-                    f"⚔️ You dealt **{damage:,}** damage.\n"
-                    f"🐉 Boss retaliated and drained **{energy_lost} energy** from you.\n"
-                    f"⚡ Your energy: **{p.energy}/100**\n"
-                    f"❤️ Boss HP: **{b.hp:,}/{b.max_hp:,}**."
-                )
+                return {"damage":damage,"incoming":incoming,"energy_lost":energy_lost,
+                    "player_hp":p.boss_hp,"max_hp":max_hp,"energy":p.energy,
+                    "boss_hp":b.hp,"max_boss_hp":b.max_hp,"defeated":defeated,
+                    "board":board,"winners":winners,"name":b.name,"emoji":b.emoji}
         result=await db_run(do)
-        await i.followup.send(result,allowed_mentions=discord.AllowedMentions.none())
-        if result.startswith("🏆 **WORLD BOSS DEFEATED!**") and i.channel:
-            await i.channel.send(result,allowed_mentions=discord.AllowedMentions.none())
+        if "error" in result:return await i.followup.send(result["error"],ephemeral=True)
+        pct=max(0,min(100,int(result["boss_hp"]/max(1,result["max_boss_hp"])*100)))
+        bar="█"*(pct//5)+"░"*(20-pct//5)
+        embed=discord.Embed(title=f"👑 WoodsClub World Boss • {result['name']}",
+            description=f"{result['emoji']} **{result['name']}**\n❤️ **{result['boss_hp']:,}/{result['max_boss_hp']:,} HP**",
+            color=0xD4AF37 if result["defeated"] else 0xB91C1C)
+        embed.add_field(name="Boss Health",value=f"{bar} **{pct}%**",inline=False)
+        lines=[]
+        for rank,(uid,dmg) in enumerate(result["board"],1):
+            member=i.guild.get_member(uid) if i.guild else None
+            display=member.display_name if member else f"<@{uid}>"
+            medal=("🥇","🥈","🥉")[rank-1] if rank<=3 else f"#{rank}"
+            lines.append(f"{medal} **{display}** — **{dmg:,}** damage")
+        embed.add_field(name="⚔️ Damage Leaderboard",value="\n".join(lines) if lines else "No attacks yet.",inline=False)
+        latest=(f"<@{i.user.id}> dealt **{result['damage']:,}** damage. "
+            f"The dragon hit back for **{result['incoming']:,} HP** and drained **{result['energy_lost']} energy**.\n"
+            f"Your HP: **{result['player_hp']:,}/{result['max_hp']:,}** • Energy: **{result['energy']}/100**.")
+        if result["defeated"]:
+            podium="\n".join(f"**#{rank}** <@{uid}> — **{dmg:,}** damage • **+{prize:,} WC**"
+                for rank,(uid,dmg,prize) in enumerate(result["winners"],1)) or "No contributors."
+            latest+=f"\n\n🏆 **WORLD BOSS DEFEATED!**\n{podium}\n\n100,000 WC rewards paid to the top 3."
+        embed.add_field(name="Latest Battle",value=latest,inline=False)
+        embed.add_field(name="Rewards",value="🥇 50,000 WC • 🥈 30,000 WC • 🥉 20,000 WC",inline=False)
+        embed.set_footer(text="WoodsClub RPG • One live message • Everyone can participate")
+        if i.message:await i.message.edit(embed=embed,view=None if result["defeated"] else self)
+        await i.followup.send(
+            f"⚔️ You dealt **{result['damage']:,}** damage. The boss hit you for **{result['incoming']:,} HP** and drained **{result['energy_lost']} energy**.\n"
+            f"❤️ HP: **{result['player_hp']:,}/{result['max_hp']:,}** • ⚡ Energy: **{result['energy']}/100**",
+            ephemeral=True)
+
 async def boss(i):
     await i.response.defer()
     day=now().date().isoformat()
@@ -848,11 +865,29 @@ async def boss(i):
         with SessionLocal() as db:
             b=db.query(RPGBoss).filter_by(day_key=day).first()
             if not b:
-                b=RPGBoss(day_key=day,name="Ancient Woods Dragon",emoji="🐉",max_hp=250000,hp=250000,attack=700,defense=300,status="active",ends_at=now()+timedelta(days=1));db.add(b);db.commit()
-            return b.id,b.name,b.emoji,b.hp,b.max_hp,b.status
-    bid,name,emoji,hp,mhp,status=await db_run(get)
+                b=RPGBoss(day_key=day,name="Ancient Woods Dragon",emoji="🐉",max_hp=250000,hp=250000,
+                    attack=700,defense=300,status="active",ends_at=now()+timedelta(days=1))
+                db.add(b);db.commit()
+            rows=db.query(RPGBossContribution).filter_by(boss_id=b.id).order_by(
+                RPGBossContribution.damage.desc(),RPGBossContribution.user_id.asc()).limit(10).all()
+            return b.id,b.name,b.emoji,b.hp,b.max_hp,b.status,[(x.user_id,x.damage) for x in rows]
+    bid,name,emoji,hp,mhp,status,board=await db_run(get)
     if status!="active":return await i.followup.send(f"🏁 **{emoji} {name}** has already been defeated today.")
-    await i.followup.send(f"👑 **WoodsClub World Boss**\n{emoji} **{name}**\n❤️ **{hp:,}/{mhp:,} HP**\n\n⚔️ The boss retaliates after every attack and drains player energy.\n🏆 Top damage rewards: **50,000 / 30,000 / 20,000 WC** (100,000 total).\n\nEveryone can participate.",view=BossView(bid))
+    pct=max(0,min(100,int(hp/max(1,mhp)*100)));bar="█"*(pct//5)+"░"*(20-pct//5)
+    embed=discord.Embed(title=f"👑 WoodsClub World Boss • {name}",
+        description=f"{emoji} **{name}**\n❤️ **{hp:,}/{mhp:,} HP**",color=0xB91C1C)
+    embed.add_field(name="Boss Health",value=f"{bar} **{pct}%**",inline=False)
+    lines=[]
+    for rank,(uid,dmg) in enumerate(board,1):
+        member=i.guild.get_member(uid) if i.guild else None
+        display=member.display_name if member else f"<@{uid}>"
+        medal=("🥇","🥈","🥉")[rank-1] if rank<=3 else f"#{rank}"
+        lines.append(f"{medal} **{display}** — **{dmg:,}** damage")
+    embed.add_field(name="⚔️ Damage Leaderboard",value="\n".join(lines) if lines else "No attacks yet. Be the first!",inline=False)
+    embed.add_field(name="Rewards",value="🥇 50,000 WC • 🥈 30,000 WC • 🥉 20,000 WC",inline=False)
+    embed.add_field(name="Battle Rules",value="The dragon damages your HP and drains energy after every attack. Use /rpg rest to recover.",inline=False)
+    embed.set_footer(text="WoodsClub RPG • One live message • Everyone can participate")
+    await i.followup.send(embed=embed,view=BossView(bid))
 
 async def leaderboard(i):
     await i.response.defer()

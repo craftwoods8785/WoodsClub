@@ -255,6 +255,13 @@ def _migrate_legacy_schema():
                         f"ALTER TABLE tickets ADD COLUMN {column_name} {column_sql}"
                     ))
 
+    # World boss combat gained persistent player HP; preserve existing RPG profiles.
+    if "rpg_profiles" in inspector.get_table_names():
+        columns = {column["name"] for column in inspector.get_columns("rpg_profiles")}
+        if "boss_hp" not in columns:
+            with engine.begin() as connection:
+                connection.execute(text("ALTER TABLE rpg_profiles ADD COLUMN boss_hp INTEGER"))
+
     # RPG energy recovery gained a persistent rest cooldown. Existing progress remains intact.
     if "rpg_profiles" in inspector.get_table_names():
         columns = {column["name"] for column in inspector.get_columns("rpg_profiles")}
