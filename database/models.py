@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
-from sqlalchemy import String, Integer, BigInteger, Boolean, DateTime, Text, ForeignKey, UniqueConstraint, JSON
+from decimal import Decimal
+from sqlalchemy import String, Integer, BigInteger, Boolean, DateTime, Text, ForeignKey, UniqueConstraint, JSON, Numeric
 from sqlalchemy.orm import Mapped, mapped_column
 from .core import Base
 
@@ -537,3 +538,22 @@ class RPGQuestState(Base):
     kills: Mapped[int]=mapped_column(Integer,default=0)
     wc_earned: Mapped[int]=mapped_column(Integer,default=0)
     rewarded: Mapped[bool]=mapped_column(Boolean,default=False)
+
+
+class RPGSpawnedBoss(Base):
+    __tablename__="rpg_spawned_bosses"
+    id: Mapped[int]=mapped_column(Integer,primary_key=True,autoincrement=True)
+    name: Mapped[str]=mapped_column(String(120))
+    max_hp: Mapped[Decimal]=mapped_column(Numeric(30,0))
+    hp: Mapped[Decimal]=mapped_column(Numeric(30,0))
+    attack: Mapped[Decimal]=mapped_column(Numeric(30,0))
+    status: Mapped[str]=mapped_column(String(20),default="active",index=True)
+    created_by: Mapped[int]=mapped_column(BigInteger)
+    created_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=now)
+
+
+class RPGSpawnedBossDamage(Base):
+    __tablename__="rpg_spawned_boss_damage"
+    boss_id: Mapped[int]=mapped_column(ForeignKey("rpg_spawned_bosses.id"),primary_key=True)
+    user_id: Mapped[int]=mapped_column(BigInteger,primary_key=True)
+    damage: Mapped[int]=mapped_column(BigInteger,default=0)
