@@ -113,6 +113,31 @@ RPG_STORE_FOOD = (
     ("🥤","Energy Berry Drink","Sweet forest berries packed into a drink.",1200,35),
 )
 
+RPG_FOOD_ENERGY = {
+    "Forest Apple": 5, "Woods Bread": 10, "Cooked Meat": 15,
+    "Hunter's Feast": 25, "Golden Feast": 30, "Energy Berry Drink": 35,
+}
+
+RPG_ENERGY_POTIONS = (
+    ("🧪","Small Energy Potion","Restores 10 RPG energy.",500,10),
+    ("🔵","Energy Potion","Restores 25 RPG energy.",1000,25),
+    ("💠","Greater Energy Potion","Restores 50 RPG energy.",1800,50),
+    ("🌟","Ultimate Energy Potion","Restores 100 RPG energy.",3200,100),
+)
+
+RPG_RECOVERY_ITEMS = {
+    "small_energy_potion": ("🧪","Small Energy Potion","Restores 10 RPG energy.",500,10,"potion"),
+    "energy_potion": ("🔵","Energy Potion","Restores 25 RPG energy.",1000,25,"potion"),
+    "greater_energy_potion": ("💠","Greater Energy Potion","Restores 50 RPG energy.",1800,50,"potion"),
+    "ultimate_energy_potion": ("🌟","Ultimate Energy Potion","Restores 100 RPG energy.",3200,100,"potion"),
+    "forest_apple": ("🍎","Forest Apple","Restores hunger and 5 RPG energy.",250,5,"food"),
+    "woods_bread": ("🍞","Woods Bread","Restores hunger and 10 RPG energy.",400,10,"food"),
+    "cooked_meat": ("🥩","Cooked Meat","Restores hunger and 15 RPG energy.",750,15,"food"),
+    "hunters_feast": ("🍗","Hunter's Feast","Restores hunger and 25 RPG energy.",1500,25,"food"),
+    "golden_feast": ("🍯","Golden Feast","Restores hunger and 30 RPG energy.",3000,30,"food"),
+    "energy_berry_drink": ("🥤","Energy Berry Drink","Restores hunger and 35 RPG energy.",1200,35,"food"),
+}
+
 RPG_STORE_PRICES = {
     "Rust Sword":800,"Iron Blade":2500,"Flame Katana":7500,"Shadow Blade":14000,
     "Frost Reaver":30000,"Dragon Slayer":75000,"Void Edge":180000,
@@ -147,11 +172,19 @@ def ensure_rpg_store():
         for emoji,name,description,price,restore in RPG_STORE_FOOD:
             row=db.query(ShopItem).filter_by(name=name).first()
             if not row:
-                row=ShopItem(name=name,description=description,price=price,stock=-1,category="food",food_restore=restore,metadata_json={"rpg_food":True,"emoji":emoji})
+                row=ShopItem(name=name,description=description,price=price,stock=-1,category="food",food_restore=restore,metadata_json={"rpg_food":True,"emoji":emoji,"rpg_energy_restore":RPG_FOOD_ENERGY.get(name,0)})
                 db.add(row)
             else:
                 row.price=price;row.category="food";row.food_restore=restore
-                meta=dict(row.metadata_json or {});meta.update({"rpg_food":True,"emoji":emoji});row.metadata_json=meta
+                meta=dict(row.metadata_json or {});meta.update({"rpg_food":True,"emoji":emoji,"rpg_energy_restore":RPG_FOOD_ENERGY.get(name,0)});row.metadata_json=meta
+        for emoji,name,description,price,restore in RPG_ENERGY_POTIONS:
+            row=db.query(ShopItem).filter_by(name=name).first()
+            if not row:
+                row=ShopItem(name=name,description=description,price=price,stock=-1,category="potion",metadata_json={"rpg_consumable":True,"rpg_energy_restore":restore,"emoji":emoji})
+                db.add(row)
+            else:
+                row.description=description;row.price=price;row.category="potion"
+                meta=dict(row.metadata_json or {});meta.update({"rpg_consumable":True,"rpg_energy_restore":restore,"emoji":emoji});row.metadata_json=meta
         db.commit()
 
 def migrate_legacy_rpg_equipment():
@@ -447,7 +480,7 @@ async def hunt(i):
                 if last.tzinfo is None:last=last.replace(tzinfo=timezone.utc)
                 remaining=HUNT_COOLDOWN-(t-last).total_seconds()
                 if remaining>0:return None,f"⏳ Hunt cooldown: **{int(remaining)+1}s**."
-            if p.energy<5:return None,"⚡ You need **5 energy**. Energy returns after successful hunts and PvP turns."
+            if p.energy<5:return None,"⚡ You need **5 energy** to hunt. Buy recovery items from **/shop**, use them with **/rpg use**, or recover **20 energy** with **/rpg rest**."
             p.last_hunt=t;p.energy-=5;m=monster_for(p.level);hp=stats(db,p)[0];db.commit();return (m,hp,p.energy),None
     data,error=await db_run(start)
     if error:return await i.followup.send(error,ephemeral=True)
@@ -578,6 +611,50 @@ async def challenge(i,opponent,bet):
     if error:return await i.followup.send(error,ephemeral=True)
     await i.followup.send(f"⚔️ **RPG Battle Challenge**\n<@{i.user.id}> challenged <@{opponent.id}>.\nBet: **{bet:,} WC each**\nExpires in 3 minutes.",view=BattleInvite(bid,opponent.id))
 
+async def rpg_rest(i):
+    await i.response.defer(ephemeral=True)
+    def recover():
+        with SessionLocal() as db:
+            p=profile(db,i.user.id);t=now()
+            if p.energy>=100:return {"error":"⚡ Your energy is already full (**100/100**)."}
+            last=p.last_rest
+            if last:
+                if last.tzinfo is None:last=last.replace(tzinfo=timezone.utc)
+                remaining=timedelta(minutes=30)-(t-last)
+                if remaining.total_seconds()>0:
+                    return {"error":f"🔥 You can rest again <t:{int((last+timedelta(minutes=30)).timestamp())}:R>."}
+            before=p.energy;p.energy=min(100,p.energy+20);p.last_rest=t;db.commit()
+            return {"before":before,"after":p.energy}
+    result=await db_run(recover)
+    if "error" in result:return await i.followup.send(result["error"],ephemeral=True)
+    await i.followup.send(f"🔥 You rested at the WoodsClub campfire. Energy: **{result['before']}/100 → {result['after']}/100** (+20).",ephemeral=True)
+
+async def rpg_use(i,item_key):
+    item_data=RPG_RECOVERY_ITEMS.get(item_key)
+    if not item_data:return await i.response.send_message("Unknown recovery item.",ephemeral=True)
+    await i.response.defer(ephemeral=True)
+    emoji,name,_,_,restore,category=item_data
+    def consume():
+        with SessionLocal() as db:
+            p=profile(db,i.user.id)
+            shop_item=db.query(ShopItem).filter_by(name=name).with_for_update().first()
+            if not shop_item:return {"error":"That recovery item is not available in the shop yet. Please try again shortly."}
+            meta=dict(shop_item.metadata_json or {})
+            actual_restore=max(0,int(meta.get("rpg_energy_restore",0) or 0))
+            if actual_restore<=0 or (category=="potion" and not meta.get("rpg_consumable")):
+                return {"error":"That item is not configured as an RPG energy recovery item."}
+            inv=db.query(InventoryItem).filter_by(user_id=i.user.id,item_id=shop_item.id).with_for_update().first()
+            if not inv or inv.quantity<1:return {"error":f"You do not own **{name}**. Buy it from **/shop** first."}
+            if p.energy>=100:return {"error":"⚡ Your energy is already full (**100/100**). Your item was not consumed."}
+            before=p.energy;p.energy=min(100,p.energy+actual_restore);gained=p.energy-before
+            inv.quantity-=1
+            if inv.quantity<=0:db.delete(inv)
+            db.commit()
+            return {"before":before,"after":p.energy,"gained":gained,"name":name,"emoji":emoji}
+    result=await db_run(consume)
+    if "error" in result:return await i.followup.send(result["error"],ephemeral=True)
+    await i.followup.send(f"{result['emoji']} Used **{result['name']}**. Energy: **{result['before']}/100 → {result['after']}/100** (+{result['gained']}).",ephemeral=True)
+
 async def rpg_profile(i):
     await i.response.defer()
     def read():
@@ -586,6 +663,7 @@ async def rpg_profile(i):
     p,hp,atk,defense,speed,load,count=await db_run(read)
     e=discord.Embed(title=f"⚔️ {i.user.display_name}'s WoodsClub RPG",color=0x8B5CF6)
     e.add_field(name="Level",value=f"**{p.level}**\nXP {p.xp}/{xp_needed(p.level)}",inline=True)
+    e.add_field(name="Energy",value=f"⚡ **{p.energy}/100**",inline=True)
     e.add_field(name="Stats",value=f"❤️ {hp}\n⚔️ {atk}\n🛡️ {defense}\n⚡ {speed}",inline=True)
     e.add_field(name="Record",value=f"🏹 {p.hunts} hunts\n☠️ {p.kills} kills\n🏆 {p.wins} wins\n💀 {p.losses} losses\n🔥 {p.best_win_streak} streak",inline=True)
     e.add_field(name="Equipment",value=f"⚔️ {EQUIPMENT.get(load.weapon,('','','',0,0,0,0))[1] if load and load.weapon else 'None'}\n🛡️ {EQUIPMENT.get(load.armor,('','','',0,0,0,0))[1] if load and load.armor else 'None'}\n💍 {EQUIPMENT.get(load.accessory,('','','',0,0,0,0))[1] if load and load.accessory else 'None'}",inline=False)
@@ -795,6 +873,12 @@ def register_rpg(bot):
     async def _profile(i):await rpg_profile(i)
     @group.command(name="hunt",description="Hunt a monster for WC, XP and loot")
     async def _hunt(i):await hunt(i)
+    @group.command(name="rest",description="Rest at camp to restore 20 RPG energy")
+    async def _rest(i):await rpg_rest(i)
+    @group.command(name="use",description="Use food or a potion to restore RPG energy")
+    @app_commands.describe(item="Recovery item from your inventory")
+    @app_commands.choices(item=choices(RPG_RECOVERY_ITEMS))
+    async def _use(i,item:str):await rpg_use(i,item)
     @group.command(name="battle",description="Challenge another player to an RPG battle")
     @app_commands.describe(opponent="Player to challenge",bet="Optional WC bet per player")
     async def _battle(i,opponent:discord.User,bet:int=0):await challenge(i,opponent,bet)
