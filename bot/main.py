@@ -1227,7 +1227,7 @@ async def help_cmd(interaction):
     await interaction.response.defer()
     e=discord.Embed(title="WoodsClub",description="Premium community infrastructure. Configure your server from the website.",color=0x8b5cf6)
     e.add_field(name="Community",value="/balance /bank /bank history /deposit /withdraw /daily /weekly /work /pay /shop /inventory /rank /leaderboard /level-leaderboard /global-leaderboard /globalxp",inline=False)
-    e.add_field(name="⚔️ RPG",value="/hunt • /rpg profile • /rpg hunt • /rpg battle • /inventory • /rpg equipment • /rpg equip • /rpg forge • /rpg sell • /rpg skills • /rpg quests • /rpg boss • /leaderboard",inline=False)
+    e.add_field(name="⚔️ RPG",value="/hunt • /rpg profile • /rpg hunt • /rpg battle • /inventory • /rpg equipment • /rpg equip • /rpg forge • /rpg sell • /rpg skills • /rpg quests • /rpg boss • /leaderboard (select category)",inline=False)
     e.add_field(name="Moderation",value="/warn /warnings /timeout /untimeout /kick /ban /unban /purge",inline=False)
     e.add_field(name="Management",value=f"Server configuration is website-first: {WOODSCLUB_WEB}\nUse /setup anytime for the onboarding card.",inline=False)
     e.add_field(name="Resources",value=f"[📚 Documentation]({WOODSCLUB_DOCS}) • [🛡️ Support]({WOODSCLUB_SUPPORT}) • [◉ Status]({WOODSCLUB_STATUS})",inline=False)
@@ -1848,16 +1848,6 @@ async def set_level(interaction,member:discord.Member,level:int):
     await _run_server_progress_command(interaction,member,set_level=level)
 
 
-@bot.tree.command(name="level-leaderboard",description="View the server XP level leaderboard")
-@guild_only()
-async def level_leaderboard(interaction):
-    await interaction.response.defer()
-    with SessionLocal() as db:
-        rows=db.query(LevelProfile).filter_by(guild_id=interaction.guild.id).order_by(LevelProfile.level.desc(),LevelProfile.xp.desc(),LevelProfile.user_id.asc()).limit(10).all()
-    if not rows:return await send_interaction(interaction,"No server XP data yet.")
-    await send_interaction(interaction,"🏆 **Server Level Leaderboard**\n" + "\n".join(f"**{i}.** <@{p.user_id}> — Level {p.level} • {p.xp:,} XP" for i,p in enumerate(rows,1)))
-
-
 @bot.tree.command(name="rank",description="View your luxury server + global rank card")
 @guild_only()
 async def rank(interaction):
@@ -1867,21 +1857,49 @@ async def rank(interaction):
         return await interaction.followup.send("You haven't earned XP here yet.")
     await interaction.followup.send(file=discord.File(card, filename="woodsclub-rank.png"))
 
-@bot.tree.command(name="leaderboard",description="View WoodsClub server XP + RPG leaderboard")
+@bot.tree.command(name="leaderboard",description="View a selected WoodsClub leaderboard")
+@app_commands.describe(category="Choose which leaderboard to display")
+@app_commands.choices(category=[
+    app_commands.Choice(name="Level leaderboard", value="level"),
+    app_commands.Choice(name="Global level leaderboard", value="global_level"),
+    app_commands.Choice(name="RPG leaderboard", value="rpg"),
+    app_commands.Choice(name="Global RPG leaderboard", value="global_rpg"),
+    app_commands.Choice(name="Richest players leaderboard", value="richest"),
+    app_commands.Choice(name="Global richest players leaderboard", value="global_richest"),
+])
 @guild_only()
-async def leaderboard(interaction):
+async def leaderboard(interaction, category: app_commands.Choice[str]):
     await interaction.response.defer()
+    guild_member_ids = [member.id for member in interaction.guild.members] if interaction.guild else []
     with SessionLocal() as db:
-        server_rows=db.query(LevelProfile).filter_by(guild_id=interaction.guild.id).order_by(LevelProfile.level.desc(),LevelProfile.xp.desc()).limit(5).all()
-        rpg_rows=db.query(RPGProfile).order_by(RPGProfile.level.desc(),RPGProfile.xp.desc(),RPGProfile.wins.desc()).limit(5).all()
-    server_text="\n".join(f"**#{i}** <@{p.user_id}> — Lv **{p.level}** • {p.xp:,} XP" for i,p in enumerate(server_rows,1)) or "No server XP data yet."
-    rpg_text="\n".join(f"**#{i}** <@{p.user_id}> — RPG Lv **{p.level}** • {p.xp:,} XP • {p.wins} wins" for i,p in enumerate(rpg_rows,1)) or "No RPG players yet."
-    e=discord.Embed(title="🏆 WoodsClub Leaderboard",color=0xE8C98F)
-    e.add_field(name="🌲 Server Level",value=server_text,inline=False)
-    e.add_field(name="⚔️ Global RPG",value=rpg_text,inline=False)
-    e.set_footer(text="One leaderboard command • WoodsClub • Made by Himanshu")
-    await send_interaction(interaction,embed=e)
-
+        if category.value == "level":
+            rows = (db.query(LevelProfile)
+                .filter_by(guild_id=interaction.guild.id)
+                .order_by(LevelProfile.level.desc(), LevelProfile.xp.desc(), LevelProfile.user_id.asc())
+                .limit(10).all())
+            title = "🌲 Server Level Leaderboard"
+            lines = [f"**{i}.** <@{p.user_id}> — Level **{p.level}** • {p.xp:,} XP" for i,p in enumerate(rows,1)]
+        elif category.value == "global_level":
+            rows = db.query(PlayerProgress).order_by(PlayerProgress.level.desc(), PlayerProgress.xp.desc(), PlayerProgress.user_id.asc()).limit(10).all()
+            title = "🌍 Global Level Leaderboard"
+            lines = [f"**{i}.** <@{p.user_id}> — Level **{p.level}** • {p.xp:,} XP" for i,p in enumerate(rows,1)]
+        elif category.value in ("rpg", "global_rpg"):
+            query = db.query(RPGProfile)
+            if category.value == "rpg":
+                query = query.filter(RPGProfile.user_id.in_(guild_member_ids)) if guild_member_ids else query.filter(RPGProfile.user_id == interaction.user.id)
+            rows = query.order_by(RPGProfile.level.desc(), RPGProfile.xp.desc(), RPGProfile.wins.desc(), RPGProfile.user_id.asc()).limit(10).all()
+            title = "⚔️ " + ("Server RPG Leaderboard" if category.value == "rpg" else "Global RPG Leaderboard")
+            lines = [f"**{i}.** <@{p.user_id}> — RPG Lv **{p.level}** • {p.xp:,} XP • {p.wins} wins" for i,p in enumerate(rows,1)]
+        else:
+            query = db.query(EconomyAccount)
+            if category.value == "richest":
+                query = query.filter(EconomyAccount.user_id.in_(guild_member_ids)) if guild_member_ids else query.filter(EconomyAccount.user_id == interaction.user.id)
+            rows = query.order_by((EconomyAccount.balance + EconomyAccount.bank).desc(), EconomyAccount.user_id.asc()).limit(10).all()
+            title = "💰 " + ("Server Richest Players" if category.value == "richest" else "Global Richest Players")
+            lines = [f"**{i}.** <@{p.user_id}> — **{money((p.balance or 0) + (p.bank or 0))}**" for i,p in enumerate(rows,1)]
+    embed = discord.Embed(title=title, description="\\n".join(lines) if lines else "No leaderboard data yet.", color=0xE8C98F)
+    embed.set_footer(text="WoodsClub Leaderboards • Made by Himanshu")
+    await send_interaction(interaction, embed=embed)
 
 async def mod_check(interaction):
     if not interaction.guild or not isinstance(interaction.user,discord.Member) or not interaction.user.guild_permissions.moderate_members:
@@ -2321,11 +2339,7 @@ async def invite_reset(interaction, user: discord.Member):
 bot.tree.add_command(invite_group)
 
 
-@bot.tree.command(name="global-leaderboard",description="View global WoodsClub XP rankings")
-async def global_leaderboard(interaction):
-    await interaction.response.defer(ephemeral=False)
-    with SessionLocal() as db: rows=db.query(PlayerProgress).order_by(PlayerProgress.xp.desc()).limit(10).all()
-    await interaction.followup.send("🌎 **Global XP Leaderboard**\n"+"\n".join(f"**{i}.** <@{p.user_id}> — Level {p.level} • {p.xp:,} XP" for i,p in enumerate(rows,1)) if rows else "No global XP data yet.")
+
 
 @bot.tree.command(name="serverinfo",description="Show information about this Discord server")
 @guild_only()
