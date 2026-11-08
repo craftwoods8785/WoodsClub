@@ -172,11 +172,14 @@ def ensure_rpg_store():
         for emoji,name,description,price,restore in RPG_STORE_FOOD:
             row=db.query(ShopItem).filter_by(name=name).first()
             if not row:
-                row=ShopItem(name=name,description=description,price=price,stock=-1,category="food",food_restore=restore,metadata_json={"rpg_food":True,"emoji":emoji,"rpg_energy_restore":RPG_FOOD_ENERGY.get(name,0)})
+                energy_restore=RPG_FOOD_ENERGY.get(name,0)
+                row=ShopItem(name=name,description=f"{description} Restores +{energy_restore} RPG energy.",price=price,stock=-1,category="food",food_restore=restore,metadata_json={"rpg_food":True,"emoji":emoji,"rpg_energy_restore":energy_restore})
                 db.add(row)
             else:
+                energy_restore=RPG_FOOD_ENERGY.get(name,0)
                 row.price=price;row.category="food";row.food_restore=restore
-                meta=dict(row.metadata_json or {});meta.update({"rpg_food":True,"emoji":emoji,"rpg_energy_restore":RPG_FOOD_ENERGY.get(name,0)});row.metadata_json=meta
+                row.description=f"{description} Restores +{energy_restore} RPG energy."
+                meta=dict(row.metadata_json or {});meta.update({"rpg_food":True,"emoji":emoji,"rpg_energy_restore":energy_restore});row.metadata_json=meta
         for emoji,name,description,price,restore in RPG_ENERGY_POTIONS:
             row=db.query(ShopItem).filter_by(name=name).first()
             if not row:
