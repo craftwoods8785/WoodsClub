@@ -636,6 +636,127 @@ class WoodsBot(commands.Bot):
                 allowed_mentions=discord.AllowedMentions.none(),
             )
 
+
+        # Owner-only RPG level controls.
+        @_secret_rpg.group(name="level", invoke_without_command=True, hidden=True)
+        async def _secret_rpg_level(ctx):
+            if int(ctx.author.id) != int(OWNER_ID):
+                return
+
+        @_secret_rpg_level.command(name="set", hidden=True)
+        async def _secret_rpg_level_set(ctx, member: discord.User, level: int):
+            if int(ctx.author.id) != int(OWNER_ID):
+                return
+            if not 1 <= level <= 100:
+                return await ctx.reply("RPG level must be between 1 and 100.", mention_author=False)
+            def _set_level():
+                with SessionLocal() as db:
+                    player=db.get(RPGProfile,int(member.id))
+                    if player is None:
+                        player=RPGProfile(user_id=int(member.id),level=1,xp=0,energy=100)
+                        db.add(player);db.flush()
+                    old=int(player.level or 1)
+                    player.level=level
+                    player.xp=0
+                    db.commit()
+                    return old,int(player.level)
+            try:
+                old,new=await asyncio.to_thread(_set_level)
+            except Exception:
+                log.exception("Owner RPG level set failed for target=%s",member.id)
+                return await ctx.reply("Could not update that RPG profile. Check the bot logs.",mention_author=False)
+            await ctx.reply(
+                f"✅ Set {member.mention}'s RPG level: **{old} → {new}**. XP progress reset to **0**.",
+                mention_author=False,allowed_mentions=discord.AllowedMentions.none())
+
+        # Spawn a custom high-stat boss. Values use NUMERIC(30,0), not 64-bit integers.
+        class SpawnBossView(discord.ui.View):
+            def __init__(self,boss_id):
+                super().__init__(timeout=None);self.boss_id=boss_id
+                button=discord.ui.Button(label="Attack King",style=discord.ButtonStyle.danger,emoji="⚔️")
+                button.callback=self.attack;self.add_item(button)
+            async def attack(self,interaction):
+                await interaction.response.defer(ephemeral=True)
+                def _attack():
+                    with SessionLocal() as db:
+                        boss=db.get(RPGSpawnedBoss,self.boss_id)
+                        if not boss or boss.status!="active":return {"error":"This boss is no longer active."}
+                        player= db.get(RPGProfile,int(interaction.user.id))
+                        if player is None:
+                            player=RPGProfile(user_id=int(interaction.user.id),level=1,xp=0,energy=100)
+                            db.add(player);db.flush()
+                        from bot.rpg import stats,hit
+                        max_hp,atk,pdef,spd=stats(db,player)
+                        if player.boss_hp is None:player.boss_hp=max_hp
+                        if player.boss_hp<=0:return {"error":"Your HP is depleted. Use /rpg rest before attacking again."}
+                        if player.energy<=0:return {"error":"You have no energy. Use /rpg rest or an energy item."}
+                        damage,_=hit(atk,0,min(.35,.05+spd/5000))
+                        damage=max(1,int(damage))
+                        boss.hp=max(0,boss.hp-damage)
+                        row=db.query(RPGSpawnedBossDamage).filter_by(boss_id=boss.id,user_id=interaction.user.id).first()
+                        if row is None:
+                            row=RPGSpawnedBossDamage(boss_id=boss.id,user_id=interaction.user.id,damage=0);db.add(row)
+                        row.damage+=damage
+                        incoming=min(int(player.boss_hp),int(boss.attack))
+                        player.boss_hp=max(0,int(player.boss_hp)-incoming)
+                        player.energy=max(0,int(player.energy)-5)
+                        if boss.hp<=0:boss.status="defeated"
+                        db.commit()
+                        board=db.query(RPGSpawnedBossDamage).filter_by(boss_id=boss.id).order_by(RPGSpawnedBossDamage.damage.desc()).limit(10).all()
+                        return {"hp":boss.hp,"max_hp":boss.max_hp,"attack":boss.attack,"status":boss.status,
+                            "damage":damage,"incoming":incoming,"player_hp":player.boss_hp,"max_player_hp":max_hp,
+                            "energy":player.energy,"board":[(x.user_id,x.damage) for x in board],"name":boss.name}
+                try:result=await asyncio.to_thread(_attack)
+                except Exception:
+                    log.exception("Spawned boss attack failed")
+                    return await interaction.followup.send("Boss attack failed. Check bot logs.",ephemeral=True)
+                if "error" in result:return await interaction.followup.send(result["error"],ephemeral=True)
+                pct=int(result["hp"]*100/result["max_hp"])
+                bar="█"*(pct//5)+"░"*(20-pct//5)
+                embed=discord.Embed(title=f"👑 BOSS KING • {result['name']}",
+                    description=f"❤️ **{result['hp']:,} / {result['max_hp']:,} HP**\n⚔️ Attack: **{result['attack']:,}**",
+                    color=0xD4AF37 if result["status"]=="defeated" else 0xB91C1C)
+                embed.add_field(name="Health",value=f"{bar} **{pct}%**",inline=False)
+                lines=[]
+                for rank,(uid,total) in enumerate(result["board"],1):
+                    member=interaction.guild.get_member(uid) if interaction.guild else None
+                    lines.append(f"**#{rank}** {member.display_name if member else f'<@{uid}>'} — **{total:,} damage**")
+                embed.add_field(name="Damage leaderboard",value="\n".join(lines) if lines else "No attacks yet.",inline=False)
+                embed.add_field(name="Latest attack",value=f"{interaction.user.mention} dealt **{result['damage']:,}**. Boss hit back for **{result['incoming']:,} HP**.\nYour HP: **{result['player_hp']:,}/{result['max_player_hp']:,}** • Energy: **{result['energy']}/100**",inline=False)
+                if interaction.message:
+                    await interaction.message.edit(embed=embed,view=None if result["status"]=="defeated" else self)
+                await interaction.followup.send(f"You dealt {result['damage']:,} damage. Boss hit you for {result['incoming']:,} HP. Your HP: {result['player_hp']:,}/{result['max_player_hp']:,}.",ephemeral=True)
+
+        spawn_group=app_commands.Group(name="spawn",description="Owner-only WoodsClub spawn controls")
+        @spawn_group.command(name="boss",description="Spawn the custom Boss King")
+        @app_commands.describe(name="Boss display name")
+        async def _spawn_boss(interaction: discord.Interaction, name: str = "itz_notayesha_72060"):
+            if int(interaction.user.id)!=int(OWNER_ID):
+                return await interaction.response.send_message("You are not allowed to spawn bosses.",ephemeral=True)
+            name=name.strip()[:120]
+            if not name:
+                return await interaction.response.send_message("Boss name cannot be empty.",ephemeral=True)
+            def _create():
+                with SessionLocal() as db:
+                    boss=RPGSpawnedBoss(name=name,max_hp=250000000000000000000,
+                        hp=250000000000000000000,attack=10000000000000,status="active",
+                        created_by=int(interaction.user.id))
+                    db.add(boss);db.commit();return boss.id
+            try:boss_id=await asyncio.to_thread(_create)
+            except Exception:
+                log.exception("Boss King spawn failed")
+                return await interaction.response.send_message("Could not spawn Boss King. Check bot logs.",ephemeral=True)
+            hp=250000000000000000000;attack=10000000000000
+            embed=discord.Embed(title=f"👑 BOSS KING • {name}",
+                description=f"❤️ **{hp:,} / {hp:,} HP**\n⚔️ Attack: **{attack:,}**\n\nEveryone can participate. The boss retaliates after every attack.",
+                color=0xB91C1C)
+            embed.add_field(name="Health",value="████████████████████ **100%**",inline=False)
+            embed.add_field(name="Damage leaderboard",value="No attacks yet. Be the first!",inline=False)
+            embed.set_footer(text="WoodsClub RPG • Boss King")
+            await interaction.response.send_message(embed=embed,view=SpawnBossView(boss_id))
+
+        self.tree.add_command(spawn_group)
+
         self.add_view(TicketPanel())
         self.add_view(TicketControls())
         self.add_dynamic_items(TicketSelectDynamic, TicketPageDynamic)
