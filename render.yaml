@@ -8,3 +8,20 @@ services:
     envVars:
       - key: PYTHON_VERSION
         value: 3.12.11
+
+  # Separate public Lavalink node for the WoodsClub Discord bot.
+  # Free Render web services cannot receive private-network traffic, so the
+  # bot connects over the public HTTPS/WSS endpoint using the generated secret.
+  - type: web
+    name: woodsclub-lavalink
+    runtime: docker
+    plan: free
+    dockerfilePath: ./lavalink/Dockerfile
+    dockerContext: ./lavalink
+    envVars:
+      - key: PORT
+        value: "10000"
+      - key: LAVALINK_SERVER_PASSWORD
+        generateValue: true
+      - key: JAVA_TOOL_OPTIONS
+        value: "-Xms64m -Xmx320m -XX:MaxMetaspaceSize=96m -XX:MaxDirectMemorySize=64m -Xss512k -XX:+UseSerialGC"
