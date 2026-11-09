@@ -1,0 +1,5 @@
+# No secrets or local runtime state should enter the image.
+.env
+.env.*
+*.log
+plugins/
