@@ -77,6 +77,7 @@ class MusicControls(discord.ui.View):
 class MusicCog(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
+        self.MAX_QUEUE_SIZE = 100
         self.queues: dict[int, Deque[wavelink.Playable]] = defaultdict(deque)
         self.loop_modes: dict[int, str] = defaultdict(lambda: "off")
         self.autoplay_enabled: dict[int, bool] = defaultdict(bool)
@@ -126,7 +127,7 @@ class MusicCog(commands.Cog):
 
     @commands.Cog.listener()
     async def on_wavelink_track_end(self, payload: wavelink.TrackEndEventPayload):
-        if payload.reason != wavelink.TrackEndReason.FINISHED:
+        if str(payload.reason).lower() != "finished":
             return
         player = payload.player
         if not player or not player.guild:
@@ -165,6 +166,10 @@ class MusicCog(commands.Cog):
                 return await interaction.followup.send("That playlist did not contain playable tracks.", ephemeral=True)
             async with self.locks[interaction.guild.id]:
                 queue = self.queues[interaction.guild.id]
+                available = max(0, self.MAX_QUEUE_SIZE - len(queue))
+                if available == 0:
+                    return await interaction.followup.send("The queue is full (100 upcoming tracks). Wait for some songs to finish before adding more.", ephemeral=True)
+                tracks = tracks[:available]
                 queue.extend(tracks)
                 should_start = not player.playing and not player.paused
                 if should_start:
@@ -183,10 +188,7 @@ class MusicCog(commands.Cog):
             await interaction.followup.send(embed=embed, view=MusicControls(self, interaction.guild.id))
         except RuntimeError as exc:
             await interaction.followup.send(str(exc), ephemeral=True)
-        except wavelink.LavalinkException as exc:
-            log.warning("Lavalink could not load query in guild=%s: %s", interaction.guild.id, exc)
-            await interaction.followup.send("The music source could not load that track. Try another URL or search.", ephemeral=True)
-        except (discord.Forbidden, discord.HTTPException, wavelink.InvalidNodeException):
+        except (discord.Forbidden, discord.HTTPException):
             log.exception("Music playback failed guild=%s", interaction.guild.id)
             await interaction.followup.send("I couldn't connect to voice or Lavalink. Check bot permissions and Lavalink connection.", ephemeral=True)
         except Exception:
