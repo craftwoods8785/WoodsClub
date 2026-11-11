@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: woodsclub-lavalink
+    runtime: docker
+    dockerfilePath: ./lavalink/Dockerfile
+    dockerContext: ./lavalink
+    healthCheckPath: /version
+    envVars:
+      - key: PORT
+        value: "2333"
+      - key: LAVALINK_SERVER_PASSWORD
+        generateValue: true
+      - key: JAVA_TOOL_OPTIONS
+        value: "-Xms64M -Xmx320M -XX:MaxDirectMemorySize=64M"
