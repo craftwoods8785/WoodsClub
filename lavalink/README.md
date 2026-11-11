@@ -13,7 +13,7 @@ Create a new Web Service from the same craftwoods8785/WoodsClub repository:
 5. Add environment variables:
    - PORT=2333
    - LAVALINK_SERVER_PASSWORD = a long random secret (do not commit it).
-   - JAVA_TOOL_OPTIONS=-Xms64M -Xmx320M -XX:MaxDirectMemorySize=64M
+   - JAVA_TOOL_OPTIONS=-Xms64M -Xmx256M -XX:MaxDirectMemorySize=64M -XX:MaxMetaspaceSize=128M
 6. Deploy and wait for the Lavalink ready message in the service logs.
 
 The root-level lavalink-render.yaml is a reference Blueprint if preferred. Do not replace the existing website service configuration.
