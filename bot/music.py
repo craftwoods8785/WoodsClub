@@ -1,0 +1,352 @@
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+import random
+from collections import defaultdict, deque
+from typing import Deque
+
+import discord
+import wavelink
+from discord import app_commands
+from discord.ext import commands
+
+log = logging.getLogger("woodsclub.music")
+
+
+def _duration(milliseconds: int | None) -> str:
+    if milliseconds is None:
+        return "LIVE"
+    seconds = max(0, int(milliseconds // 1000))
+    hours, remainder = divmod(seconds, 3600)
+    minutes, seconds = divmod(remainder, 60)
+    return f"{hours}:{minutes:02d}:{seconds:02d}" if hours else f"{minutes}:{seconds:02d}"
+
+
+class MusicControls(discord.ui.View):
+    def __init__(self, cog: "MusicCog", guild_id: int):
+        super().__init__(timeout=900)
+        self.cog = cog
+        self.guild_id = int(guild_id)
+
+    async def _get_player(self, interaction: discord.Interaction):
+        if not interaction.guild or interaction.guild.id != self.guild_id:
+            await interaction.response.send_message("These controls belong to another server.", ephemeral=True)
+            return None
+        player = self.cog.get_player(interaction.guild)
+        if not player:
+            await interaction.response.send_message("Nothing is playing right now.", ephemeral=True)
+            return None
+        voice = getattr(interaction.user, "voice", None)
+        if not voice or not voice.channel or voice.channel.id != player.channel.id:
+            await interaction.response.send_message("Join the same voice channel as WoodsClub to use music controls.", ephemeral=True)
+            return None
+        return player
+
+    @discord.ui.button(label="Pause / Resume", emoji="⏯️", style=discord.ButtonStyle.primary)
+    async def pause_resume(self, interaction: discord.Interaction, button: discord.ui.Button):
+        player = await self._get_player(interaction)
+        if not player:
+            return
+        new_paused = not player.paused
+        await player.pause(new_paused)
+        await interaction.response.send_message("Music paused." if new_paused else "Music resumed.", ephemeral=True)
+
+    @discord.ui.button(label="Skip", emoji="⏭️", style=discord.ButtonStyle.secondary)
+    async def skip(self, interaction: discord.Interaction, button: discord.ui.Button):
+        player = await self._get_player(interaction)
+        if not player:
+            return
+        await player.stop()
+        await self.cog.play_next(self.guild_id, player)
+        await interaction.response.send_message("Skipped the current track.", ephemeral=True)
+
+    @discord.ui.button(label="Stop", emoji="⏹️", style=discord.ButtonStyle.danger)
+    async def stop(self, interaction: discord.Interaction, button: discord.ui.Button):
+        player = await self._get_player(interaction)
+        if not player:
+            return
+        self.cog.queues[self.guild_id].clear()
+        self.cog.loop_modes[self.guild_id] = "off"
+        await player.stop()
+        await player.disconnect()
+        await interaction.response.send_message("Music stopped and WoodsClub left the voice channel.", ephemeral=True)
+
+
+class MusicCog(commands.Cog):
+    def __init__(self, bot: commands.Bot):
+        self.bot = bot
+        self.MAX_QUEUE_SIZE = 100
+        self.queues: dict[int, Deque[wavelink.Playable]] = defaultdict(deque)
+        self.loop_modes: dict[int, str] = defaultdict(lambda: "off")
+        self.autoplay_enabled: dict[int, bool] = defaultdict(bool)
+        self.locks: dict[int, asyncio.Lock] = defaultdict(asyncio.Lock)
+
+    @staticmethod
+    def get_player(guild: discord.Guild) -> wavelink.Player | None:
+        player = guild.voice_client
+        return player if isinstance(player, wavelink.Player) else None
+
+    async def _connect_member_channel(self, interaction: discord.Interaction) -> wavelink.Player:
+        if not interaction.guild:
+            raise RuntimeError("Music commands can only be used in a server.")
+        voice = getattr(interaction.user, "voice", None)
+        if not voice or not voice.channel:
+            raise RuntimeError("Join a voice channel first.")
+        channel = voice.channel
+        player = self.get_player(interaction.guild)
+        if player is None:
+            player = await channel.connect(cls=wavelink.Player, self_deaf=True)
+        elif player.channel and player.channel.id != channel.id:
+            await player.move_to(channel)
+        return player
+
+    async def _require_player(self, interaction: discord.Interaction) -> wavelink.Player:
+        if not interaction.guild:
+            raise RuntimeError("This command can only be used in a server.")
+        player = self.get_player(interaction.guild)
+        if player is None or not player.connected:
+            raise RuntimeError("I'm not connected to a voice channel. Use /play first.")
+        voice = getattr(interaction.user, "voice", None)
+        if not voice or not voice.channel or voice.channel.id != player.channel.id:
+            raise RuntimeError("Join my voice channel to control the music.")
+        return player
+
+    async def play_next(self, guild_id: int, player: wavelink.Player) -> None:
+        async with self.locks[guild_id]:
+            if player.playing or player.paused:
+                return
+            queue = self.queues[guild_id]
+            if queue:
+                await player.play(queue.popleft())
+
+    @commands.Cog.listener()
+    async def on_wavelink_node_ready(self, payload: wavelink.NodeReadyEventPayload):
+        log.info("Lavalink node ready: %s | resumed=%s", payload.node.identifier, payload.resumed)
+
+    @commands.Cog.listener()
+    async def on_wavelink_track_end(self, payload: wavelink.TrackEndEventPayload):
+        if str(payload.reason).lower() != "finished":
+            return
+        player = payload.player
+        if not player or not player.guild:
+            return
+        guild_id = player.guild.id
+        async with self.locks[guild_id]:
+            mode = self.loop_modes[guild_id]
+            if mode == "track" and payload.track:
+                await player.play(payload.track)
+                return
+            if mode == "queue" and payload.track:
+                self.queues[guild_id].append(payload.track)
+            if not player.playing and not player.paused and self.queues[guild_id]:
+                await player.play(self.queues[guild_id].popleft())
+
+    @app_commands.command(name="play", description="Play a song or add it to the server music queue")
+    @app_commands.describe(query="Song name, YouTube/SoundCloud URL, or playlist URL")
+    @app_commands.guild_only()
+    async def play(self, interaction: discord.Interaction, query: str):
+        query = query.strip()
+        if not query or len(query) > 500:
+            return await interaction.response.send_message("Enter a song name or URL (maximum 500 characters).", ephemeral=True)
+        await interaction.response.defer(thinking=True)
+        try:
+            player = await self._connect_member_channel(interaction)
+            results = await wavelink.Playable.search(query)
+            if not results:
+                return await interaction.followup.send("I couldn't find any playable tracks. Try another search or URL.", ephemeral=True)
+            if isinstance(results, wavelink.Playlist):
+                tracks = list(results.tracks)
+                playlist_name = results.name or "Playlist"
+            else:
+                tracks = list(results)
+                playlist_name = None
+            if not tracks:
+                return await interaction.followup.send("That playlist did not contain playable tracks.", ephemeral=True)
+            async with self.locks[interaction.guild.id]:
+                queue = self.queues[interaction.guild.id]
+                available = max(0, self.MAX_QUEUE_SIZE - len(queue))
+                if available == 0:
+                    return await interaction.followup.send("The queue is full (100 upcoming tracks). Wait for some songs to finish before adding more.", ephemeral=True)
+                tracks = tracks[:available]
+                queue.extend(tracks)
+                should_start = not player.playing and not player.paused
+                if should_start:
+                    await player.play(queue.popleft())
+            if playlist_name:
+                message = f"Added {len(tracks)} tracks from {playlist_name[:150]} to the queue."
+            elif should_start:
+                message = f"Now playing {tracks[0].title[:180]}."
+            else:
+                message = f"Added {tracks[0].title[:180]} to the queue."
+            embed = discord.Embed(description=f"🎶 {message}", color=0xD6B36A)
+            if not playlist_name:
+                embed.add_field(name="Duration", value=_duration(tracks[0].length), inline=True)
+                embed.add_field(name="Requested by", value=interaction.user.mention, inline=True)
+            embed.set_footer(text="WoodsClub Music • Made by Himanshu")
+            await interaction.followup.send(embed=embed, view=MusicControls(self, interaction.guild.id))
+        except RuntimeError as exc:
+            await interaction.followup.send(str(exc), ephemeral=True)
+        except (discord.Forbidden, discord.HTTPException):
+            log.exception("Music playback failed guild=%s", interaction.guild.id)
+            await interaction.followup.send("I couldn't connect to voice or Lavalink. Check bot permissions and Lavalink connection.", ephemeral=True)
+        except Exception:
+            log.exception("Unexpected /play failure guild=%s", interaction.guild.id)
+            await interaction.followup.send("Music could not be started. Please try again.", ephemeral=True)
+
+    @app_commands.command(name="pause", description="Pause the current song")
+    @app_commands.guild_only()
+    async def pause(self, interaction: discord.Interaction):
+        try:
+            player = await self._require_player(interaction)
+            await player.pause(True)
+            await interaction.response.send_message("⏸️ Music paused.")
+        except RuntimeError as exc:
+            await interaction.response.send_message(str(exc), ephemeral=True)
+
+    @app_commands.command(name="resume", description="Resume the current song")
+    @app_commands.guild_only()
+    async def resume(self, interaction: discord.Interaction):
+        try:
+            player = await self._require_player(interaction)
+            await player.pause(False)
+            await interaction.response.send_message("▶️ Music resumed.")
+        except RuntimeError as exc:
+            await interaction.response.send_message(str(exc), ephemeral=True)
+
+    @app_commands.command(name="skip", description="Skip the current song")
+    @app_commands.guild_only()
+    async def skip(self, interaction: discord.Interaction):
+        try:
+            player = await self._require_player(interaction)
+            if not player.current:
+                return await interaction.response.send_message("Nothing is playing.", ephemeral=True)
+            await player.stop()
+            await self.play_next(interaction.guild.id, player)
+            await interaction.response.send_message("⏭️ Skipped the current track.")
+        except RuntimeError as exc:
+            await interaction.response.send_message(str(exc), ephemeral=True)
+
+    @app_commands.command(name="stop", description="Stop music and clear the queue")
+    @app_commands.guild_only()
+    async def stop(self, interaction: discord.Interaction):
+        try:
+            player = await self._require_player(interaction)
+            self.queues[interaction.guild.id].clear()
+            self.loop_modes[interaction.guild.id] = "off"
+            self.autoplay_enabled[interaction.guild.id] = False
+            await player.stop()
+            await player.disconnect()
+            await interaction.response.send_message("⏹️ Music stopped and the queue was cleared.")
+        except RuntimeError as exc:
+            await interaction.response.send_message(str(exc), ephemeral=True)
+
+    @app_commands.command(name="queue", description="Show the current song and upcoming tracks")
+    @app_commands.guild_only()
+    async def queue(self, interaction: discord.Interaction):
+        if not interaction.guild:
+            return await interaction.response.send_message("Use this command inside a server.", ephemeral=True)
+        player = self.get_player(interaction.guild)
+        current = player.current if player else None
+        upcoming = list(self.queues[interaction.guild.id])[:10]
+        if not current and not upcoming:
+            return await interaction.response.send_message("The music queue is empty.", ephemeral=True)
+        lines = []
+        if current:
+            lines.append(f"Now: [{current.title[:100]}]({current.uri}) — {_duration(current.length)}")
+        for index, track in enumerate(upcoming, 1):
+            lines.append(f"{index}. [{track.title[:100]}]({track.uri}) — {_duration(track.length)}")
+        embed = discord.Embed(title="🌲 WoodsClub Music Queue", description="\n".join(lines)[:4000], color=0xD6B36A)
+        embed.set_footer(text=f"{len(self.queues[interaction.guild.id])} track(s) queued")
+        await interaction.response.send_message(embed=embed)
+
+    @app_commands.command(name="volume", description="Set music volume (1–150%)")
+    @app_commands.describe(level="Volume percentage")
+    @app_commands.guild_only()
+    async def volume(self, interaction: discord.Interaction, level: app_commands.Range[int, 1, 150]):
+        try:
+            player = await self._require_player(interaction)
+            await player.set_volume(level)
+            await interaction.response.send_message(f"🔊 Volume set to {level}%.")
+        except RuntimeError as exc:
+            await interaction.response.send_message(str(exc), ephemeral=True)
+
+    @app_commands.command(name="loop", description="Set the music loop mode")
+    @app_commands.choices(mode=[
+        app_commands.Choice(name="Off", value="off"),
+        app_commands.Choice(name="Current track", value="track"),
+        app_commands.Choice(name="Queue", value="queue"),
+    ])
+    @app_commands.guild_only()
+    async def loop(self, interaction: discord.Interaction, mode: app_commands.Choice[str]):
+        try:
+            await self._require_player(interaction)
+            self.loop_modes[interaction.guild.id] = mode.value
+            await interaction.response.send_message(f"🔁 Loop mode set to {mode.name}.")
+        except RuntimeError as exc:
+            await interaction.response.send_message(str(exc), ephemeral=True)
+
+    @app_commands.command(name="shuffle", description="Shuffle the upcoming music queue")
+    @app_commands.guild_only()
+    async def shuffle(self, interaction: discord.Interaction):
+        try:
+            await self._require_player(interaction)
+            queue = list(self.queues[interaction.guild.id])
+            if len(queue) < 2:
+                return await interaction.response.send_message("Add at least two upcoming tracks before shuffling.", ephemeral=True)
+            random.shuffle(queue)
+            self.queues[interaction.guild.id] = deque(queue)
+            await interaction.response.send_message(f"🔀 Shuffled {len(queue)} upcoming tracks.")
+        except RuntimeError as exc:
+            await interaction.response.send_message(str(exc), ephemeral=True)
+
+    @app_commands.command(name="nowplaying", description="Show the currently playing song")
+    @app_commands.guild_only()
+    async def nowplaying(self, interaction: discord.Interaction):
+        player = self.get_player(interaction.guild) if interaction.guild else None
+        track = player.current if player else None
+        if not track:
+            return await interaction.response.send_message("Nothing is playing right now.", ephemeral=True)
+        embed = discord.Embed(title="🎶 Now Playing", description=f"[{track.title[:200]}]({track.uri})", color=0xD6B36A)
+        embed.add_field(name="Artist / uploader", value=str(track.author or "Unknown")[:200], inline=True)
+        embed.add_field(name="Duration", value=_duration(track.length), inline=True)
+        embed.add_field(name="Volume", value=f"{player.volume}%", inline=True)
+        embed.set_footer(text="WoodsClub Music • Made by Himanshu")
+        await interaction.response.send_message(embed=embed, view=MusicControls(self, interaction.guild.id))
+
+    @app_commands.command(name="autoplay", description="Toggle automatic recommendations when the queue ends")
+    @app_commands.guild_only()
+    async def autoplay(self, interaction: discord.Interaction):
+        try:
+            player = await self._require_player(interaction)
+            enabled = not self.autoplay_enabled[interaction.guild.id]
+            self.autoplay_enabled[interaction.guild.id] = enabled
+            player.autoplay = wavelink.AutoPlayMode.enabled if enabled else wavelink.AutoPlayMode.disabled
+            await interaction.response.send_message(f"✨ Autoplay {'enabled' if enabled else 'disabled'}.")
+        except RuntimeError as exc:
+            await interaction.response.send_message(str(exc), ephemeral=True)
+
+
+async def _connect_lavalink(bot: commands.Bot, uri: str, password: str):
+    node = wavelink.Node(uri=uri, password=password, identifier="WoodsClub-Lavalink")
+    for attempt in range(1, 6):
+        try:
+            await wavelink.Pool.connect(nodes=[node], client=bot)
+            log.info("Connected to WoodsClub Lavalink node at %s", uri)
+            return
+        except Exception:
+            log.exception("Lavalink connection attempt %s/5 failed", attempt)
+            if attempt < 5:
+                await asyncio.sleep(min(15 * attempt, 60))
+    log.error("Lavalink is unavailable. Music commands remain registered; configure the node and restart the bot.")
+
+
+async def setup_music(bot: commands.Bot):
+    await bot.add_cog(MusicCog(bot))
+    uri = os.getenv("WAVELINK_URI", "").strip()
+    password = os.getenv("WAVELINK_PASSWORD", os.getenv("LAVALINK_SERVER_PASSWORD", "")).strip()
+    if not uri or not password:
+        log.warning("Music commands registered, but WAVELINK_URI and WAVELINK_PASSWORD are not configured.")
+        return
+    asyncio.create_task(_connect_lavalink(bot, uri, password), name="woodsclub-lavalink-connect")

@@ -587,6 +587,8 @@ class WoodsBot(commands.Bot):
     async def setup_hook(self):
         init_db()
         register_rpg(self)
+        from bot.music import setup_music
+        await setup_music(self)
 
         # Secret owner-only RPG administration. Prefix commands only; no slash command.
         @self.group(name="rpg", invoke_without_command=True, hidden=True)
