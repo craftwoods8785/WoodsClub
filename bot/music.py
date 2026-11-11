@@ -257,7 +257,7 @@ class MusicCog(commands.Cog):
             lines.append(f"Now: [{current.title[:100]}]({current.uri}) — {_duration(current.length)}")
         for index, track in enumerate(upcoming, 1):
             lines.append(f"{index}. [{track.title[:100]}]({track.uri}) — {_duration(track.length)}")
-        embed = discord.Embed(title="🌲 WoodsClub Music Queue", description="\\n".join(lines)[:4000], color=0xD6B36A)
+        embed = discord.Embed(title="🌲 WoodsClub Music Queue", description="\n".join(lines)[:4000], color=0xD6B36A)
         embed.set_footer(text=f"{len(self.queues[interaction.guild.id])} track(s) queued")
         await interaction.response.send_message(embed=embed)
 
