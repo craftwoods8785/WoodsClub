@@ -54,6 +54,9 @@ plugins:
       - WEB
       - WEBEMBEDDED
       - ANDROID_VR
+    remoteCipher:
+      url: "https://cipher.kikkia.dev/"
+      userAgent: "WoodsClub-Lavalink"
 
 logging:
   level:
