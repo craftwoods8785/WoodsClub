@@ -121,6 +121,29 @@ class MusicCog(commands.Cog):
             if queue:
                 await player.play(queue.popleft())
 
+    async def search_tracks(self, query: str):
+        """Search supported sources in order, avoiding a YouTube-only default."""
+        if query.startswith(("https://", "http://")):
+            return await wavelink.Playable.search(query)
+
+        errors = []
+        for source in (
+            wavelink.TrackSource.SoundCloud,
+            wavelink.TrackSource.YouTubeMusic,
+            wavelink.TrackSource.YouTube,
+        ):
+            try:
+                results = await wavelink.Playable.search(query, source=source)
+                if results:
+                    log.info("Music search matched source=%s query=%r", source, query)
+                    return results
+            except wavelink.LavalinkLoadException as exc:
+                errors.append(f"{source}: {exc}")
+                log.warning("Music search source failed source=%s query=%r: %s", source, query, exc)
+        if errors:
+            raise wavelink.LavalinkLoadException("No configured music source could load this search.")
+        return []
+
     @commands.Cog.listener()
     async def on_wavelink_node_ready(self, payload: wavelink.NodeReadyEventPayload):
         log.info("Lavalink node ready: %s | resumed=%s", payload.node.identifier, payload.resumed)
@@ -153,9 +176,18 @@ class MusicCog(commands.Cog):
         await interaction.response.defer(thinking=True)
         try:
             player = await self._connect_member_channel(interaction)
-            results = await wavelink.Playable.search(query)
+            try:
+                results = await self.search_tracks(query)
+            except wavelink.LavalinkLoadException:
+                return await interaction.followup.send(
+                    "I couldn't load that song from SoundCloud, YouTube Music, or YouTube. Try a different song name.",
+                    ephemeral=True,
+                )
             if not results:
-                return await interaction.followup.send("I couldn't find any playable tracks. Try another search or URL.", ephemeral=True)
+                return await interaction.followup.send(
+                    "I couldn't find that song on SoundCloud, YouTube Music, or YouTube. Check the spelling and try again.",
+                    ephemeral=True,
+                )
             if isinstance(results, wavelink.Playlist):
                 tracks = list(results.tracks)
                 playlist_name = results.name or "Playlist"
