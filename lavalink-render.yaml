@@ -11,4 +11,4 @@ services:
       - key: LAVALINK_SERVER_PASSWORD
         generateValue: true
       - key: JAVA_TOOL_OPTIONS
-        value: "-Xms64M -Xmx320M -XX:MaxDirectMemorySize=64M"
+        value: "-Xms64M -Xmx256M -XX:MaxDirectMemorySize=64M -XX:MaxMetaspaceSize=128M"
