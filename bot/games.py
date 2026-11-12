@@ -51,26 +51,28 @@ def _embed(row):
     e.add_field(name=f"Players ({len(row.players)}/{MAX[row.game_type]})",value=names or "No players",inline=False)
     e.add_field(name="Status",value=row.status.title())
     if row.status=="lobby": e.description=f"<@{row.host_id}> created this lobby. Join, then the host starts it."
-    elif row.game_type=="dungeon": e.description=f"Forest Guardian HP: {s.get('boss_hp',100)}. Use /game attack."
-    elif row.game_type=="spy": e.description="Share clues, discuss, then vote using /game clue and /game vote. Roles are sent by DM."
-    elif row.game_type=="escape": e.description=f"Room {s.get('room',1)}/3: {s.get('riddle')}. Submit with /game solve."
-    elif row.game_type=="treasure": e.description=f"Expedition {s.get('round',0)}/5 • Treasures found: {s.get('finds',0)}. Use /game explore."
+    elif row.game_type=="dungeon": e.description=f"Forest Guardian HP: {s.get('boss_hp',100)}. Use `/dungeon attack`."
+    elif row.game_type=="spy": e.description="Share clues, discuss, then vote using `/spy clue` and `/spy vote`. Roles are sent by DM."
+    elif row.game_type=="escape": e.description=f"Room {s.get('room',1)}/3: {s.get('riddle')}. Submit with `/escape solve`."
+    elif row.game_type=="treasure": e.description=f"Expedition {s.get('round',0)}/5 • Treasures found: {s.get('finds',0)}. Use `/treasure explore`."
     elif row.game_type=="chess":
         board=chess.Board(s.get("fen",chess.STARTING_FEN))
         e.description=f"White: <@{s.get('white')}> • Black: <@{s.get('black')}>\n```\n{board.unicode(borders=True, empty_square='·')}\n```\n"+("Choose a piece, choose its destination, then press **Confirm move**." if row.status=="active" else "Start the match to play.")
-    elif row.game_type=="connect4": e.description=f"🔴 <@{s.get('red')}> • 🟡 <@{s.get('yellow')}>\n{_board4(s.get('board',[[0]*7 for _ in range(6)]))}\nUse /game move with a column from 1 to 7."
+    elif row.game_type=="connect4": e.description=f"🔴 <@{s.get('red')}> • 🟡 <@{s.get('yellow')}>\n{_board4(s.get('board',[[0]*7 for _ in range(6)]))}\nUse the column buttons below to drop a piece."
     return e
 
 class LobbyView(discord.ui.View):
     def __init__(self,cog,gid): super().__init__(timeout=300);self.cog=cog;self.gid=gid
     @discord.ui.button(label="Join Game",emoji="🎮",style=discord.ButtonStyle.success)
     async def join(self,i: discord.Interaction,b: discord.ui.Button):
+        await i.response.defer(ephemeral=True,thinking=True)
         msg=await self.cog._join(self.gid,i.user.id)
-        await i.response.send_message(msg,ephemeral=True);await self.cog.refresh(i.message,self.gid)
+        await i.followup.send(msg,ephemeral=True);await self.cog.refresh(i.message,self.gid)
     @discord.ui.button(label="Start Game",emoji="▶️",style=discord.ButtonStyle.primary)
     async def start(self,i: discord.Interaction,b: discord.ui.Button):
+        await i.response.defer(ephemeral=True,thinking=True)
         msg=await self.cog._start(self.gid,i.user.id)
-        await i.response.send_message(msg,ephemeral=True);await self.cog.refresh(i.message,self.gid)
+        await i.followup.send(msg,ephemeral=True);await self.cog.refresh(i.message,self.gid)
 
 class ConnectFourView(discord.ui.View):
     def __init__(self,cog,gid):
@@ -80,8 +82,9 @@ class ConnectFourView(discord.ui.View):
             b.callback=self.drop;self.add_item(b)
     async def drop(self,i: discord.Interaction):
         col=i.data["custom_id"].rsplit(":",1)[1]
+        await i.response.defer(ephemeral=True,thinking=True)
         msg=await self.cog._move(self.gid,i.guild_id,i.user.id,col)
-        await i.response.send_message(msg,ephemeral=True);await self.cog.refresh(i.message,self.gid)
+        await i.followup.send(msg,ephemeral=True);await self.cog.refresh(i.message,self.gid)
 
 class ChessBoardView(discord.ui.View):
     """Interactive chess UI: select a piece, destination, then confirm."""
@@ -137,16 +140,17 @@ class ChessBoardView(discord.ui.View):
             async def do_confirm(i):
                 if i.user.id!=current_uid:
                     return await i.response.send_message("It is not your turn.",ephemeral=True)
+                await i.response.defer()
                 result=await self.cog.move_logic(self.gid,i.guild_id,i.user.id,self.selected_uci)
                 if result.startswith(("Active match/player not found","It is not your turn","Illegal move")):
-                    return await i.response.send_message(result,ephemeral=True)
+                    return await i.followup.send(result,ephemeral=True)
                 fresh=await self.cog.db(self.cog.getrow,self.gid)
                 if fresh:
                     self.row=fresh;self.selected_from=None;self.selected_uci=None;self.page=0
                     self._build()
-                    await i.response.edit_message(content=result,embed=_embed(fresh),view=self if fresh.status=="active" else None)
+                    await i.edit_original_response(content=result,embed=_embed(fresh),view=self if fresh.status=="active" else None)
                 else:
-                    await i.response.edit_message(content=result,embed=None,view=None)
+                    await i.edit_original_response(content=result,embed=None,view=None)
             async def do_cancel(i):
                 self.selected_from=None;self.selected_uci=None;self.page=0;self._build()
                 await i.response.edit_message(embed=_embed(self.row),view=self)
@@ -221,12 +225,14 @@ class GamesCog(commands.Cog):
         await self.create_for(i,"treasure")
 
     async def leaderboard_for(self,i: discord.Interaction,kind:str):
+        if not i.guild_id:return await i.response.send_message("Use game leaderboards inside a server.",ephemeral=True)
+        await i.response.defer(ephemeral=True,thinking=True)
         def read():
             with SessionLocal() as db:
                 return db.query(GameStat).filter_by(guild_id=i.guild_id,game_type=kind).order_by(GameStat.wins.desc(),GameStat.xp.desc()).limit(10).all()
         rows=await self.db(read)
         lines=[f"{n}. <@{x.user_id}> — {x.wins} wins / {x.played} played / {x.xp} XP" for n,x in enumerate(rows,1)]
-        await i.response.send_message(embed=discord.Embed(title=f"WoodsClub {kind.title()} Leaderboard",description="\n".join(lines) or "No results yet.",color=0xD6AD55),ephemeral=True)
+        await i.followup.send(embed=discord.Embed(title=f"WoodsClub {kind.title()} Leaderboard",description="\n".join(lines) or "No results yet.",color=0xD6AD55),ephemeral=True)
     async def leaderboard_chess(self,i: discord.Interaction): await self.leaderboard_for(i,"chess")
     async def leaderboard_connect4(self,i: discord.Interaction): await self.leaderboard_for(i,"connect4")
     async def leaderboard_dungeon(self,i: discord.Interaction): await self.leaderboard_for(i,"dungeon")
@@ -274,9 +280,14 @@ class GamesCog(commands.Cog):
             row=await self.db(self.getrow,gid)
             if row:await msg.edit(embed=_embed(row),view=LobbyView(self,gid) if row.status=="lobby" else ChessBoardView(self,gid,row) if row.game_type=="chess" and row.status=="active" else ConnectFourView(self,gid) if row.game_type=="connect4" and row.status=="active" else None)
         except (discord.NotFound,discord.Forbidden,discord.HTTPException):pass
-    async def join(self,i: discord.Interaction,gid:int):await i.response.send_message(await self._join(gid,i.user.id),ephemeral=True)
+    async def join(self,i: discord.Interaction,gid:int):
+        if not i.guild_id:return await i.response.send_message("Use game commands inside a server.",ephemeral=True)
+        await i.response.defer(ephemeral=True,thinking=True)
+        await i.followup.send(await self._join(gid,i.user.id),ephemeral=True)
     async def start(self,i: discord.Interaction,gid:int):
-        msg=await self._start(gid,i.user.id);await i.response.send_message(msg,ephemeral=True)
+        if not i.guild_id:return await i.response.send_message("Use game commands inside a server.",ephemeral=True)
+        await i.response.defer(ephemeral=True,thinking=True)
+        msg=await self._start(gid,i.user.id);await i.followup.send(msg,ephemeral=True)
         row=await self.db(self.getrow,gid)
         if row and row.state.get("message_id"):
             try:
@@ -287,14 +298,18 @@ class GamesCog(commands.Cog):
         r=db.get(GameSession,gid)
         return r if r and r.guild_id==guild and r.status=="active" and (kind is None or r.game_type==kind) else None
     async def role(self,i: discord.Interaction,gid:int):
+        if not i.guild_id:return await i.response.send_message("Use game commands inside a server.",ephemeral=True)
+        await i.response.defer(ephemeral=True,thinking=True)
         def op():
             with SessionLocal() as db:
                 r=self.active(db,gid,i.guild_id,"spy")
                 if not r or i.user.id not in r.players:return "Active Spy game/player not found."
                 s=r.state or {}
                 return "You are the SPY. Blend in and try to identify the secret word." if i.user.id==s.get("spy") else "Your secret word is: "+str(s.get("word","unknown"))
-        await i.response.send_message(await self.db(op),ephemeral=True)
+        await i.followup.send(await self.db(op),ephemeral=True)
     async def attack(self,i: discord.Interaction,gid:int):
+        if not i.guild_id:return await i.response.send_message("Use game commands inside a server.",ephemeral=True)
+        await i.response.defer(ephemeral=True,thinking=True)
         def op():
             with SessionLocal() as db:
                 r=self.active(db,gid,i.guild_id,"dungeon")
@@ -308,9 +323,11 @@ class GamesCog(commands.Cog):
                 else:r.state=s
                 db.commit();return {"damage":damage,"incoming":incoming,"hp":hp[str(i.user.id)],"boss":s["boss_hp"],"done":r.status=="finished"}
         r=await self.db(op)
-        if r.get("error"):return await i.response.send_message(r["error"],ephemeral=True)
-        await i.response.send_message(f"You dealt {r['damage']} damage and took {r['incoming']}. Your HP: {r['hp']} • Boss HP: {r['boss']}. "+("Raid finished!" if r["done"] else ""),ephemeral=True)
+        if r.get("error"):return await i.followup.send(r["error"],ephemeral=True)
+        await i.followup.send(f"You dealt {r['damage']} damage and took {r['incoming']}. Your HP: {r['hp']} • Boss HP: {r['boss']}. "+("Raid finished!" if r["done"] else ""),ephemeral=True)
     async def clue(self,i: discord.Interaction,gid:int,clue:str):
+        if not i.guild_id:return await i.response.send_message("Use game commands inside a server.",ephemeral=True)
+        await i.response.defer(ephemeral=True,thinking=True)
         def op():
             with SessionLocal() as db:
                 r=self.active(db,gid,i.guild_id,"spy")
@@ -320,10 +337,12 @@ class GamesCog(commands.Cog):
                 if str(i.user.id) in clues:return "You already submitted a clue."
                 clues[str(i.user.id)]=clue[:80];s["clues"]=clues;r.state=s;db.commit();return "Clue submitted."
         result=await self.db(op)
-        await i.response.send_message(result,ephemeral=True)
+        await i.followup.send(result,ephemeral=True)
         if result=="Clue submitted." and i.channel:
             await i.channel.send(f"🗣️ {i.user.mention}: {clue[:80]}", allowed_mentions=discord.AllowedMentions.none())
     async def vote(self,i: discord.Interaction,gid:int,target:discord.Member):
+        if not i.guild_id:return await i.response.send_message("Use game commands inside a server.",ephemeral=True)
+        await i.response.defer(ephemeral=True,thinking=True)
         def op():
             with SessionLocal() as db:
                 r=self.active(db,gid,i.guild_id,"spy")
@@ -338,9 +357,11 @@ class GamesCog(commands.Cog):
                     _finish(db,r,winners);result=f"Spy was <@{spy}>. Secret word: {s['word']}."
                 r.state=s;db.commit();return {"count":len(votes),"total":len(r.players),"result":result}
         r=await self.db(op)
-        if r.get("error"):return await i.response.send_message(r["error"],ephemeral=True)
-        await i.response.send_message(f"Vote recorded ({r['count']}/{r['total']}). "+(r["result"] or ""),ephemeral=True)
+        if r.get("error"):return await i.followup.send(r["error"],ephemeral=True)
+        await i.followup.send(f"Vote recorded ({r['count']}/{r['total']}). "+(r["result"] or ""),ephemeral=True)
     async def solve(self,i: discord.Interaction,gid:int,answer:str):
+        if not i.guild_id:return await i.response.send_message("Use game commands inside a server.",ephemeral=True)
+        await i.response.defer(ephemeral=True,thinking=True)
         def op():
             with SessionLocal() as db:
                 r=self.active(db,gid,i.guild_id,"escape")
@@ -351,8 +372,10 @@ class GamesCog(commands.Cog):
                 else:
                     q,a=random.choice([x for x in RIDDLES if x[1]!=s["answer"]]);s.update(room=s["room"]+1,riddle=q,answer=a,hints=0);r.state=s;msg=f"Room cleared! Next room: {s['room']}/3."
                 db.commit();return {"message":msg}
-        r=await self.db(op);await i.response.send_message(r.get("error") or r["message"],ephemeral=True)
+        r=await self.db(op);await i.followup.send(r.get("error") or r["message"],ephemeral=True)
     async def hint(self,i: discord.Interaction,gid:int):
+        if not i.guild_id:return await i.response.send_message("Use game commands inside a server.",ephemeral=True)
+        await i.response.defer(ephemeral=True,thinking=True)
         def op():
             with SessionLocal() as db:
                 r=self.active(db,gid,i.guild_id,"escape")
@@ -360,8 +383,10 @@ class GamesCog(commands.Cog):
                 s=dict(r.state)
                 if s.get("hints"):return {"error":"Your team already used this room's hint."}
                 s["hints"]=1;r.state=s;db.commit();return {"hint":s["answer"][0].upper()+"…"}
-        r=await self.db(op);await i.response.send_message(r.get("error") or "Hint: "+r["hint"],ephemeral=True)
+        r=await self.db(op);await i.followup.send(r.get("error") or "Hint: "+r["hint"],ephemeral=True)
     async def explore(self,i: discord.Interaction,gid:int):
+        if not i.guild_id:return await i.response.send_message("Use game commands inside a server.",ephemeral=True)
+        await i.response.defer(ephemeral=True,thinking=True)
         def op():
             with SessionLocal() as db:
                 r=self.active(db,gid,i.guild_id,"treasure")
@@ -374,7 +399,7 @@ class GamesCog(commands.Cog):
                     else:_finish(db,r,[]);msg+=" Expedition failed."
                 else:r.state=s
                 db.commit();return {"message":msg}
-        r=await self.db(op);await i.response.send_message(r.get("error") or r["message"],ephemeral=True)
+        r=await self.db(op);await i.followup.send(r.get("error") or r["message"],ephemeral=True)
     async def _move(self,gid,guild,uid,move):
         return await self.move_logic(gid,guild,uid,move)
     async def move_logic(self,gid,guild,uid,move):
@@ -419,8 +444,10 @@ class GamesCog(commands.Cog):
                 db.commit();return {"message":msg}
         r=await self.db(op);return r.get("error") or r["message"]
     async def move(self,i: discord.Interaction,gid:int,move:str):
+        if not i.guild_id:return await i.response.send_message("Use game commands inside a server.",ephemeral=True)
+        await i.response.defer(ephemeral=True,thinking=True)
         msg=await self.move_logic(gid,i.guild_id,i.user.id,move)
-        await i.response.send_message(msg,ephemeral=True)
+        await i.followup.send(msg,ephemeral=True)
         row=await self.db(self.getrow,gid)
         if row and row.state.get("message_id"):
             try:
@@ -428,10 +455,12 @@ class GamesCog(commands.Cog):
                 await self.refresh(game_message,gid)
             except (discord.NotFound,discord.Forbidden,discord.HTTPException):pass
     async def board(self,i: discord.Interaction,gid:int):
+        if not i.guild_id:return await i.response.send_message("Use game commands inside a server.",ephemeral=True)
+        await i.response.defer(ephemeral=True,thinking=True)
         row=await self.db(self.getrow,gid)
-        if not row or row.guild_id!=i.guild_id:return await i.response.send_message("Game not found.",ephemeral=True)
+        if not row or row.guild_id!=i.guild_id:return await i.followup.send("Game not found.",ephemeral=True)
         view=ChessBoardView(self,gid,row) if row.game_type=="chess" and row.status=="active" else ConnectFourView(self,gid) if row.game_type=="connect4" and row.status=="active" else None
-        await i.response.send_message(embed=_embed(row),view=view,ephemeral=True)
+        await i.followup.send(embed=_embed(row),view=view,ephemeral=True)
 
 async def setup(bot):
     await bot.add_cog(GamesCog(bot))
