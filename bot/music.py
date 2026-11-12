@@ -60,9 +60,8 @@ class MusicControls(discord.ui.View):
         player = await self._get_player(interaction)
         if not player:
             return
-        await player.stop()
-        await self.cog.play_next(self.guild_id, player)
-        await interaction.response.send_message("Skipped the current track.", ephemeral=True)
+        await player.skip()
+        await interaction.response.send_message("Skipped the current track. The next queued song will start automatically.", ephemeral=True)
 
     @discord.ui.button(label="Stop", emoji="⏹️", style=discord.ButtonStyle.danger)
     async def stop(self, interaction: discord.Interaction, button: discord.ui.Button):
@@ -70,10 +69,19 @@ class MusicControls(discord.ui.View):
         if not player:
             return
         self.cog.queues[self.guild_id].clear()
+        self.cog.cancel_idle_disconnect(self.guild_id)
         self.cog.loop_modes[self.guild_id] = "off"
+        self.cog.autoplay_enabled[self.guild_id] = False
+        player.autoplay = wavelink.AutoPlayMode.disabled
         await player.stop()
-        await player.disconnect()
-        await interaction.response.send_message("Music stopped and WoodsClub left the voice channel.", ephemeral=True)
+        staying = self.guild_id in self.cog.twenty_four_seven
+        if not staying:
+            await player.disconnect()
+        await interaction.response.send_message(
+            "Music stopped and the queue was cleared."
+            + (" 24/7 mode keeps me connected." if staying else " WoodsClub left the voice channel."),
+            ephemeral=True,
+        )
 
 
 class MusicCog(commands.Cog):
@@ -87,6 +95,7 @@ class MusicCog(commands.Cog):
         self.idle_tasks: dict[int, asyncio.Task] = {}
         self._247_file = Path(__file__).resolve().parent.parent / "data" / "music_247.json"
         self.twenty_four_seven: dict[int, int] = self._load_247_settings()
+        self._restore_task: asyncio.Task | None = None
 
     def _load_247_settings(self) -> dict[int, int]:
         try:
@@ -98,13 +107,21 @@ class MusicCog(commands.Cog):
             log.exception("Could not load saved 24/7 music settings")
             return {}
 
-    def _save_247_settings(self) -> None:
+    def _save_247_settings(self) -> bool:
+        temporary_file = self._247_file.with_suffix(".json.tmp")
         try:
             self._247_file.parent.mkdir(parents=True, exist_ok=True)
             data = {str(guild_id): channel_id for guild_id, channel_id in self.twenty_four_seven.items()}
-            self._247_file.write_text(json.dumps(data, indent=2), encoding="utf-8")
+            temporary_file.write_text(json.dumps(data, indent=2), encoding="utf-8")
+            temporary_file.replace(self._247_file)
+            return True
         except Exception:
             log.exception("Could not save 24/7 music settings")
+            try:
+                temporary_file.unlink(missing_ok=True)
+            except OSError:
+                log.warning("Could not remove temporary 24/7 settings file")
+            return False
 
     @staticmethod
     def get_player(guild: discord.Guild) -> wavelink.Player | None:
@@ -123,6 +140,12 @@ class MusicCog(commands.Cog):
             player = await channel.connect(cls=wavelink.Player, self_deaf=True)
         elif player.channel and player.channel.id != channel.id:
             await player.move_to(channel)
+        if interaction.guild.id in self.twenty_four_seven and self.twenty_four_seven[interaction.guild.id] != channel.id:
+            previous_channel_id = self.twenty_four_seven[interaction.guild.id]
+            self.twenty_four_seven[interaction.guild.id] = channel.id
+            if not self._save_247_settings():
+                self.twenty_four_seven[interaction.guild.id] = previous_channel_id
+                log.error("24/7 channel moved but the new channel ID could not be persisted guild=%s", interaction.guild.id)
         return player
 
     async def _require_player(self, interaction: discord.Interaction) -> wavelink.Player:
@@ -172,16 +195,18 @@ class MusicCog(commands.Cog):
             leave_when_idle(), name=f"woodsclub-music-idle-{guild_id}"
         )
 
-    async def play_next(self, guild_id: int, player: wavelink.Player) -> None:
-        async with self.locks[guild_id]:
-            if player.playing or player.paused:
-                return
-            queue = self.queues[guild_id]
-            if queue:
+    async def _play_next_queued(self, guild_id: int, player: wavelink.Player) -> None:
+        queue = self.queues[guild_id]
+        while queue:
+            track = queue.popleft()
+            try:
                 self.cancel_idle_disconnect(guild_id)
-                await player.play(queue.popleft())
-            elif not self.autoplay_enabled[guild_id] and guild_id not in self.twenty_four_seven:
-                self.schedule_idle_disconnect(guild_id, player)
+                await player.play(track)
+                return
+            except Exception:
+                log.exception("Queued track failed to start; trying the next track guild=%s title=%r", guild_id, getattr(track, "title", "unknown"))
+        if not self.autoplay_enabled[guild_id] and guild_id not in self.twenty_four_seven:
+            self.schedule_idle_disconnect(guild_id, player)
 
     async def search_tracks(self, query: str):
         """Search supported sources in order, avoiding a YouTube-only default."""
@@ -199,35 +224,54 @@ class MusicCog(commands.Cog):
                 if results:
                     log.info("Music search matched source=%s query=%r", source, query)
                     return results
-            except wavelink.LavalinkLoadException as exc:
+            except Exception as exc:
                 errors.append(f"{source}: {exc}")
-                log.warning("Music search source failed source=%s query=%r: %s", source, query, exc)
+                log.warning("Music search source failed; trying fallback source=%s query=%r: %s", source, query, exc)
         if errors:
-            raise wavelink.LavalinkLoadException("No configured music source could load this search.")
+            raise wavelink.LavalinkLoadException("All configured music search sources failed.")
         return []
+
+    @commands.Cog.listener()
+    async def _restore_247_connections(self) -> None:
+        await self.bot.wait_until_ready()
+        for guild_id, channel_id in list(self.twenty_four_seven.items()):
+            guild = self.bot.get_guild(guild_id)
+            if not guild:
+                log.warning("Cannot restore 24/7 voice connection: guild is not cached guild=%s", guild_id)
+                continue
+            for attempt in range(1, 4):
+                if self.get_player(guild):
+                    break
+                try:
+                    channel = guild.get_channel(channel_id)
+                    if channel is None:
+                        channel = await self.bot.fetch_channel(channel_id)
+                    if not isinstance(channel, (discord.VoiceChannel, discord.StageChannel)):
+                        log.warning("Saved 24/7 channel is unavailable guild=%s channel=%s", guild_id, channel_id)
+                        break
+                    await channel.connect(cls=wavelink.Player, self_deaf=True)
+                    log.info("Restored 24/7 voice connection guild=%s channel=%s", guild_id, channel_id)
+                    break
+                except Exception:
+                    log.exception("24/7 reconnect attempt %s/3 failed guild=%s", attempt, guild_id)
+                    if attempt < 3:
+                        await asyncio.sleep(5 * attempt)
 
     @commands.Cog.listener()
     async def on_wavelink_node_ready(self, payload: wavelink.NodeReadyEventPayload):
         log.info("Lavalink node ready: %s | resumed=%s", payload.node.identifier, payload.resumed)
-        for guild_id, channel_id in list(self.twenty_four_seven.items()):
-            guild = self.bot.get_guild(guild_id)
-            if not guild or self.get_player(guild):
-                continue
-            try:
-                channel = guild.get_channel(channel_id)
-                if channel is None:
-                    channel = await self.bot.fetch_channel(channel_id)
-                if not isinstance(channel, (discord.VoiceChannel, discord.StageChannel)):
-                    log.warning("Saved 24/7 channel is unavailable guild=%s channel=%s", guild_id, channel_id)
-                    continue
-                await channel.connect(cls=wavelink.Player, self_deaf=True)
-                log.info("Restored 24/7 voice connection guild=%s channel=%s", guild_id, channel_id)
-            except Exception:
-                log.exception("Could not restore 24/7 voice connection guild=%s", guild_id)
+        if not self.twenty_four_seven:
+            return
+        if self._restore_task and not self._restore_task.done():
+            return
+        self._restore_task = asyncio.create_task(
+            self._restore_247_connections(), name="woodsclub-restore-247"
+        )
 
     @commands.Cog.listener()
     async def on_wavelink_track_end(self, payload: wavelink.TrackEndEventPayload):
-        if str(payload.reason).lower() != "finished":
+        reason = str(payload.reason).lower().rsplit(".", 1)[-1].replace("_", "")
+        if reason not in {"finished", "stopped", "loadfailed"}:
             return
         player = payload.player
         if not player or not player.guild:
@@ -235,20 +279,39 @@ class MusicCog(commands.Cog):
         guild_id = player.guild.id
         async with self.locks[guild_id]:
             mode = self.loop_modes[guild_id]
-            if mode == "track" and payload.track:
-                await player.play(payload.track)
+            if reason == "finished" and mode == "track" and payload.track:
+                try:
+                    await player.play(payload.track)
+                except Exception:
+                    log.exception("Could not repeat current track guild=%s", guild_id)
+                    await self._play_next_queued(guild_id, player)
                 return
-            if mode == "queue" and payload.track:
+            if reason == "finished" and mode == "queue" and payload.track:
                 self.queues[guild_id].append(payload.track)
-            if not player.playing and not player.paused and self.queues[guild_id]:
-                self.cancel_idle_disconnect(guild_id)
-                await player.play(self.queues[guild_id].popleft())
-            elif (
-                not self.queues[guild_id]
-                and not self.autoplay_enabled[guild_id]
-                and guild_id not in self.twenty_four_seven
-            ):
-                self.schedule_idle_disconnect(guild_id, player)
+            # Do not gate on player.playing here: Wavelink documents that its
+            # cached value can remain true immediately after skip/stop.
+            await self._play_next_queued(guild_id, player)
+
+    @commands.Cog.listener()
+    async def on_wavelink_track_exception(self, payload: wavelink.TrackExceptionEventPayload):
+        track = getattr(payload, "track", None)
+        log.warning(
+            "Lavalink track exception guild=%s title=%r error=%s",
+            getattr(getattr(payload, "player", None), "guild", None) and payload.player.guild.id,
+            getattr(track, "title", "unknown"),
+            getattr(getattr(payload, "exception", None), "message", "unknown"),
+        )
+
+    @commands.Cog.listener()
+    async def on_wavelink_track_stuck(self, payload: wavelink.TrackStuckEventPayload):
+        player = payload.player
+        if not player or not player.guild:
+            return
+        log.warning("Lavalink track stuck guild=%s title=%r", player.guild.id, getattr(payload.track, "title", "unknown"))
+        try:
+            await player.skip()
+        except Exception:
+            log.exception("Could not skip stuck track guild=%s", player.guild.id)
 
     @app_commands.command(name="play", description="Play a song or add it to the server music queue")
     @app_commands.describe(query="Song name, YouTube/SoundCloud URL, or playlist URL")
@@ -339,9 +402,8 @@ class MusicCog(commands.Cog):
             player = await self._require_player(interaction)
             if not player.current:
                 return await interaction.response.send_message("Nothing is playing.", ephemeral=True)
-            await player.stop()
-            await self.play_next(interaction.guild.id, player)
-            await interaction.response.send_message("⏭️ Skipped the current track.")
+            await player.skip()
+            await interaction.response.send_message("⏭️ Skipped the current track. The next queued song will start automatically.")
         except RuntimeError as exc:
             await interaction.response.send_message(str(exc), ephemeral=True)
 
@@ -354,6 +416,7 @@ class MusicCog(commands.Cog):
             self.cancel_idle_disconnect(interaction.guild.id)
             self.loop_modes[interaction.guild.id] = "off"
             self.autoplay_enabled[interaction.guild.id] = False
+            player.autoplay = wavelink.AutoPlayMode.disabled
             await player.stop()
             if interaction.guild.id not in self.twenty_four_seven:
                 await player.disconnect()
@@ -444,15 +507,19 @@ class MusicCog(commands.Cog):
             player = await self._require_player(interaction)
             guild_id = interaction.guild.id
             if guild_id in self.twenty_four_seven:
-                self.twenty_four_seven.pop(guild_id, None)
-                self._save_247_settings()
+                previous_channel_id = self.twenty_four_seven.pop(guild_id)
+                if not self._save_247_settings():
+                    self.twenty_four_seven[guild_id] = previous_channel_id
+                    return await interaction.response.send_message("I couldn't save that setting, so 24/7 mode remains enabled.", ephemeral=True)
                 if not player.playing and not player.paused and not self.queues[guild_id] and not self.autoplay_enabled[guild_id]:
                     self.schedule_idle_disconnect(guild_id, player)
                 await interaction.response.send_message("🌙 24/7 mode disabled. I'll leave after 30 seconds if the queue stays empty.")
             else:
                 self.cancel_idle_disconnect(guild_id)
                 self.twenty_four_seven[guild_id] = player.channel.id
-                self._save_247_settings()
+                if not self._save_247_settings():
+                    self.twenty_four_seven.pop(guild_id, None)
+                    return await interaction.response.send_message("I couldn't save the 24/7 setting. Please check bot storage permissions and try again.", ephemeral=True)
                 await interaction.response.send_message(f"♾️ 24/7 mode enabled. I'll stay connected to **{player.channel.name}**, even when the queue is empty.")
         except RuntimeError as exc:
             await interaction.response.send_message(str(exc), ephemeral=True)
