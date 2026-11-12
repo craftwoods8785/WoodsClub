@@ -244,8 +244,8 @@ class GiveawayClaimPanelView(discord.ui.View):
             if not saved:
                 await channel.delete(reason="Giveaway claim could not be saved")
                 return await interaction.followup.send("❌ The claim could not be saved. Please try again.", ephemeral=True)
-        except discord.HTTPException:
-            log.exception("Could not post giveaway claim ticket message claim=%s", result["claim_id"])
+        except Exception:
+            log.exception("Could not finalize giveaway claim ticket claim=%s", result["claim_id"])
             await asyncio.to_thread(_fail_open, result["claim_id"])
             try:
                 await channel.delete(reason="Giveaway claim setup failed")
