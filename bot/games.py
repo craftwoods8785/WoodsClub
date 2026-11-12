@@ -112,7 +112,7 @@ class GamesCog(commands.Cog):
         if kind not in MAX:return await i.response.send_message("Choose dungeon, spy, escape, treasure, chess or connect4.",ephemeral=True)
         r=await self.db(self.create_db,i.guild.id,i.channel.id,i.user.id,kind,opponent.id if opponent else None)
         if r.get("error"):return await i.response.send_message(r["error"],ephemeral=True)
-        row=await self.getrow(r["id"]);await i.response.send_message(embed=_embed(row),view=LobbyView(self,r["id"]))
+        row=await self.db(self.getrow,r["id"]);await i.response.send_message(embed=_embed(row),view=LobbyView(self,r["id"]))
         msg=await i.original_response();await self.db(self.setmsg,r["id"],msg.id)
     def setmsg(self,gid,mid):
         with SessionLocal() as db:
