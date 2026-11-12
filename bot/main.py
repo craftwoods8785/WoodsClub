@@ -593,6 +593,9 @@ class WoodsBot(commands.Bot):
         from bot.games import setup as setup_games
         await setup_games(self)
 
+        from bot.giveaway_claims import setup as setup_giveaway_claims
+        setup_giveaway_claims(self)
+
         # Secret owner-only RPG administration. Prefix commands only; no slash command.
         @self.group(name="rpg", invoke_without_command=True, hidden=True)
         async def _secret_rpg(ctx):
