@@ -1,0 +1,296 @@
+import asyncio
+import logging
+import re
+from datetime import datetime, timezone, timedelta
+
+import discord
+from sqlalchemy.exc import IntegrityError
+
+from database.core import SessionLocal
+from database.models import Giveaway, GiveawayClaim, ServerConfig
+
+log = logging.getLogger("woodsclub.giveaway_claims")
+PANEL_CUSTOM_ID = "woodsclub:giveaway-claim:open"
+
+
+def _settings(guild_id):
+    with SessionLocal() as db:
+        config = db.get(ServerConfig, int(guild_id))
+        data = dict((config.custom_data or {}).get("giveaway_claim", {})) if config else {}
+        return data
+
+
+def _is_claim_staff(member, role_ids):
+    if not isinstance(member, discord.Member):
+        return False
+    perms = member.guild_permissions
+    if perms.administrator or perms.manage_guild:
+        return True
+    return any(int(role.id) in role_ids for role in member.roles)
+
+
+def _reserve_claim(guild_id, user_id):
+    now = datetime.now(timezone.utc)
+    cutoff = now - timedelta(hours=48)
+    with SessionLocal() as db:
+        config = db.get(ServerConfig, int(guild_id))
+        if not config:
+            return {"error": "Giveaway claims are not configured for this server."}
+        settings = dict((config.custom_data or {}).get("giveaway_claim", {}))
+        if not str(settings.get("channel_id") or "").isdigit():
+            return {"error": "The giveaway claim channel has not been configured yet."}
+
+        pending = db.query(GiveawayClaim).filter(
+            GiveawayClaim.guild_id == int(guild_id),
+            GiveawayClaim.user_id == int(user_id),
+            GiveawayClaim.status.in_(["opening", "open"]),
+        ).first()
+        if pending:
+            return {"error": "⏳ You already have a pending giveaway reward. Please continue in your existing claim ticket.", "pending": True}
+
+        recent = db.query(Giveaway).filter(
+            Giveaway.guild_id == int(guild_id),
+            Giveaway.status == "ended",
+            Giveaway.ends_at >= cutoff,
+            Giveaway.ends_at <= now,
+        ).order_by(Giveaway.ends_at.desc()).all()
+
+        eligible = []
+        for giveaway in recent:
+            winner_ids = giveaway.winner_ids or []
+            if int(user_id) not in {int(value) for value in winner_ids}:
+                continue
+            existing = db.query(GiveawayClaim).filter_by(
+                giveaway_id=giveaway.id, user_id=int(user_id)
+            ).first()
+            if existing and existing.status in {"opening", "open", "rewarded"}:
+                continue
+            eligible.append((giveaway, existing))
+
+        if not eligible:
+            return {"error": "You don't have an unclaimed giveaway reward from the last 48 hours in this server."}
+
+        giveaway, existing = eligible[0]
+        if existing:
+            existing.status = "opening"
+            existing.claimed_at = now
+            existing.rewarded_at = None
+            existing.rewarded_by = None
+            claim = existing
+        else:
+            claim = GiveawayClaim(
+                guild_id=int(guild_id),
+                giveaway_id=int(giveaway.id),
+                user_id=int(user_id),
+                prize=str(giveaway.prize)[:200],
+                status="opening",
+            )
+            db.add(claim)
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            return {"error": "A claim for this giveaway is already being opened. Please try again in a moment."}
+
+        return {
+            "claim_id": int(claim.id),
+            "giveaway_id": int(giveaway.id),
+            "prize": str(giveaway.prize),
+            "channel_id": int(settings["channel_id"]),
+            "support_roles": [int(x) for x in settings.get("support_roles", []) if str(x).isdigit()][:10],
+            "category_id": int(config.ticket_category) if config.ticket_category else None,
+            "title": str(settings.get("title") or "Giveaway Reward Claim")[:256],
+            "message": str(settings.get("message") or "A winner has opened a reward claim. Staff, please verify the winner and deliver the prize.")[:3500],
+        }
+
+
+def _finish_open(claim_id, channel_id):
+    with SessionLocal() as db:
+        row = db.get(GiveawayClaim, int(claim_id))
+        if not row or row.status != "opening":
+            return False
+        row.ticket_channel_id = int(channel_id)
+        row.status = "open"
+        db.commit()
+        return True
+
+
+def _fail_open(claim_id):
+    with SessionLocal() as db:
+        row = db.get(GiveawayClaim, int(claim_id))
+        if row and row.status == "opening":
+            row.status = "failed"
+            db.commit()
+
+
+def _mark_rewarded(claim_id, guild_id, channel_id, staff_id):
+    with SessionLocal() as db:
+        row = db.get(GiveawayClaim, int(claim_id))
+        if not row or row.guild_id != int(guild_id) or row.ticket_channel_id != int(channel_id):
+            return {"error": "This reward claim could not be found."}
+        if row.status == "rewarded":
+            return {"error": "This reward has already been confirmed as given."}
+        if row.status != "open":
+            return {"error": "This claim ticket is not open."}
+        row.status = "rewarded"
+        row.rewarded_at = datetime.now(timezone.utc)
+        row.rewarded_by = int(staff_id)
+        db.commit()
+        return {"ok": True, "user_id": int(row.user_id), "prize": row.prize}
+
+
+class GiveawayClaimPanelView(discord.ui.View):
+    def __init__(self):
+        super().__init__(timeout=None)
+        self.add_item(discord.ui.Button(
+            label="Claim Giveaway Reward",
+            emoji="🎁",
+            style=discord.ButtonStyle.success,
+            custom_id=PANEL_CUSTOM_ID,
+        ))
+        self.children[0].callback = self.claim
+
+    async def claim(self, interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        if not interaction.guild:
+            return await interaction.followup.send("Giveaway rewards can only be claimed inside a server.", ephemeral=True)
+
+        result = await asyncio.to_thread(_reserve_claim, interaction.guild.id, interaction.user.id)
+        if result.get("error"):
+            return await interaction.followup.send(result["error"], ephemeral=True)
+
+        guild = interaction.guild
+        member = interaction.user
+        overwrites = {
+            guild.default_role: discord.PermissionOverwrite(view_channel=False),
+            member: discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True),
+        }
+        if guild.me:
+            overwrites[guild.me] = discord.PermissionOverwrite(
+                view_channel=True, send_messages=True, read_message_history=True,
+                manage_channels=True, manage_messages=True,
+            )
+        staff_roles = []
+        for role_id in result["support_roles"]:
+            role = guild.get_role(role_id)
+            if role:
+                staff_roles.append(role)
+                overwrites[role] = discord.PermissionOverwrite(
+                    view_channel=True, send_messages=True, read_message_history=True,
+                )
+
+        category = guild.get_channel(result["category_id"]) if result["category_id"] else None
+        if not isinstance(category, discord.CategoryChannel):
+            category = None
+        safe_name = re.sub(r"[^a-z0-9-]+", "-", member.display_name.lower()).strip("-")[:18] or "winner"
+        try:
+            channel = await guild.create_text_channel(
+                name=f"claim-{safe_name}"[:90],
+                category=category,
+                overwrites=overwrites,
+                topic=f"WoodsClub giveaway claim | claim:{result['claim_id']} | winner:{member.id}",
+                reason=f"Giveaway reward claim opened by {member}",
+            )
+        except (discord.Forbidden, discord.HTTPException):
+            log.exception("Could not create giveaway claim ticket guild=%s claim=%s", guild.id, result["claim_id"])
+            await asyncio.to_thread(_fail_open, result["claim_id"])
+            return await interaction.followup.send(
+                "❌ I couldn't create your private claim ticket. Please contact server staff.",
+                ephemeral=True,
+            )
+
+        if not await asyncio.to_thread(_finish_open, result["claim_id"], channel.id):
+            await channel.delete(reason="Giveaway claim could not be saved")
+            await interaction.followup.send("❌ The claim could not be saved. Please try again.", ephemeral=True)
+            return
+
+        embed = discord.Embed(
+            title=result["title"],
+            description=result["message"],
+            color=0xD4AF37,
+            timestamp=datetime.now(timezone.utc),
+        )
+        embed.add_field(name="Winner", value=member.mention, inline=True)
+        embed.add_field(name="Prize", value=result["prize"], inline=True)
+        embed.add_field(name="Giveaway", value=f"#{result['giveaway_id']}", inline=True)
+        embed.set_footer(text="WoodsClub • Giveaway Reward Claims")
+        await channel.send(
+            content=" ".join(role.mention for role in staff_roles) or member.mention,
+            embed=embed,
+            view=GiveawayClaimTicketView(result["claim_id"]),
+            allowed_mentions=discord.AllowedMentions(users=[member.id], roles=[r.id for r in staff_roles], everyone=False),
+        )
+        await interaction.followup.send(f"🎁 Your private reward claim ticket is ready: {channel.mention}", ephemeral=True)
+
+
+class GiveawayClaimTicketView(discord.ui.View):
+    def __init__(self, claim_id):
+        super().__init__(timeout=None)
+        self.claim_id = int(claim_id)
+
+    @discord.ui.button(label="Reward Given", emoji="✅", style=discord.ButtonStyle.success, custom_id="woodsclub:giveaway-claim:reward")
+    async def reward_given(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if not interaction.guild or not isinstance(interaction.user, discord.Member):
+            return await interaction.response.send_message("This action is only available to server staff.", ephemeral=True)
+        settings = await asyncio.to_thread(_settings, interaction.guild.id)
+        role_ids = {int(x) for x in settings.get("support_roles", []) if str(x).isdigit()}
+        if not _is_claim_staff(interaction.user, role_ids):
+            return await interaction.response.send_message("You need an authorized support role or Manage Server permission to confirm rewards.", ephemeral=True)
+        await interaction.response.send_message(
+            "⚠️ **Confirm reward delivery**\nHave you actually delivered this giveaway prize to the winner?",
+            view=GiveawayClaimConfirmView(self.claim_id),
+            ephemeral=True,
+        )
+
+
+class GiveawayClaimConfirmView(discord.ui.View):
+    def __init__(self, claim_id):
+        super().__init__(timeout=120)
+        self.claim_id = int(claim_id)
+
+    @discord.ui.button(label="Confirm — Reward Delivered", emoji="🔒", style=discord.ButtonStyle.danger)
+    async def confirm(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if not interaction.guild or not isinstance(interaction.user, discord.Member):
+            return await interaction.response.send_message("This action is only available to server staff.", ephemeral=True)
+        settings = await asyncio.to_thread(_settings, interaction.guild.id)
+        role_ids = {int(x) for x in settings.get("support_roles", []) if str(x).isdigit()}
+        if not _is_claim_staff(interaction.user, role_ids):
+            return await interaction.response.send_message("You are not authorized to confirm this reward.", ephemeral=True)
+        result = await asyncio.to_thread(
+            _mark_rewarded, self.claim_id, interaction.guild.id, interaction.channel_id, interaction.user.id
+        )
+        if result.get("error"):
+            return await interaction.response.send_message(result["error"], ephemeral=True)
+
+        await interaction.response.edit_message(content="✅ Reward delivery confirmed. This claim ticket is now closed.", view=None)
+        channel = interaction.guild.get_channel(interaction.channel_id)
+        if channel:
+            await channel.send(f"✅ {interaction.user.mention} confirmed that **{result['prize']}** was delivered to <@{result['user_id']}>. This ticket is now closed.")
+            overwrites = channel.overwrites
+            winner = interaction.guild.get_member(result["user_id"])
+            if winner:
+                overwrites[winner] = discord.PermissionOverwrite(view_channel=True, send_messages=False, read_message_history=True)
+            for role_id in role_ids:
+                role = interaction.guild.get_role(role_id)
+                if role:
+                    overwrites[role] = discord.PermissionOverwrite(view_channel=True, send_messages=False, read_message_history=True)
+            try:
+                await channel.edit(name=f"rewarded-{self.claim_id}", overwrites=overwrites, reason="Giveaway reward delivered and claim closed")
+            except discord.HTTPException:
+                log.exception("Reward confirmed but claim channel could not be locked claim=%s", self.claim_id)
+
+    @discord.ui.button(label="Cancel", style=discord.ButtonStyle.secondary)
+    async def cancel(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.edit_message(content="Reward confirmation cancelled. The ticket remains open.", view=None)
+
+
+def setup(bot):
+    bot.add_view(GiveawayClaimPanelView())
+    try:
+        with SessionLocal() as db:
+            rows = db.query(GiveawayClaim).filter_by(status="open").all()
+            for row in rows:
+                if row.ticket_channel_id:
+                    bot.add_view(GiveawayClaimTicketView(row.id), message_id=None)
+    except Exception:
+        log.exception("Could not restore persistent giveaway claim controls")
