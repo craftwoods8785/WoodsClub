@@ -68,12 +68,12 @@ class LobbyView(discord.ui.View):
     @discord.ui.button(label="Join Game",emoji="🎮",style=discord.ButtonStyle.success)
     async def join(self,i: discord.Interaction,b: discord.ui.Button):
         await i.response.defer(ephemeral=True,thinking=True)
-        msg=await self.cog._join(self.gid,i.user.id)
+        msg=await self.cog._join(self.gid,i.user.id,i.guild_id)
         await i.followup.send(msg,ephemeral=True);await self.cog.refresh(i.message,self.gid)
     @discord.ui.button(label="Start Game",emoji="▶️",style=discord.ButtonStyle.primary)
     async def start(self,i: discord.Interaction,b: discord.ui.Button):
         await i.response.defer(ephemeral=True,thinking=True)
-        msg=await self.cog._start(self.gid,i.user.id)
+        msg=await self.cog._start(self.gid,i.user.id,i.guild_id)
         await i.followup.send(msg,ephemeral=True);await self.cog.refresh(i.message,self.gid)
 
 class ConnectFourView(discord.ui.View):
@@ -247,22 +247,22 @@ class GamesCog(commands.Cog):
             if row: row.state={**(row.state or {}),"message_id":mid};db.commit()
     def getrow(self,gid):
         with SessionLocal() as db:return db.get(GameSession,gid)
-    async def _join(self,gid,uid):
+    async def _join(self,gid,uid,guild_id=None):
         def op():
             with SessionLocal() as db:
                 r=db.get(GameSession,gid)
-                if not r or r.status!="lobby":return "Lobby is closed."
+                if not r or (guild_id is not None and r.guild_id!=guild_id) or r.status!="lobby":return "Lobby is closed or belongs to another server."
                 if uid in r.players:return "You already joined."
                 if len(r.players)>=MAX[r.game_type]:return "Lobby is full."
                 r.players=list(r.players)+[uid]
                 if r.game_type=="dungeon":r.state={**r.state,"hp":{**r.state.get("hp",{}),str(uid):100}}
                 db.commit();return "Joined the game!"
         return await self.db(op)
-    async def _start(self,gid,uid):
+    async def _start(self,gid,uid,guild_id=None):
         def op():
             with SessionLocal() as db:
                 r=db.get(GameSession,gid)
-                if not r or r.status!="lobby":return {"error":"Lobby is closed."}
+                if not r or (guild_id is not None and r.guild_id!=guild_id) or r.status!="lobby":return {"error":"Lobby is closed or belongs to another server."}
                 if r.host_id!=uid:return {"error":"Only the host can start."}
                 if len(r.players)<MIN[r.game_type]:return {"error":f"Need at least {MIN[r.game_type]} players."}
                 if r.game_type=="spy":
@@ -285,7 +285,7 @@ class GamesCog(commands.Cog):
     async def join(self,i: discord.Interaction,gid:int):
         if not i.guild_id:return await i.response.send_message("Use game commands inside a server.",ephemeral=True)
         await i.response.defer(ephemeral=True,thinking=True)
-        result=await self._join(gid,i.user.id)
+        result=await self._join(gid,i.user.id,i.guild_id)
         await i.followup.send(result,ephemeral=True)
         row=await self.db(self.getrow,gid)
         if row and row.guild_id==i.guild_id and row.state.get("message_id"):
@@ -297,7 +297,7 @@ class GamesCog(commands.Cog):
     async def start(self,i: discord.Interaction,gid:int):
         if not i.guild_id:return await i.response.send_message("Use game commands inside a server.",ephemeral=True)
         await i.response.defer(ephemeral=True,thinking=True)
-        msg=await self._start(gid,i.user.id);await i.followup.send(msg,ephemeral=True)
+        msg=await self._start(gid,i.user.id,i.guild_id);await i.followup.send(msg,ephemeral=True)
         row=await self.db(self.getrow,gid)
         if row and row.state.get("message_id"):
             try:
