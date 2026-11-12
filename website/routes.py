@@ -1116,7 +1116,7 @@ def manage(gid,feature):
                     claim_cfg["channel_id"] = None
 
                 valid_role_ids = {str(x.get("id")) for x in claim_roles}
-                selected_roles = [int(x) for x in request.form.getlist("claim_support_roles") if x in valid_role_ids]
+                selected_roles = [int(x) for x in request.form.getlist("claim_support_roles") if x in valid_role_ids and int(x) != int(gid)]
                 claim_cfg["support_roles"] = selected_roles[:10]
 
                 if is_premium(current_user()["id"]):
