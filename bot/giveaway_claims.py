@@ -142,7 +142,7 @@ def _mark_rewarded(claim_id, guild_id, channel_id, staff_id):
         if not row or row.guild_id != int(guild_id) or row.ticket_channel_id != int(channel_id):
             return {"error": "This reward claim could not be found."}
         if row.status == "rewarded":
-            return {"error": "This reward has already been confirmed as given."}
+            return {"ok": True, "already_rewarded": True, "user_id": int(row.user_id), "prize": row.prize}
         if row.status != "open":
             return {"error": "This claim ticket is not open."}
         row.status = "rewarded"
