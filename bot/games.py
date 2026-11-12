@@ -31,7 +31,9 @@ def _finish(db,row,winners,reason="win"):
     winners=set(map(int,winners))
     for uid in row.players:
         stat=db.get(GameStat,(row.guild_id,int(uid),row.game_type))
-        if stat is None: stat=GameStat(guild_id=row.guild_id,user_id=int(uid),game_type=row.game_type);db.add(stat)
+        if stat is None:
+            stat=GameStat(guild_id=row.guild_id,user_id=int(uid),game_type=row.game_type,played=0,wins=0,losses=0,draws=0,xp=0)
+            db.add(stat)
         stat.played+=1
         if int(uid) in winners:
             stat.wins+=1;stat.xp+=XP[row.game_type]
@@ -283,7 +285,15 @@ class GamesCog(commands.Cog):
     async def join(self,i: discord.Interaction,gid:int):
         if not i.guild_id:return await i.response.send_message("Use game commands inside a server.",ephemeral=True)
         await i.response.defer(ephemeral=True,thinking=True)
-        await i.followup.send(await self._join(gid,i.user.id),ephemeral=True)
+        result=await self._join(gid,i.user.id)
+        await i.followup.send(result,ephemeral=True)
+        row=await self.db(self.getrow,gid)
+        if row and row.guild_id==i.guild_id and row.state.get("message_id"):
+            try:
+                message=await i.channel.fetch_message(row.state["message_id"])
+                await self.refresh(message,gid)
+            except (discord.NotFound,discord.Forbidden,discord.HTTPException):
+                log.warning("Could not refresh lobby after slash join; game=%s",gid)
     async def start(self,i: discord.Interaction,gid:int):
         if not i.guild_id:return await i.response.send_message("Use game commands inside a server.",ephemeral=True)
         await i.response.defer(ephemeral=True,thinking=True)
@@ -352,9 +362,11 @@ class GamesCog(commands.Cog):
                 if len(votes)==len(r.players):
                     counts={}
                     for v in votes.values():counts[v]=counts.get(v,0)+1
-                    caught=max(counts,key=counts.get);spy=s["spy"]
+                    top=max(counts.values());leaders=[player for player,total in counts.items() if total==top]
+                    caught=leaders[0] if len(leaders)==1 else None;spy=s["spy"]
                     winners=[p for p in r.players if p!=spy] if caught==spy else [spy]
-                    _finish(db,r,winners);result=f"Spy was <@{spy}>. Secret word: {s['word']}."
+                    _finish(db,r,winners)
+                    result=f"Spy was <@{spy}>. Secret word: {s['word']}."+( " The vote was tied; the spy escaped." if caught is None else "")
                 r.state=s;db.commit();return {"count":len(votes),"total":len(r.players),"result":result}
         r=await self.db(op)
         if r.get("error"):return await i.followup.send(r["error"],ephemeral=True)
