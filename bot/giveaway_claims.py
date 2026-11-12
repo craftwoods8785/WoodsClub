@@ -7,7 +7,7 @@ import discord
 from sqlalchemy.exc import IntegrityError
 
 from database.core import SessionLocal
-from database.models import Giveaway, GiveawayClaim, ServerConfig
+from database.models import Giveaway, GiveawayClaim, PremiumUser, ServerConfig
 
 log = logging.getLogger("woodsclub.giveaway_claims")
 PANEL_CUSTOM_ID = "woodsclub:giveaway-claim:open"
@@ -37,6 +37,15 @@ def _reserve_claim(guild_id, user_id):
         if not config:
             return {"error": "Giveaway claims are not configured for this server."}
         settings = dict((config.custom_data or {}).get("giveaway_claim", {}))
+        manager_id = settings.get("manager_id")
+        premium = False
+        if str(manager_id or "").isdigit():
+            premium_row = db.get(PremiumUser, int(manager_id))
+            if premium_row and premium_row.expires_at:
+                expiry = premium_row.expires_at
+                if expiry.tzinfo is None:
+                    expiry = expiry.replace(tzinfo=timezone.utc)
+                premium = expiry.astimezone(timezone.utc) > now
         if not str(settings.get("channel_id") or "").isdigit():
             return {"error": "The giveaway claim channel has not been configured yet."}
 
@@ -51,12 +60,15 @@ def _reserve_claim(guild_id, user_id):
         recent = db.query(Giveaway).filter(
             Giveaway.guild_id == int(guild_id),
             Giveaway.status == "ended",
-            Giveaway.ends_at >= cutoff,
-            Giveaway.ends_at <= now,
         ).order_by(Giveaway.ends_at.desc()).all()
 
         eligible = []
         for giveaway in recent:
+            ended_at = giveaway.ends_at
+            if ended_at.tzinfo is None:
+                ended_at = ended_at.replace(tzinfo=timezone.utc)
+            if ended_at < cutoff or ended_at > now:
+                continue
             winner_ids = giveaway.winner_ids or []
             if int(user_id) not in {int(value) for value in winner_ids}:
                 continue
@@ -99,8 +111,8 @@ def _reserve_claim(guild_id, user_id):
             "channel_id": int(settings["channel_id"]),
             "support_roles": [int(x) for x in settings.get("support_roles", []) if str(x).isdigit()][:10],
             "category_id": int(config.ticket_category) if config.ticket_category else None,
-            "title": str(settings.get("title") or "Giveaway Reward Claim")[:256],
-            "message": str(settings.get("message") or "A winner has opened a reward claim. Staff, please verify the winner and deliver the prize.")[:3500],
+            "title": str((settings.get("title") if premium else None) or "Giveaway Reward Claim")[:256],
+            "message": str((settings.get("message") if premium else None) or "A winner has opened a reward claim. Staff, please verify the winner and deliver the prize.")[:3500],
         }
 
 
