@@ -264,11 +264,12 @@ class GiveawayClaimTicketView(discord.ui.View):
     async def reward_given(self, interaction: discord.Interaction, button: discord.ui.Button):
         if not interaction.guild or not isinstance(interaction.user, discord.Member):
             return await interaction.response.send_message("This action is only available to server staff.", ephemeral=True)
+        await interaction.response.defer(ephemeral=True, thinking=True)
         settings = await asyncio.to_thread(_settings, interaction.guild.id)
         role_ids = {int(x) for x in settings.get("support_roles", []) if str(x).isdigit()} | {r.id for r in interaction.guild.roles if r.permissions.administrator or r.permissions.manage_guild}
         if not _is_claim_staff(interaction.user, role_ids):
-            return await interaction.response.send_message("You need an authorized support role or Manage Server permission to confirm rewards.", ephemeral=True)
-        await interaction.response.send_message(
+            return await interaction.followup.send("You need an authorized support role or Manage Server permission to confirm rewards.", ephemeral=True)
+        await interaction.followup.send(
             "⚠️ **Confirm reward delivery**\nHave you actually delivered this giveaway prize to the winner?",
             view=GiveawayClaimConfirmView(self.claim_id),
             ephemeral=True,
@@ -284,17 +285,18 @@ class GiveawayClaimConfirmView(discord.ui.View):
     async def confirm(self, interaction: discord.Interaction, button: discord.ui.Button):
         if not interaction.guild or not isinstance(interaction.user, discord.Member):
             return await interaction.response.send_message("This action is only available to server staff.", ephemeral=True)
+        await interaction.response.defer(ephemeral=True, thinking=True)
         settings = await asyncio.to_thread(_settings, interaction.guild.id)
         role_ids = {int(x) for x in settings.get("support_roles", []) if str(x).isdigit()} | {r.id for r in interaction.guild.roles if r.permissions.administrator or r.permissions.manage_guild}
         if not _is_claim_staff(interaction.user, role_ids):
-            return await interaction.response.send_message("You are not authorized to confirm this reward.", ephemeral=True)
+            return await interaction.followup.send("You are not authorized to confirm this reward.", ephemeral=True)
         result = await asyncio.to_thread(
             _mark_rewarded, self.claim_id, interaction.guild.id, interaction.channel_id, interaction.user.id
         )
         if result.get("error"):
-            return await interaction.response.send_message(result["error"], ephemeral=True)
+            return await interaction.followup.send(result["error"], ephemeral=True)
 
-        await interaction.response.edit_message(content="✅ Reward delivery confirmed. This claim ticket is now closed.", view=None)
+        await interaction.edit_original_response(content="✅ Reward delivery confirmed. This claim ticket is now closed.", view=None)
         channel = interaction.guild.get_channel(interaction.channel_id)
         if channel:
             try:
