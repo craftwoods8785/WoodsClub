@@ -55,7 +55,7 @@ def _embed(row):
     elif row.game_type=="treasure": e.description=f"Expedition {s.get('round',0)}/5 • Treasures found: {s.get('finds',0)}. Use /game explore."
     elif row.game_type=="chess":
         board=chess.Board(s.get("fen",chess.STARTING_FEN))
-        e.description=f"White: <@{s.get('white')}> • Black: <@{s.get('black')}>\\n```\\n{board.unicode(borders=True, empty_square='·')}\\n```\\n"+("Choose a piece, choose its destination, then press **Confirm move**." if row.status=="active" else "Start the match to play.")
+        e.description=f"White: <@{s.get('white')}> • Black: <@{s.get('black')}>\n```\n{board.unicode(borders=True, empty_square='·')}\n```\n"+("Choose a piece, choose its destination, then press **Confirm move**." if row.status=="active" else "Start the match to play.")
     elif row.game_type=="connect4": e.description=f"🔴 <@{s.get('red')}> • 🟡 <@{s.get('yellow')}>\n{_board4(s.get('board',[[0]*7 for _ in range(6)]))}\nUse /game move with a column from 1 to 7."
     return e
 
@@ -216,7 +216,7 @@ class GamesCog(commands.Cog):
                 return db.query(GameStat).filter_by(guild_id=i.guild_id,game_type=kind).order_by(GameStat.wins.desc(),GameStat.xp.desc()).limit(10).all()
         rows=await self.db(read)
         lines=[f"{n}. <@{x.user_id}> — {x.wins} wins / {x.played} played / {x.xp} XP" for n,x in enumerate(rows,1)]
-        await i.response.send_message(embed=discord.Embed(title=f"WoodsClub {kind.title()} Leaderboard",description="\\n".join(lines) or "No results yet.",color=0xD6AD55),ephemeral=True)
+        await i.response.send_message(embed=discord.Embed(title=f"WoodsClub {kind.title()} Leaderboard",description="\n".join(lines) or "No results yet.",color=0xD6AD55),ephemeral=True)
     async def leaderboard_chess(self,i: discord.Interaction): await self.leaderboard_for(i,"chess")
     async def leaderboard_connect4(self,i: discord.Interaction): await self.leaderboard_for(i,"connect4")
     async def leaderboard_dungeon(self,i: discord.Interaction): await self.leaderboard_for(i,"dungeon")
