@@ -38,7 +38,7 @@ def _reserve_claim(guild_id, user_id):
             return {"error": "Giveaway claims are not configured for this server."}
         settings = dict((config.custom_data or {}).get("giveaway_claim", {}))
         manager_id = settings.get("manager_id")
-        premium = False
+        premium = bool(settings.get("owner_bypass"))
         if str(manager_id or "").isdigit():
             premium_row = db.get(PremiumUser, int(manager_id))
             if premium_row and premium_row.expires_at:
