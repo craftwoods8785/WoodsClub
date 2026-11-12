@@ -27,19 +27,25 @@ else:
         "connect_timeout": 10,
     }
 
-engine = create_engine(
-    url,
-    # Do not perform a synchronous network ping on the Discord event loop every
-    # time a pooled connection is checked out. Database work in async handlers
-    # must be moved to asyncio.to_thread; stale connections are invalidated by
-    # SQLAlchemy when a real operation detects a disconnect.
-    pool_pre_ping=True,
-    pool_recycle=300 if not url.startswith("sqlite") else -1,
-    pool_timeout=5 if not url.startswith("sqlite") else 30,
-    pool_size=3 if not url.startswith("sqlite") else None,
-    max_overflow=2 if not url.startswith("sqlite") else None,
-    connect_args=connect_args,
-)
+# Keep SQLite on its dialect defaults. Passing pool_size=None is not
+# valid for QueuePool on recent SQLAlchemy releases and prevents the app from
+# importing when using the local fallback database.
+engine_options = {
+    "pool_pre_ping": True,
+    "connect_args": connect_args,
+}
+if url.startswith("sqlite"):
+    engine_options["pool_recycle"] = -1
+else:
+    # Keep PostgreSQL/Neon pools small and bound connection acquisition.
+    engine_options.update(
+        pool_recycle=300,
+        pool_timeout=5,
+        pool_size=3,
+        max_overflow=2,
+    )
+
+engine = create_engine(url, **engine_options)
 SessionLocal = sessionmaker(bind=engine, expire_on_commit=False, autoflush=False)
 
 
