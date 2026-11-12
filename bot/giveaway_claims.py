@@ -325,7 +325,7 @@ def setup(bot):
     bot.add_view(GiveawayClaimPanelView())
     try:
         with SessionLocal() as db:
-            rows = db.query(GiveawayClaim).filter_by(status="open").all()
+            rows = db.query(GiveawayClaim).filter(GiveawayClaim.status.in_(["open", "rewarded"])).all()
             for row in rows:
                 if row.ticket_message_id:
                     bot.add_view(GiveawayClaimTicketView(row.id), message_id=int(row.ticket_message_id))
