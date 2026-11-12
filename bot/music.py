@@ -203,42 +203,58 @@ class MusicCog(commands.Cog):
             task.cancel()
 
     async def _watch_track(self, player: wavelink.Player, track: wavelink.Playable) -> None:
+        """
+        Recover only when Lavalink has genuinely stopped reporting playback.
+        Position updates are not reliable on every Lavalink/source combination,
+        so a flat position or a duration mismatch must never skip a song.
+        """
         guild_id = player.guild.id
-        last_position = -1
-        last_progress_at = time.monotonic()
+        stopped_since = None
         try:
             while self.get_player(player.guild) is player and player.current == track:
                 await asyncio.sleep(10)
                 if self.get_player(player.guild) is not player or player.current != track:
                     return
                 if player.paused:
-                    last_progress_at = time.monotonic()
+                    stopped_since = None
                     continue
 
-                position = int(player.position or 0)
-                length = int(getattr(track, "length", 0) or 0)
-                now = time.monotonic()
-                if position > last_position:
-                    last_position = position
-                    last_progress_at = now
-                elif now - last_progress_at >= 75:
-                    # Also catch tracks stuck at position 0; some failed sources
-                    # never report their first playback-position update.
-                    log.warning("Track position stopped advancing for 75s; skipping stuck track guild=%s title=%r position=%s", guild_id, getattr(track, "title", "unknown"), position)
-                    await player.skip()
-                    return
+                # A song may report a frozen/zero position while audio is still
+                # playing. Do not use position as proof that playback is stuck.
+                if player.playing:
+                    stopped_since = None
+                    continue
 
-                if length > 0 and position >= length - 2000:
-                    await asyncio.sleep(8)
+                now = time.monotonic()
+                if stopped_since is None:
+                    stopped_since = now
+                    continue
+                if now - stopped_since < 30:
+                    continue
+
+                async with self.locks[guild_id]:
                     if (
-                        self.get_player(player.guild) is player
-                        and player.current == track
-                        and not player.paused
-                        and int(player.position or 0) >= length - 2000
+                        self.get_player(player.guild) is not player
+                        or player.current != track
+                        or player.paused
+                        or player.playing
                     ):
-                        log.warning("Track passed its reported duration without ending; advancing queue guild=%s title=%r", guild_id, getattr(track, "title", "unknown"))
-                        await player.skip()
-                    return
+                        return
+
+                    mode = self.loop_modes[guild_id]
+                    if mode == "track":
+                        try:
+                            log.warning("Playback became inactive; retrying current track guild=%s title=%r", guild_id, getattr(track, "title", "unknown"))
+                            await player.play(track)
+                        except Exception:
+                            log.exception("Could not retry inactive track guild=%s", guild_id)
+                            await self._play_next_queued(guild_id, player)
+                    else:
+                        if mode == "queue":
+                            self.queues[guild_id].append(track)
+                        log.warning("Playback inactive for 30s; recovering queue guild=%s title=%r", guild_id, getattr(track, "title", "unknown"))
+                        await self._play_next_queued(guild_id, player)
+                return
         except asyncio.CancelledError:
             raise
         except Exception:
