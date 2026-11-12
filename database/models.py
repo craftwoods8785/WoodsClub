@@ -604,6 +604,7 @@ class GiveawayClaim(Base):
     user_id: Mapped[int] = mapped_column(BigInteger, index=True)
     prize: Mapped[str] = mapped_column(String(200))
     ticket_channel_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, unique=True)
+    ticket_message_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     status: Mapped[str] = mapped_column(String(20), default="opening", index=True)
     claimed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     rewarded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
