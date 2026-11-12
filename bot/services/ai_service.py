@@ -9,16 +9,18 @@ from database.core import SessionLocal
 from database.models import PremiumUser, ServerConfig, Ticket
 
 try:
-    from shared.config import GROQ_API_KEY, GROQ_MODEL, AI_HELP_CHANNEL_ID, AI_HELP_GUILD_ID
+    from shared.config import GROQ_API_KEY, GROQ_MODEL, GROQ_FALLBACK_MODEL, AI_HELP_CHANNEL_ID, AI_HELP_GUILD_ID
 except Exception:
     import os
     GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
     GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
+    GROQ_FALLBACK_MODEL = os.getenv("GROQ_FALLBACK_MODEL", "openai/gpt-oss-20b")
     AI_HELP_CHANNEL_ID = int(os.getenv("AI_HELP_CHANNEL_ID", "0") or 0)
     AI_HELP_GUILD_ID = int(os.getenv("AI_HELP_GUILD_ID", "0") or 0)
 
 log = logging.getLogger("woodsclub.friday")
 MODEL = GROQ_MODEL or "openai/gpt-oss-120b"
+FALLBACK_MODEL = GROQ_FALLBACK_MODEL or "openai/gpt-oss-20b"
 client = AsyncGroq(api_key=GROQ_API_KEY) if GROQ_API_KEY else None
 
 COOLDOWN = 5
@@ -116,21 +118,25 @@ async def ask(system, prompt, history=None, tokens=700):
         messages.extend(history[-MAX_HISTORY:])
     messages.append({"role": "user", "content": prompt[:4000]})
 
-    try:
-        result = await client.chat.completions.create(
-            model=MODEL,
-            messages=messages,
-            max_completion_tokens=max(100, min(int(tokens), 2000)),
-            include_reasoning=False,
-        )
-        answer = (result.choices[0].message.content or "").strip()
-        if not answer:
-            log.warning("FRIDAY returned an empty response")
-            return None
-        return sanitize_ai_response(answer[:MAX_REPLY])
-    except Exception:
-        log.exception("FRIDAY Groq request failed (model=%s)", MODEL)
-        return None
+    models = list(dict.fromkeys(model for model in (MODEL, FALLBACK_MODEL) if model))
+    for model in models:
+        try:
+            result = await client.chat.completions.create(
+                model=model,
+                messages=messages,
+                max_completion_tokens=max(100, min(int(tokens), 2000)),
+                include_reasoning=False,
+            )
+            answer = (result.choices[0].message.content or "").strip()
+            if answer:
+                if model != MODEL:
+                    log.warning("FRIDAY primary model failed; fallback model succeeded: %s", model)
+                return sanitize_ai_response(answer[:MAX_REPLY])
+            log.warning("FRIDAY model returned an empty response: %s", model)
+        except Exception:
+            log.exception("FRIDAY Groq request failed (model=%s)", model)
+    log.error("FRIDAY could not generate a response with any configured Groq model")
+    return None
 
 
 async def generate_reply(guild_id, user_id, username, content, config):
