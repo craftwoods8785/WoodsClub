@@ -5,12 +5,13 @@ from collections import defaultdict, deque
 from flask import Blueprint, jsonify, request, session
 from groq import Groq
 
-from shared.config import GROQ_API_KEY, GROQ_MODEL
+from shared.config import GROQ_API_KEY, GROQ_MODEL, GROQ_FALLBACK_MODEL
 
 log = logging.getLogger("woodsclub.website.assistant")
 assistant_bp = Blueprint("assistant", __name__)
 
 MODEL = GROQ_MODEL or "openai/gpt-oss-120b"
+FALLBACK_MODEL = GROQ_FALLBACK_MODEL or "openai/gpt-oss-20b"
 client = Groq(api_key=GROQ_API_KEY) if GROQ_API_KEY else None
 
 # Website visitors are not required to log in just to get help. Keep a small
@@ -110,22 +111,26 @@ def chat():
         {"role": "user", "content": message},
     ]
 
-    try:
-        result = client.chat.completions.create(
-            model=MODEL,
-            messages=messages,
-            max_completion_tokens=MAX_REPLY_TOKENS,
-            temperature=0.25,
-            include_reasoning=False,
-        )
-        answer = (result.choices[0].message.content or "").strip()
-        if not answer:
-            raise RuntimeError("Groq returned an empty response")
-        return jsonify(
-            answer=answer[:3000],
-            model=MODEL,
-            assistant="WoodsClub Assistant",
-        )
-    except Exception:
-        log.exception("WoodsClub website assistant request failed")
-        return jsonify(error="The WoodsClub Assistant is temporarily unavailable. Please try again shortly."), 502
+    models = list(dict.fromkeys(model for model in (MODEL, FALLBACK_MODEL) if model))
+    for model in models:
+        try:
+            result = client.chat.completions.create(
+                model=model,
+                messages=messages,
+                max_completion_tokens=MAX_REPLY_TOKENS,
+                temperature=0.25,
+                include_reasoning=False,
+            )
+            answer = (result.choices[0].message.content or "").strip()
+            if not answer:
+                raise RuntimeError(f"Groq model {model} returned an empty response")
+            if model != MODEL:
+                log.warning("Website assistant primary model failed; fallback model succeeded: %s", model)
+            return jsonify(
+                answer=answer[:3000],
+                model=model,
+                assistant="WoodsClub Assistant",
+            )
+        except Exception:
+            log.exception("WoodsClub website assistant request failed (model=%s)", model)
+    return jsonify(error="The WoodsClub Assistant is temporarily unavailable. Please try again shortly."), 502
