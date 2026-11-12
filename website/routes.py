@@ -1119,7 +1119,9 @@ def manage(gid,feature):
                 selected_roles = [int(x) for x in request.form.getlist("claim_support_roles") if x in valid_role_ids and int(x) != int(gid)]
                 claim_cfg["support_roles"] = selected_roles[:10]
 
-                if is_premium(current_user()["id"]):
+                claim_custom_allowed = is_premium(current_user()["id"]) or bool(g.get("owner")) or int(current_user()["id"]) == OWNER_ID
+                if claim_custom_allowed:
+                    claim_cfg["owner_bypass"] = bool(g.get("owner")) or int(current_user()["id"]) == OWNER_ID
                     claim_cfg["title"] = (request.form.get("claim_title", claim_cfg.get("title", "Giveaway Reward Claim")) or "Giveaway Reward Claim").strip()[:256]
                     claim_cfg["message"] = (request.form.get("claim_message", claim_cfg.get("message", "A winner has opened a reward claim. Staff, please verify the winner and deliver the prize.")) or "").strip()[:3500]
                     claim_cfg["button_label"] = (request.form.get("claim_button_label", claim_cfg.get("button_label", "Claim Giveaway Reward")) or "Claim Giveaway Reward").strip()[:80]
@@ -1133,9 +1135,9 @@ def manage(gid,feature):
                     if not channel_id:
                         flash("Select a claim channel before publishing the panel.", "error")
                     else:
-                        title = claim_cfg.get("title") if is_premium(current_user()["id"]) else "Giveaway Reward Claims"
-                        description = claim_cfg.get("message") if is_premium(current_user()["id"]) else "Won a recent WoodsClub giveaway? Click below to open a private reward claim ticket."
-                        button_label = claim_cfg.get("button_label") if is_premium(current_user()["id"]) else "Claim Giveaway Reward"
+                        title = claim_cfg.get("title") if (is_premium(current_user()["id"]) or bool(g.get("owner")) or int(current_user()["id"]) == OWNER_ID) else "Giveaway Reward Claims"
+                        description = claim_cfg.get("message") if (is_premium(current_user()["id"]) or bool(g.get("owner")) or int(current_user()["id"]) == OWNER_ID) else "Won a recent WoodsClub giveaway? Click below to open a private reward claim ticket."
+                        button_label = claim_cfg.get("button_label") if (is_premium(current_user()["id"]) or bool(g.get("owner")) or int(current_user()["id"]) == OWNER_ID) else "Claim Giveaway Reward"
                         payload = {
                             "embeds": [{
                                 "title": title or "Giveaway Reward Claims",
@@ -1188,7 +1190,7 @@ def manage(gid,feature):
             claim_roles=claim_roles,
             claim_role_error=claim_role_error,
             claims=claims,
-            giveaway_claim_settings=giveaway_claim_settings,
+            giveaway_claim_settings=giveaway_claim_settings,\n            claim_custom_allowed=is_premium(current_user()["id"]) or bool(g.get("owner")) or int(current_user()["id"]) == OWNER_ID,
         )
     return render_template("management.html", **base_context(guild=g,feature=feature,data=data,**extra))
 
