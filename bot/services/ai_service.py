@@ -326,7 +326,7 @@ async def handle_message(message, ai_cfg):
                 and message.guild.me in message.mentions
             )
             if friday_mentioned and not cooldown("ticket", gid, uid):
-                clean_text = re.sub(r"<@!?\\d+>", "", text).strip()
+                clean_text = re.sub(r"<@!?\d+>", "", text).strip()
                 if clean_text:
                     return await ask(
                         "You are a Discord support ticket assistant. Ask focused questions, suggest safe next steps and escalate to human staff when needed. Never claim to have changed permissions, refunds, account data, or settings.",
