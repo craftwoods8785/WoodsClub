@@ -50,7 +50,7 @@
     <label>Button label<input name="claim_button_label" maxlength="80" value="{{giveaway_claim_settings.get('button_label','Claim Giveaway Reward')}}"></label>
     <label class="wide">Panel description<textarea name="claim_message" rows="4" maxlength="3500">{{giveaway_claim_settings.get('message','Won a recent WoodsClub giveaway? Click below to open a private reward claim ticket.')}}</textarea></label>
     {% else %}
-    <div class="empty wide">🔒 Custom panel messages are a Premium feature. The default claim message will be used.</div>
+    <div class="empty wide">🔒 Custom panel messages are available to Premium managers and server owners. The default claim message will be used.</div>
     {% endif %}
     <div class="wide actions">
       <button class="btn" name="claim_action" value="save">Save settings</button>
