@@ -33,7 +33,9 @@ def _finish(db,row,winners,reason="win"):
         stat.played+=1
         if int(uid) in winners:
             stat.wins+=1;stat.xp+=XP[row.game_type]
-            if db.query(GameReward).filter_by(session_id=row.id,user_id=int(uid),reason=reason).first() is None:
+            day_start = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+            paid_today = db.query(GameReward).filter(GameReward.user_id == int(uid), GameReward.created_at >= day_start).count()
+            if paid_today < 3 and db.query(GameReward).filter_by(session_id=row.id,user_id=int(uid),reason=reason).first() is None:
                 acc=db.get(EconomyAccount,int(uid))
                 if acc is None: acc=EconomyAccount(user_id=int(uid),balance=0,bank=0);db.add(acc);db.flush()
                 acc.balance+=COINS[row.game_type]
@@ -190,7 +192,10 @@ class GamesCog(commands.Cog):
                 if i.user.id==s["spy"]:return "You are the spy; wait for clues."
                 if str(i.user.id) in clues:return "You already submitted a clue."
                 clues[str(i.user.id)]=clue[:80];s["clues"]=clues;r.state=s;db.commit();return "Clue submitted."
-        await i.response.send_message(await self.db(op),ephemeral=True)
+        result=await self.db(op)
+        await i.response.send_message(result,ephemeral=True)
+        if result=="Clue submitted." and i.channel:
+            await i.channel.send(f"🗣️ {i.user.mention}: {clue[:80]}", allowed_mentions=discord.AllowedMentions.none())
     async def vote(self,i,gid:int,target:discord.Member):
         def op():
             with SessionLocal() as db:
