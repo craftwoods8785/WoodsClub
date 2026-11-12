@@ -316,6 +316,19 @@ class GiveawayClaimConfirmView(discord.ui.View):
             except discord.HTTPException:
                 log.exception("Reward confirmed but claim channel could not be locked claim=%s", self.claim_id)
 
+            # Keep the completed ticket visible briefly, then remove only the
+            # Discord channel. The GiveawayClaim database record stays intact.
+            try:
+                await asyncio.sleep(10)
+                await channel.delete(reason=f"Giveaway reward claim {self.claim_id} completed; ticket auto-cleanup")
+                log.info("Deleted completed giveaway claim ticket claim=%s channel=%s", self.claim_id, channel.id)
+            except discord.NotFound:
+                log.info("Completed giveaway claim ticket already deleted claim=%s", self.claim_id)
+            except discord.Forbidden:
+                log.exception("Missing permission to delete completed giveaway claim ticket claim=%s", self.claim_id)
+            except discord.HTTPException:
+                log.exception("Could not delete completed giveaway claim ticket claim=%s", self.claim_id)
+
     @discord.ui.button(label="Cancel", style=discord.ButtonStyle.secondary)
     async def cancel(self, interaction: discord.Interaction, button: discord.ui.Button):
         await interaction.response.edit_message(content="Reward confirmation cancelled. The ticket remains open.", view=None)
