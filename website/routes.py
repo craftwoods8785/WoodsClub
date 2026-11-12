@@ -627,7 +627,7 @@ def feature(gid, feature):
                 ticket_settings["manager_id"] = manager_id
 
                 def _ticket_words(value):
-                    return len(re.findall(r"\\S+", (value or "").strip()))
+                    return len(re.findall(r"\S+", (value or "").strip()))
 
                 def _valid_id(value, allowed_types=None):
                     if not str(value or "").isdigit():
@@ -811,7 +811,7 @@ def feature(gid, feature):
                             color_int = 0x8B5CF6
 
                         def emoji_payload(value):
-                            m = re.fullmatch(r"<(a?):([A-Za-z0-9_]+):(\\d+)>", value or "")
+                            m = re.fullmatch(r"<(a?):([A-Za-z0-9_]+):(\d+)>", value or "")
                             if m:
                                 return {"name": m.group(2), "id": m.group(3), "animated": bool(m.group(1))}
                             return {"name": (value or "🎫")[:100]}
