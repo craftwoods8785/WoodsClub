@@ -234,12 +234,13 @@ class GiveawayClaimPanelView(discord.ui.View):
         embed.add_field(name="Prize", value=result["prize"], inline=True)
         embed.add_field(name="Giveaway", value=f"#{result['giveaway_id']}", inline=True)
         embed.set_footer(text="WoodsClub • Giveaway Reward Claims")
-        await channel.send(
+        ticket_message = await channel.send(
             content=" ".join(role.mention for role in staff_roles) or member.mention,
             embed=embed,
             view=GiveawayClaimTicketView(result["claim_id"]),
             allowed_mentions=discord.AllowedMentions(users=[member.id], roles=[r.id for r in staff_roles], everyone=False),
         )
+        await asyncio.to_thread(_save_ticket_message, result["claim_id"], ticket_message.id)
         await interaction.followup.send(f"🎁 Your private reward claim ticket is ready: {channel.mention}", ephemeral=True)
 
 
@@ -310,7 +311,7 @@ def setup(bot):
         with SessionLocal() as db:
             rows = db.query(GiveawayClaim).filter_by(status="open").all()
             for row in rows:
-                if row.ticket_channel_id:
-                    bot.add_view(GiveawayClaimTicketView(row.id), message_id=None)
+                if row.ticket_message_id:
+                    bot.add_view(GiveawayClaimTicketView(row.id), message_id=int(row.ticket_message_id))
     except Exception:
         log.exception("Could not restore persistent giveaway claim controls")
