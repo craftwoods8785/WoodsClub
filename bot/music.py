@@ -98,6 +98,7 @@ class MusicCog(commands.Cog):
         self.twenty_four_seven: dict[int, int] = self._load_247_settings()
         self._restore_task: asyncio.Task | None = None
         self.track_watchdogs: dict[int, asyncio.Task] = {}
+        self._node_recovery: dict[int, dict] = {}
 
     def _load_247_settings(self) -> dict[int, int]:
         try:
@@ -338,15 +339,76 @@ class MusicCog(commands.Cog):
                         await asyncio.sleep(5 * attempt)
 
     @commands.Cog.listener()
+    async def on_wavelink_node_disconnected(self, payload: wavelink.NodeDisconnectedEventPayload):
+        """Snapshot active players before Wavelink reconnects to a lost Lavalink node."""
+        node = payload.node
+        for player in list(getattr(node, "players", {}).values()):
+            guild = getattr(player, "guild", None)
+            if guild is None:
+                continue
+            guild_id = guild.id
+            track = getattr(player, "current", None)
+            position = max(0, int(getattr(player, "position", 0) or 0))
+            self.cancel_track_watchdog(guild_id)
+            if track is not None:
+                self._node_recovery[guild_id] = {
+                    "player": player,
+                    "track": track,
+                    "position": position,
+                    "paused": bool(getattr(player, "paused", False)),
+                }
+            log.warning(
+                "Lavalink disconnected; saved playback state guild=%s track=%r position_ms=%s queued=%s",
+                guild_id, getattr(track, "title", None), position, len(self.queues[guild_id])
+            )
+
+    async def _recover_node_players(self, node: wavelink.Node) -> None:
+        await asyncio.sleep(2)
+        for guild_id, state in list(self._node_recovery.items()):
+            player = state["player"]
+            track = state["track"]
+            if getattr(player, "node", None) != node:
+                continue
+            if self.get_player(player.guild) is not player or not player.connected:
+                log.warning("Cannot restore Lavalink playback because voice player is no longer connected guild=%s", guild_id)
+                continue
+            async with self.locks[guild_id]:
+                if player.current is not None and player.current != track:
+                    self._node_recovery.pop(guild_id, None)
+                    continue
+                position = max(0, int(state["position"]))
+                length = getattr(track, "length", None)
+                if length and position >= max(0, int(length) - 3000):
+                    log.info("Interrupted track was already at its end; advancing queue guild=%s", guild_id)
+                    self._node_recovery.pop(guild_id, None)
+                    await self._play_next_queued(guild_id, player)
+                    continue
+                try:
+                    log.warning(
+                        "Restoring interrupted track after fresh Lavalink session guild=%s title=%r position_ms=%s",
+                        guild_id, getattr(track, "title", "unknown"), position
+                    )
+                    await player.play(track, start=position)
+                    if state["paused"]:
+                        await player.pause(True)
+                    self._node_recovery.pop(guild_id, None)
+                except Exception:
+                    log.exception("Could not restore interrupted track guild=%s; trying queued tracks", guild_id)
+                    self._node_recovery.pop(guild_id, None)
+                    await self._play_next_queued(guild_id, player)
+
+    @commands.Cog.listener()
     async def on_wavelink_node_ready(self, payload: wavelink.NodeReadyEventPayload):
         log.info("Lavalink node ready: %s | resumed=%s", payload.node.identifier, payload.resumed)
-        if not self.twenty_four_seven:
-            return
-        if self._restore_task and not self._restore_task.done():
-            return
-        self._restore_task = asyncio.create_task(
-            self._restore_247_connections(), name="woodsclub-restore-247"
-        )
+        if not payload.resumed and self._node_recovery:
+            asyncio.create_task(
+                self._recover_node_players(payload.node),
+                name="woodsclub-lavalink-playback-recovery",
+            )
+        if self.twenty_four_seven and (not self._restore_task or self._restore_task.done()):
+            self._restore_task = asyncio.create_task(
+                self._restore_247_connections(), name="woodsclub-restore-247"
+            )
 
     @commands.Cog.listener()
     async def on_wavelink_track_end(self, payload: wavelink.TrackEndEventPayload):
