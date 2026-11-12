@@ -44,8 +44,8 @@
       </select>
       <small>Only these roles, server managers and administrators can confirm that a prize was delivered.</small>
     </label>
-    {% if premium %}
-    <div class="wide"><span class="eyebrow">PREMIUM CUSTOMIZATION</span><h3>Custom claim panel message</h3></div>
+    {% if claim_custom_allowed %}
+    <div class="wide"><span class="eyebrow">PREMIUM / OWNER CUSTOMIZATION</span><h3>Custom claim panel message</h3></div>
     <label>Panel title<input name="claim_title" maxlength="256" value="{{giveaway_claim_settings.get('title','Giveaway Reward Claims')}}"></label>
     <label>Button label<input name="claim_button_label" maxlength="80" value="{{giveaway_claim_settings.get('button_label','Claim Giveaway Reward')}}"></label>
     <label class="wide">Panel description<textarea name="claim_message" rows="4" maxlength="3500">{{giveaway_claim_settings.get('message','Won a recent WoodsClub giveaway? Click below to open a private reward claim ticket.')}}</textarea></label>
