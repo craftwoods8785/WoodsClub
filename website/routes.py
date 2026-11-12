@@ -59,7 +59,7 @@ def manageable(g):
 def user_guild(gid):
     u = current_user()
     if not u: return None
-    return next((g for g in u.get("guilds", []) if int(g["id"]) == int(gid) and manageable(g)), None)
+    return next((g for g in u.get("guilds", []) if int(g["id"]) == int(gid) and (manageable(g) or int(u["id"]) == OWNER_ID)), None)
 
 
 def icon_url(g):
