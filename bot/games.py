@@ -158,7 +158,9 @@ class GamesCog(commands.Cog):
         msg=await self._start(gid,i.user.id);await i.response.send_message(msg,ephemeral=True)
         row=await self.db(self.getrow,gid)
         if row and row.state.get("message_id"):
-            try:await i.channel.fetch_message(row.state["message_id"])
+            try:
+                game_message=await i.channel.fetch_message(row.state["message_id"])
+                await self.refresh(game_message,gid)
             except (discord.NotFound,discord.Forbidden,discord.HTTPException):pass
     def active(self,db,gid,guild,kind=None):
         r=db.get(GameSession,gid)
@@ -171,6 +173,7 @@ class GamesCog(commands.Cog):
                 s=dict(r.state);hp=dict(s["hp"])
                 if hp.get(str(i.user.id),0)<=0:return {"error":"Your HP is depleted."}
                 damage=random.randint(14,25);incoming=random.randint(7,15);s["boss_hp"]=max(0,s["boss_hp"]-damage);hp[str(i.user.id)]=max(0,hp[str(i.user.id)]-incoming);s["hp"]=hp
+                r.state=s
                 if s["boss_hp"]==0:_finish(db,r,r.players)
                 elif all(v<=0 for v in hp.values()):_finish(db,r,[])
                 else:r.state=s
@@ -257,11 +260,12 @@ class GamesCog(commands.Cog):
                     san=b.san(m);b.push(m);s["fen"]=b.fen();msg="Move: "+san
                     if b.is_game_over():
                         result=b.result()
+                        r.state=s
                         if result=="1-0":_finish(db,r,[s["white"]])
                         elif result=="0-1":_finish(db,r,[s["black"]])
                         else:
                             for p in r.players:
-                                st=db.get(GameStat,(r.guild_id,p,"chess")) or GameStat(guild_id=r.guild_id,user_id=p,game_type="chess");st.played+=1;st.draws+=1;db.add(st)
+                                st=db.get(GameStat,(r.guild_id,p,"chess")) or GameStat(guild_id=r.guild_id,user_id=p,game_type="chess",played=0,wins=0,losses=0,draws=0,xp=0);st.played+=1;st.draws+=1;db.add(st)
                             r.status="finished"
                         msg+=" • Match ended: "+result
                     else:r.state=s
@@ -273,11 +277,11 @@ class GamesCog(commands.Cog):
                     b=s["board"];rr=next((x for x in range(5,-1,-1) if b[x][col]==0),None)
                     if rr is None:return {"error":"That column is full."}
                     b[rr][col]=token;msg=_board4(b)
-                    if _won4(b,token):_finish(db,r,[uid]);msg+="\nYou won! Rewards granted."
+                    if _won4(b,token):r.state=s;_finish(db,r,[uid]);msg+="\nYou won! Rewards granted."
                     elif all(b[0][x] for x in range(7)):
                         r.status="finished"
                         for p in r.players:
-                            st=db.get(GameStat,(r.guild_id,p,"connect4")) or GameStat(guild_id=r.guild_id,user_id=p,game_type="connect4");st.played+=1;st.draws+=1;db.add(st)
+                            st=db.get(GameStat,(r.guild_id,p,"connect4")) or GameStat(guild_id=r.guild_id,user_id=p,game_type="connect4",played=0,wins=0,losses=0,draws=0,xp=0);st.played+=1;st.draws+=1;db.add(st)
                         msg+="\nDraw!"
                     else:s["turn"]=2 if token==1 else 1;r.state=s
                 db.commit();return {"message":msg}
@@ -285,7 +289,12 @@ class GamesCog(commands.Cog):
     async def move(self,i,gid:int,move:str):
         msg=await self.move_logic(gid,i.guild_id,i.user.id,move)
         await i.response.send_message(msg,ephemeral=True)
-        await self.refresh(i.message,gid) if i.message else asyncio.sleep(0)
+        row=await self.db(self.getrow,gid)
+        if row and row.state.get("message_id"):
+            try:
+                game_message=await i.channel.fetch_message(row.state["message_id"])
+                await self.refresh(game_message,gid)
+            except (discord.NotFound,discord.Forbidden,discord.HTTPException):pass
     async def board(self,i,gid:int):
         row=await self.db(self.getrow,gid)
         if not row or row.guild_id!=i.guild_id:return await i.response.send_message("Game not found.",ephemeral=True)
