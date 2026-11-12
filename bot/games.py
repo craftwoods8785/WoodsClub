@@ -82,14 +82,20 @@ class ConnectFourView(discord.ui.View):
 class GamesCog(commands.Cog):
     def __init__(self,bot):
         self.bot=bot
-        self.group=app_commands.Group(name="game",description="Play WoodsClub multiplayer games")
-        for name,desc,callback in [
-            ("create","Create a game lobby",self.create),("join","Join a lobby",self.join),("start","Start your lobby",self.start),
-            ("role","Privately check your Spy role",self.role),("attack","Attack the Dungeon Raid boss",self.attack),("clue","Submit your Spy clue",self.clue),("vote","Vote for the Spy",self.vote),
-            ("solve","Solve an Escape Room",self.solve),("hint","Get an Escape Room hint",self.hint),("explore","Explore a Treasure Hunt",self.explore),
-            ("move","Make a Chess or Connect Four move",self.move),("board","Show a game board",self.board),("leaderboard","Show game rankings",self.leaderboard)]:
-            self.group.add_command(app_commands.Command(name=name,description=desc,callback=callback))
-        bot.tree.add_command(self.group)
+        groups = {
+            "chess": ("Play chess against another member", self.create_chess, [("start","Start the match",self.start),("move","Make a legal UCI move",self.move),("board","Show the chess position",self.board),("leaderboard","View chess rankings",self.leaderboard_chess)]),
+            "connect4": ("Play Connect Four against another member", self.create_connect4, [("start","Start the match",self.start),("move","Drop a piece in column 1-7",self.move),("board","Show the Connect Four board",self.board),("leaderboard","View Connect Four rankings",self.leaderboard_connect4)]),
+            "dungeon": ("Play a multiplayer Dungeon Raid", self.create_dungeon, [("join","Join a raid lobby",self.join),("start","Start the raid",self.start),("attack","Attack the Dungeon boss",self.attack),("leaderboard","View Dungeon Raid rankings",self.leaderboard_dungeon)]),
+            "spy": ("Play Who's the Spy?", self.create_spy, [("join","Join a Spy lobby",self.join),("start","Start the game",self.start),("role","Privately check your role",self.role),("clue","Submit your clue",self.clue),("vote","Vote for the Spy",self.vote),("leaderboard","View Spy rankings",self.leaderboard_spy)]),
+            "escape": ("Play the Escape Room", self.create_escape, [("join","Join an Escape Room lobby",self.join),("start","Start the Escape Room",self.start),("solve","Submit a puzzle answer",self.solve),("hint","Get a puzzle hint",self.hint),("leaderboard","View Escape Room rankings",self.leaderboard_escape)]),
+            "treasure": ("Play a multiplayer Treasure Hunt", self.create_treasure, [("join","Join a Treasure Hunt lobby",self.join),("start","Start the expedition",self.start),("explore","Explore for treasure",self.explore),("leaderboard","View Treasure Hunt rankings",self.leaderboard_treasure)]),
+        }
+        for name, (description, create_callback, commands) in groups.items():
+            group = app_commands.Group(name=name, description=description)
+            group.add_command(app_commands.Command(name="create", description="Create a game lobby", callback=create_callback))
+            for command_name, command_description, callback in commands:
+                group.add_command(app_commands.Command(name=command_name, description=command_description, callback=callback))
+            bot.tree.add_command(group)
     async def db(self,fn,*args): return await asyncio.to_thread(fn,*args)
     def create_db(self,guild,channel,host,kind,opponent):
         with SessionLocal() as db:
@@ -105,15 +111,40 @@ class GamesCog(commands.Cog):
             else:s={"round":0,"finds":0,"treasure":random.choice(TREASURES)}
             row=GameSession(guild_id=guild,channel_id=channel,game_type=kind,host_id=host,players=players,state=s,status="lobby")
             db.add(row);db.commit();return {"id":row.id}
-    async def create(self,i: discord.Interaction,game:str,opponent:discord.Member=None):
+    async def create_for(self,i: discord.Interaction,kind:str,opponent:discord.Member=None):
         if not i.guild:return await i.response.send_message("Start games inside a server.",ephemeral=True)
-        kind=game.lower().replace(" ","").replace("-","")
-        kind={"dungeonraid":"dungeon","whosthespy":"spy","escaperoom":"escape","treasurehunt":"treasure","connectfour":"connect4"}.get(kind,kind)
-        if kind not in MAX:return await i.response.send_message("Choose dungeon, spy, escape, treasure, chess or connect4.",ephemeral=True)
         r=await self.db(self.create_db,i.guild.id,i.channel.id,i.user.id,kind,opponent.id if opponent else None)
         if r.get("error"):return await i.response.send_message(r["error"],ephemeral=True)
-        row=await self.db(self.getrow,r["id"]);await i.response.send_message(embed=_embed(row),view=LobbyView(self,r["id"]))
+        row=await self.db(self.getrow,r["id"])
+        await i.response.send_message(embed=_embed(row),view=LobbyView(self,r["id"]))
         msg=await i.original_response();await self.db(self.setmsg,r["id"],msg.id)
+
+    async def create_chess(self,i: discord.Interaction,opponent:discord.Member):
+        await self.create_for(i,"chess",opponent)
+    async def create_connect4(self,i: discord.Interaction,opponent:discord.Member):
+        await self.create_for(i,"connect4",opponent)
+    async def create_dungeon(self,i: discord.Interaction):
+        await self.create_for(i,"dungeon")
+    async def create_spy(self,i: discord.Interaction):
+        await self.create_for(i,"spy")
+    async def create_escape(self,i: discord.Interaction):
+        await self.create_for(i,"escape")
+    async def create_treasure(self,i: discord.Interaction):
+        await self.create_for(i,"treasure")
+
+    async def leaderboard_for(self,i: discord.Interaction,kind:str):
+        def read():
+            with SessionLocal() as db:
+                return db.query(GameStat).filter_by(guild_id=i.guild_id,game_type=kind).order_by(GameStat.wins.desc(),GameStat.xp.desc()).limit(10).all()
+        rows=await self.db(read)
+        lines=[f"{n}. <@{x.user_id}> — {x.wins} wins / {x.played} played / {x.xp} XP" for n,x in enumerate(rows,1)]
+        await i.response.send_message(embed=discord.Embed(title=f"WoodsClub {kind.title()} Leaderboard",description="\\n".join(lines) or "No results yet.",color=0xD6AD55),ephemeral=True)
+    async def leaderboard_chess(self,i: discord.Interaction): await self.leaderboard_for(i,"chess")
+    async def leaderboard_connect4(self,i: discord.Interaction): await self.leaderboard_for(i,"connect4")
+    async def leaderboard_dungeon(self,i: discord.Interaction): await self.leaderboard_for(i,"dungeon")
+    async def leaderboard_spy(self,i: discord.Interaction): await self.leaderboard_for(i,"spy")
+    async def leaderboard_escape(self,i: discord.Interaction): await self.leaderboard_for(i,"escape")
+    async def leaderboard_treasure(self,i: discord.Interaction): await self.leaderboard_for(i,"treasure")
     def setmsg(self,gid,mid):
         with SessionLocal() as db:
             row=db.get(GameSession,gid)
@@ -165,7 +196,7 @@ class GamesCog(commands.Cog):
                 await self.refresh(game_message,gid)
             except (discord.NotFound,discord.Forbidden,discord.HTTPException):pass
     def active(self,db,gid,guild,kind=None):
-        r=_load(db,gid)
+        r=db.get(GameSession,gid)
         return r if r and r.guild_id==guild and r.status=="active" and (kind is None or r.game_type==kind) else None
     async def role(self,i: discord.Interaction,gid:int):
         def op():
@@ -313,14 +344,6 @@ class GamesCog(commands.Cog):
         if not row or row.guild_id!=i.guild_id:return await i.response.send_message("Game not found.",ephemeral=True)
         view=ConnectFourView(self,gid) if row.game_type=="connect4" and row.status=="active" else None
         await i.response.send_message(embed=_embed(row),view=view,ephemeral=True)
-    async def leaderboard(self,i: discord.Interaction,game:str):
-        kind=game.lower().replace(" ","").replace("-","")
-        kind={"connectfour":"connect4","dungeonraid":"dungeon","whosthespy":"spy","escaperoom":"escape","treasurehunt":"treasure"}.get(kind,kind)
-        if kind not in MAX:return await i.response.send_message("Unknown game.",ephemeral=True)
-        def read():
-            with SessionLocal() as db:return db.query(GameStat).filter_by(guild_id=i.guild_id,game_type=kind).order_by(GameStat.wins.desc(),GameStat.xp.desc()).limit(10).all()
-        rows=await self.db(read);lines=[f"{n}. <@{x.user_id}> — {x.wins} wins / {x.played} played / {x.xp} XP" for n,x in enumerate(rows,1)]
-        await i.response.send_message(embed=discord.Embed(title=f"WoodsClub {kind.title()} Leaderboard",description="\n".join(lines) or "No results yet.",color=0xD6AD55),ephemeral=True)
 
 async def setup(bot):
     await bot.add_cog(GamesCog(bot))
