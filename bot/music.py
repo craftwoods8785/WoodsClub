@@ -414,18 +414,25 @@ class MusicCog(commands.Cog):
                     return await interaction.followup.send("The queue is full (100 upcoming tracks). Wait for some songs to finish before adding more.", ephemeral=True)
                 tracks = tracks[:available]
                 queue.extend(tracks)
-                should_start = not player.playing and not player.paused
+                should_start = not player.playing and not player.paused and not player.current
                 if should_start:
-                    await player.play(queue.popleft())
+                    await self._play_next_queued(interaction.guild.id, player)
+            current_track = player.current
+            if should_start and not current_track:
+                return await interaction.followup.send(
+                    "I found that track, but Lavalink couldn't start it. Try another version or source.",
+                    ephemeral=True,
+                )
             if playlist_name:
                 message = f"Added {len(tracks)} tracks from {playlist_name[:150]} to the queue."
-            elif should_start:
-                message = f"Now playing {tracks[0].title[:180]}."
+            elif should_start and current_track:
+                message = f"Now playing {current_track.title[:180]}."
             else:
                 message = f"Added {tracks[0].title[:180]} to the queue."
             embed = discord.Embed(description=f"🎶 {message}", color=0xD6B36A)
             if not playlist_name:
-                embed.add_field(name="Duration", value=_duration(tracks[0].length), inline=True)
+                display_track = current_track if should_start and current_track else tracks[0]
+                embed.add_field(name="Duration", value=_duration(display_track.length), inline=True)
                 embed.add_field(name="Requested by", value=interaction.user.mention, inline=True)
             embed.set_footer(text="WoodsClub Music • Made by Himanshu")
             await interaction.followup.send(embed=embed, view=MusicControls(self, interaction.guild.id))
