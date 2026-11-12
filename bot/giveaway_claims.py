@@ -115,6 +115,14 @@ def _finish_open(claim_id, channel_id):
         return True
 
 
+def _save_ticket_message(claim_id, message_id):
+    with SessionLocal() as db:
+        row = db.get(GiveawayClaim, int(claim_id))
+        if row:
+            row.ticket_message_id = int(message_id)
+            db.commit()
+
+
 def _fail_open(claim_id):
     with SessionLocal() as db:
         row = db.get(GiveawayClaim, int(claim_id))
