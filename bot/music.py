@@ -381,24 +381,44 @@ class MusicCog(commands.Cog):
 
     @commands.Cog.listener()
     async def on_wavelink_track_exception(self, payload: wavelink.TrackExceptionEventPayload):
+        player = getattr(payload, "player", None)
         track = getattr(payload, "track", None)
+        if not player or not player.guild:
+            return
+        guild_id = player.guild.id
         log.warning(
             "Lavalink track exception guild=%s title=%r error=%s",
-            getattr(getattr(payload, "player", None), "guild", None) and payload.player.guild.id,
+            guild_id,
             getattr(track, "title", "unknown"),
             getattr(getattr(payload, "exception", None), "message", "unknown"),
         )
+        # Some Lavalink failures do not produce a useful TrackEnd event.
+        # Advance only if this failed track is still current; if a newer track
+        # has already started, its queue must not be touched.
+        self.cancel_track_watchdog(guild_id)
+        async with self.locks[guild_id]:
+            if track is not None and player.current != track:
+                return
+            await self._play_next_queued(guild_id, player)
 
     @commands.Cog.listener()
     async def on_wavelink_track_stuck(self, payload: wavelink.TrackStuckEventPayload):
         player = payload.player
         if not player or not player.guild:
             return
-        log.warning("Lavalink track stuck guild=%s title=%r", player.guild.id, getattr(payload.track, "title", "unknown"))
+        guild_id = player.guild.id
+        track = getattr(payload, "track", None)
+        log.warning("Lavalink track stuck guild=%s title=%r", guild_id, getattr(track, "title", "unknown"))
         try:
             await player.skip()
         except Exception:
-            log.exception("Could not skip stuck track guild=%s", player.guild.id)
+            log.exception("Could not skip stuck track guild=%s", guild_id)
+            # If Lavalink cannot process skip, recover the queue directly,
+            # guarded against accidentally replacing a newer current track.
+            async with self.locks[guild_id]:
+                if track is not None and player.current != track:
+                    return
+                await self._play_next_queued(guild_id, player)
 
     @app_commands.command(name="play", description="Play a song or add it to the server music queue")
     @app_commands.describe(query="Song name, YouTube/SoundCloud URL, or playlist URL")
