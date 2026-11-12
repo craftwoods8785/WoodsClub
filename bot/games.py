@@ -60,11 +60,11 @@ def _embed(row):
 class LobbyView(discord.ui.View):
     def __init__(self,cog,gid): super().__init__(timeout=300);self.cog=cog;self.gid=gid
     @discord.ui.button(label="Join Game",emoji="🎮",style=discord.ButtonStyle.success)
-    async def join(self,i,b):
+    async def join(self,i: discord.Interaction,b):
         msg=await self.cog._join(self.gid,i.user.id)
         await i.response.send_message(msg,ephemeral=True);await self.cog.refresh(i.message,self.gid)
     @discord.ui.button(label="Start Game",emoji="▶️",style=discord.ButtonStyle.primary)
-    async def start(self,i,b):
+    async def start(self,i: discord.Interaction,b):
         msg=await self.cog._start(self.gid,i.user.id)
         await i.response.send_message(msg,ephemeral=True);await self.cog.refresh(i.message,self.gid)
 
@@ -74,7 +74,7 @@ class ConnectFourView(discord.ui.View):
         for col in range(7):
             b=discord.ui.Button(label=str(col+1),row=0,custom_id=f"wcgame:c4:{gid}:{col}")
             b.callback=self.drop;self.add_item(b)
-    async def drop(self,i):
+    async def drop(self,i: discord.Interaction):
         col=i.data["custom_id"].rsplit(":",1)[1]
         msg=await self.cog._move(self.gid,i.guild_id,i.user.id,col)
         await i.response.send_message(msg,ephemeral=True);await self.cog.refresh(i.message,self.gid)
@@ -105,7 +105,7 @@ class GamesCog(commands.Cog):
             else:s={"round":0,"finds":0,"treasure":random.choice(TREASURES)}
             row=GameSession(guild_id=guild,channel_id=channel,game_type=kind,host_id=host,players=players,state=s,status="lobby")
             db.add(row);db.commit();return {"id":row.id}
-    async def create(self,i,game:str,opponent:discord.Member=None):
+    async def create(self,i: discord.Interaction,game:str,opponent:discord.Member=None):
         if not i.guild:return await i.response.send_message("Start games inside a server.",ephemeral=True)
         kind=game.lower().replace(" ","").replace("-","")
         kind={"dungeonraid":"dungeon","whosthespy":"spy","escaperoom":"escape","treasurehunt":"treasure","connectfour":"connect4"}.get(kind,kind)
@@ -167,7 +167,7 @@ class GamesCog(commands.Cog):
     def active(self,db,gid,guild,kind=None):
         r=db.get(GameSession,gid)
         return r if r and r.guild_id==guild and r.status=="active" and (kind is None or r.game_type==kind) else None
-    async def attack(self,i,gid:int):
+    async def attack(self,i: discord.Interaction,gid:int):
         def op():
             with SessionLocal() as db:
                 r=self.active(db,gid,i.guild_id,"dungeon")
@@ -183,7 +183,7 @@ class GamesCog(commands.Cog):
         r=await self.db(op)
         if r.get("error"):return await i.response.send_message(r["error"],ephemeral=True)
         await i.response.send_message(f"You dealt {r['damage']} damage and took {r['incoming']}. Your HP: {r['hp']} • Boss HP: {r['boss']}. "+("Raid finished!" if r["done"] else ""),ephemeral=True)
-    async def clue(self,i,gid:int,clue:str):
+    async def clue(self,i: discord.Interaction,gid:int,clue:str):
         def op():
             with SessionLocal() as db:
                 r=self.active(db,gid,i.guild_id,"spy")
@@ -196,7 +196,7 @@ class GamesCog(commands.Cog):
         await i.response.send_message(result,ephemeral=True)
         if result=="Clue submitted." and i.channel:
             await i.channel.send(f"🗣️ {i.user.mention}: {clue[:80]}", allowed_mentions=discord.AllowedMentions.none())
-    async def vote(self,i,gid:int,target:discord.Member):
+    async def vote(self,i: discord.Interaction,gid:int,target:discord.Member):
         def op():
             with SessionLocal() as db:
                 r=self.active(db,gid,i.guild_id,"spy")
@@ -213,7 +213,7 @@ class GamesCog(commands.Cog):
         r=await self.db(op)
         if r.get("error"):return await i.response.send_message(r["error"],ephemeral=True)
         await i.response.send_message(f"Vote recorded ({r['count']}/{r['total']}). "+(r["result"] or ""),ephemeral=True)
-    async def solve(self,i,gid:int,answer:str):
+    async def solve(self,i: discord.Interaction,gid:int,answer:str):
         def op():
             with SessionLocal() as db:
                 r=self.active(db,gid,i.guild_id,"escape")
@@ -225,7 +225,7 @@ class GamesCog(commands.Cog):
                     q,a=random.choice([x for x in RIDDLES if x[1]!=s["answer"]]);s.update(room=s["room"]+1,riddle=q,answer=a,hints=0);r.state=s;msg=f"Room cleared! Next room: {s['room']}/3."
                 db.commit();return {"message":msg}
         r=await self.db(op);await i.response.send_message(r.get("error") or r["message"],ephemeral=True)
-    async def hint(self,i,gid:int):
+    async def hint(self,i: discord.Interaction,gid:int):
         def op():
             with SessionLocal() as db:
                 r=self.active(db,gid,i.guild_id,"escape")
@@ -234,7 +234,7 @@ class GamesCog(commands.Cog):
                 if s.get("hints"):return {"error":"Your team already used this room's hint."}
                 s["hints"]=1;r.state=s;db.commit();return {"hint":s["answer"][0].upper()+"…"}
         r=await self.db(op);await i.response.send_message(r.get("error") or "Hint: "+r["hint"],ephemeral=True)
-    async def explore(self,i,gid:int):
+    async def explore(self,i: discord.Interaction,gid:int):
         def op():
             with SessionLocal() as db:
                 r=self.active(db,gid,i.guild_id,"treasure")
@@ -291,7 +291,7 @@ class GamesCog(commands.Cog):
                     else:s["turn"]=2 if token==1 else 1;r.state=s
                 db.commit();return {"message":msg}
         r=await self.db(op);return r.get("error") or r["message"]
-    async def move(self,i,gid:int,move:str):
+    async def move(self,i: discord.Interaction,gid:int,move:str):
         msg=await self.move_logic(gid,i.guild_id,i.user.id,move)
         await i.response.send_message(msg,ephemeral=True)
         row=await self.db(self.getrow,gid)
@@ -300,12 +300,12 @@ class GamesCog(commands.Cog):
                 game_message=await i.channel.fetch_message(row.state["message_id"])
                 await self.refresh(game_message,gid)
             except (discord.NotFound,discord.Forbidden,discord.HTTPException):pass
-    async def board(self,i,gid:int):
+    async def board(self,i: discord.Interaction,gid:int):
         row=await self.db(self.getrow,gid)
         if not row or row.guild_id!=i.guild_id:return await i.response.send_message("Game not found.",ephemeral=True)
         view=ConnectFourView(self,gid) if row.game_type=="connect4" and row.status=="active" else None
         await i.response.send_message(embed=_embed(row),view=view,ephemeral=True)
-    async def leaderboard(self,i,game:str):
+    async def leaderboard(self,i: discord.Interaction,game:str):
         kind=game.lower().replace(" ","").replace("-","")
         kind={"connectfour":"connect4","dungeonraid":"dungeon","whosthespy":"spy","escaperoom":"escape","treasurehunt":"treasure"}.get(kind,kind)
         if kind not in MAX:return await i.response.send_message("Unknown game.",ephemeral=True)
