@@ -365,6 +365,11 @@ class MusicCog(commands.Cog):
         guild_id = player.guild.id
         self.cancel_track_watchdog(guild_id)
         async with self.locks[guild_id]:
+            # A late end event for the previous track must not advance a queue
+            # after an exception handler or recovery path has started a newer one.
+            if payload.track and player.current and player.current != payload.track:
+                log.debug("Ignoring stale track-end event guild=%s title=%r", guild_id, getattr(payload.track, "title", "unknown"))
+                return
             mode = self.loop_modes[guild_id]
             if reason == "finished" and mode == "track" and payload.track:
                 try:
