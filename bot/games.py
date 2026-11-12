@@ -60,11 +60,11 @@ def _embed(row):
 class LobbyView(discord.ui.View):
     def __init__(self,cog,gid): super().__init__(timeout=300);self.cog=cog;self.gid=gid
     @discord.ui.button(label="Join Game",emoji="🎮",style=discord.ButtonStyle.success)
-    async def join(self,i: discord.Interaction,b):
+    async def join(self,i: discord.Interaction,b: discord.ui.Button):
         msg=await self.cog._join(self.gid,i.user.id)
         await i.response.send_message(msg,ephemeral=True);await self.cog.refresh(i.message,self.gid)
     @discord.ui.button(label="Start Game",emoji="▶️",style=discord.ButtonStyle.primary)
-    async def start(self,i: discord.Interaction,b):
+    async def start(self,i: discord.Interaction,b: discord.ui.Button):
         msg=await self.cog._start(self.gid,i.user.id)
         await i.response.send_message(msg,ephemeral=True);await self.cog.refresh(i.message,self.gid)
 
@@ -155,8 +155,8 @@ class GamesCog(commands.Cog):
             row=await self.db(self.getrow,gid)
             if row:await msg.edit(embed=_embed(row),view=LobbyView(self,gid) if row.status=="lobby" else ConnectFourView(self,gid) if row.game_type=="connect4" and row.status=="active" else None)
         except (discord.NotFound,discord.Forbidden,discord.HTTPException):pass
-    async def join(self,i,gid:int):await i.response.send_message(await self._join(gid,i.user.id),ephemeral=True)
-    async def start(self,i,gid:int):
+    async def join(self,i: discord.Interaction,gid:int):await i.response.send_message(await self._join(gid,i.user.id),ephemeral=True)
+    async def start(self,i: discord.Interaction,gid:int):
         msg=await self._start(gid,i.user.id);await i.response.send_message(msg,ephemeral=True)
         row=await self.db(self.getrow,gid)
         if row and row.state.get("message_id"):
