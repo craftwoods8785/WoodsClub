@@ -82,6 +82,7 @@ class MusicCog(commands.Cog):
         self.loop_modes: dict[int, str] = defaultdict(lambda: "off")
         self.autoplay_enabled: dict[int, bool] = defaultdict(bool)
         self.locks: dict[int, asyncio.Lock] = defaultdict(asyncio.Lock)
+        self.idle_tasks: dict[int, asyncio.Task] = {}
 
     @staticmethod
     def get_player(guild: discord.Guild) -> wavelink.Player | None:
@@ -113,13 +114,51 @@ class MusicCog(commands.Cog):
             raise RuntimeError("Join my voice channel to control the music.")
         return player
 
+    def cancel_idle_disconnect(self, guild_id: int) -> None:
+        task = self.idle_tasks.pop(guild_id, None)
+        if task and not task.done():
+            task.cancel()
+
+    def schedule_idle_disconnect(self, guild_id: int, player: wavelink.Player) -> None:
+        self.cancel_idle_disconnect(guild_id)
+
+        async def leave_when_idle():
+            try:
+                # Short grace period lets someone add another song after the queue ends.
+                await asyncio.sleep(30)
+                async with self.locks[guild_id]:
+                    if (
+                        self.get_player(player.guild) is player
+                        and not self.queues[guild_id]
+                        and not player.playing
+                        and not player.paused
+                        and not self.autoplay_enabled[guild_id]
+                    ):
+                        log.info("Music queue empty; disconnecting from voice guild=%s", guild_id)
+                        await player.disconnect()
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                log.exception("Idle voice disconnect failed guild=%s", guild_id)
+            finally:
+                current = self.idle_tasks.get(guild_id)
+                if current is asyncio.current_task():
+                    self.idle_tasks.pop(guild_id, None)
+
+        self.idle_tasks[guild_id] = asyncio.create_task(
+            leave_when_idle(), name=f"woodsclub-music-idle-{guild_id}"
+        )
+
     async def play_next(self, guild_id: int, player: wavelink.Player) -> None:
         async with self.locks[guild_id]:
             if player.playing or player.paused:
                 return
             queue = self.queues[guild_id]
             if queue:
+                self.cancel_idle_disconnect(guild_id)
                 await player.play(queue.popleft())
+            elif not self.autoplay_enabled[guild_id]:
+                self.schedule_idle_disconnect(guild_id, player)
 
     async def search_tracks(self, query: str):
         """Search supported sources in order, avoiding a YouTube-only default."""
@@ -164,7 +203,10 @@ class MusicCog(commands.Cog):
             if mode == "queue" and payload.track:
                 self.queues[guild_id].append(payload.track)
             if not player.playing and not player.paused and self.queues[guild_id]:
+                self.cancel_idle_disconnect(guild_id)
                 await player.play(self.queues[guild_id].popleft())
+            elif not self.queues[guild_id] and not self.autoplay_enabled[guild_id]:
+                self.schedule_idle_disconnect(guild_id, player)
 
     @app_commands.command(name="play", description="Play a song or add it to the server music queue")
     @app_commands.describe(query="Song name, YouTube/SoundCloud URL, or playlist URL")
@@ -197,6 +239,7 @@ class MusicCog(commands.Cog):
             if not tracks:
                 return await interaction.followup.send("That playlist did not contain playable tracks.", ephemeral=True)
             async with self.locks[interaction.guild.id]:
+                self.cancel_idle_disconnect(interaction.guild.id)
                 queue = self.queues[interaction.guild.id]
                 available = max(0, self.MAX_QUEUE_SIZE - len(queue))
                 if available == 0:
@@ -266,6 +309,7 @@ class MusicCog(commands.Cog):
         try:
             player = await self._require_player(interaction)
             self.queues[interaction.guild.id].clear()
+            self.cancel_idle_disconnect(interaction.guild.id)
             self.loop_modes[interaction.guild.id] = "off"
             self.autoplay_enabled[interaction.guild.id] = False
             await player.stop()
