@@ -594,3 +594,18 @@ class GameReward(Base):
     reason: Mapped[str] = mapped_column(String(40), default="win")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     __table_args__ = (UniqueConstraint("session_id", "user_id", "reason", name="uq_game_reward_once"),)
+
+
+class GiveawayClaim(Base):
+    __tablename__ = "giveaway_claims"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    guild_id: Mapped[int] = mapped_column(BigInteger, index=True)
+    giveaway_id: Mapped[int] = mapped_column(ForeignKey("giveaways.id"), index=True)
+    user_id: Mapped[int] = mapped_column(BigInteger, index=True)
+    prize: Mapped[str] = mapped_column(String(200))
+    ticket_channel_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, unique=True)
+    status: Mapped[str] = mapped_column(String(20), default="opening", index=True)
+    claimed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    rewarded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    rewarded_by: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    __table_args__ = (UniqueConstraint("giveaway_id", "user_id", name="uq_giveaway_claim_winner"),)
