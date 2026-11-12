@@ -1,6 +1,6 @@
 """Persistent multiplayer games for WoodsClub."""
 from __future__ import annotations
-import asyncio, random
+import asyncio, random, logging
 from datetime import datetime, timezone
 import discord, chess
 from discord import app_commands
@@ -9,6 +9,8 @@ from database.core import SessionLocal
 from database.models import EconomyAccount, GameSession, GameStat, GameReward
 
 COINS={"dungeon":120,"spy":45,"escape":90,"treasure":70,"chess":35,"connect4":35}
+log = logging.getLogger('woodsclub.games')
+
 XP={"dungeon":35,"spy":15,"escape":25,"treasure":20,"chess":12,"connect4":12}
 MAX={"dungeon":5,"spy":12,"escape":8,"treasure":20,"chess":2,"connect4":2}
 MIN={"dungeon":2,"spy":4,"escape":2,"treasure":2,"chess":2,"connect4":2}
@@ -190,12 +192,20 @@ class GamesCog(commands.Cog):
             row=GameSession(guild_id=guild,channel_id=channel,game_type=kind,host_id=host,players=players,state=s,status="lobby")
             db.add(row);db.commit();return {"id":row.id}
     async def create_for(self,i: discord.Interaction,kind:str,opponent:discord.Member=None):
-        if not i.guild:return await i.response.send_message("Start games inside a server.",ephemeral=True)
-        r=await self.db(self.create_db,i.guild.id,i.channel.id,i.user.id,kind,opponent.id if opponent else None)
-        if r.get("error"):return await i.response.send_message(r["error"],ephemeral=True)
-        row=await self.db(self.getrow,r["id"])
-        await i.response.send_message(embed=_embed(row),view=LobbyView(self,r["id"]))
-        msg=await i.original_response();await self.db(self.setmsg,r["id"],msg.id)
+        if not i.guild:
+            return await i.response.send_message("Start games inside a server.",ephemeral=True)
+        # Acknowledge immediately: database round-trips can exceed Discord's 3s deadline.
+        await i.response.defer(thinking=True)
+        try:
+            r=await self.db(self.create_db,i.guild.id,i.channel.id,i.user.id,kind,opponent.id if opponent else None)
+            if r.get("error"):
+                return await i.followup.send(r["error"],ephemeral=True)
+            row=await self.db(self.getrow,r["id"])
+            msg=await i.followup.send(embed=_embed(row),view=LobbyView(self,r["id"]),wait=True)
+            await self.db(self.setmsg,r["id"],msg.id)
+        except Exception:
+            log.exception("Failed to create game lobby kind=%s guild=%s user=%s",kind,i.guild.id,i.user.id)
+            await i.followup.send("I couldn't create that game lobby. Please try again in a moment.",ephemeral=True)
 
     async def create_chess(self,i: discord.Interaction,opponent:discord.Member):
         await self.create_for(i,"chess",opponent)
