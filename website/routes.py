@@ -1068,6 +1068,8 @@ def manage(gid,feature):
     if not g: abort(403)
     allowed={"custom-commands","giveaways","events","birthdays","reminders","suggestions","tickets","analytics","audit","roles"}
     if feature not in allowed: abort(404)
+    claim_channels, claim_channel_error = guild_channels(gid) if feature == "giveaways" else ([], None)
+    claim_roles, claim_role_error = guild_roles(gid) if feature == "giveaways" else ([], None)
     with SessionLocal() as db:
         if request.method=="POST":
             if request.form.get("csrf") != csrf_token(): abort(400)
@@ -1096,17 +1098,99 @@ def manage(gid,feature):
             elif feature=="suggestions":
                 row=db.get(Suggestion,int(request.form["id"]));
                 if row: row.status=request.form.get("status","pending")
+            elif feature=="giveaways":
+                config = db.get(ServerConfig, gid)
+                if not config:
+                    config = ServerConfig(guild_id=gid)
+                    db.add(config)
+                    db.flush()
+                custom = dict(config.custom_data or {})
+                claim_cfg = dict(custom.get("giveaway_claim", {}))
+                raw_channel = request.form.get("claim_channel", "")
+                valid_channel = next((x for x in claim_channels if str(x.get("id")) == raw_channel and int(x.get("type", -1)) in (0, 5)), None)
+                if raw_channel and not valid_channel:
+                    flash("Choose a valid text or announcement channel.", "error")
+                elif valid_channel:
+                    claim_cfg["channel_id"] = int(valid_channel["id"])
+                elif "claim_channel" in request.form:
+                    claim_cfg["channel_id"] = None
+
+                valid_role_ids = {str(x.get("id")) for x in claim_roles}
+                selected_roles = [int(x) for x in request.form.getlist("claim_support_roles") if x in valid_role_ids]
+                claim_cfg["support_roles"] = selected_roles[:10]
+
+                if is_premium(current_user()["id"]):
+                    claim_cfg["title"] = (request.form.get("claim_title", claim_cfg.get("title", "Giveaway Reward Claim")) or "Giveaway Reward Claim").strip()[:256]
+                    claim_cfg["message"] = (request.form.get("claim_message", claim_cfg.get("message", "A winner has opened a reward claim. Staff, please verify the winner and deliver the prize.")) or "").strip()[:3500]
+                    claim_cfg["button_label"] = (request.form.get("claim_button_label", claim_cfg.get("button_label", "Claim Giveaway Reward")) or "Claim Giveaway Reward").strip()[:80]
+                    claim_cfg["manager_id"] = int(current_user()["id"])
+                custom["giveaway_claim"] = claim_cfg
+                config.custom_data = custom
+                db.commit()
+
+                if request.form.get("claim_action") == "publish":
+                    channel_id = claim_cfg.get("channel_id")
+                    if not channel_id:
+                        flash("Select a claim channel before publishing the panel.", "error")
+                    else:
+                        title = claim_cfg.get("title") if is_premium(current_user()["id"]) else "Giveaway Reward Claims"
+                        description = claim_cfg.get("message") if is_premium(current_user()["id"]) else "Won a recent WoodsClub giveaway? Click below to open a private reward claim ticket."
+                        button_label = claim_cfg.get("button_label") if is_premium(current_user()["id"]) else "Claim Giveaway Reward"
+                        payload = {
+                            "embeds": [{
+                                "title": title or "Giveaway Reward Claims",
+                                "description": description or "Click below to claim your giveaway reward.",
+                                "color": 13938487,
+                                "footer": {"text": "WoodsClub • Giveaway Reward Claims"}
+                            }],
+                            "components": [{
+                                "type": 1,
+                                "components": [{
+                                    "type": 2,
+                                    "style": 3,
+                                    "label": (button_label or "Claim Giveaway Reward")[:80],
+                                    "emoji": {"name": "🎁"},
+                                    "custom_id": "woodsclub:giveaway-claim:open"
+                                }]
+                            }]
+                        }
+                        sent, err = bot_request(f"/channels/{int(channel_id)}/messages", method="POST", json=payload)
+                        if err:
+                            flash("Giveaway claim panel could not be published. Check the bot's channel permissions.", "error")
+                        else:
+                            claim_cfg["panel_message_id"] = int(sent.get("id", 0)) if sent else None
+                            custom["giveaway_claim"] = claim_cfg
+                            config.custom_data = custom
+                            db.commit()
+                            flash("Giveaway claim panel published.", "success")
+                else:
+                    flash("Giveaway claim settings saved.", "success")
             elif feature=="roles":
                 pass
-            db.commit(); audit(gid,current_user()["id"],f"manage.{feature}","Website action"); flash("Updated.","success")
+            db.commit(); audit(gid,current_user()["id"],f"manage.{feature}","Website action")
         if feature=="custom-commands": data=db.query(CustomCommand).filter_by(guild_id=gid).order_by(CustomCommand.trigger).all()
         elif feature=="suggestions": data=db.query(Suggestion).filter_by(guild_id=gid).order_by(Suggestion.created_at.desc()).limit(100).all()
         elif feature=="tickets": data=db.query(Ticket).filter_by(guild_id=gid).order_by(Ticket.created_at.desc()).limit(100).all()
+        elif feature=="giveaways":
+            data=db.query(Giveaway).filter_by(guild_id=gid).order_by(Giveaway.id.desc()).limit(100).all()
+            claims=db.query(GiveawayClaim).filter_by(guild_id=gid).order_by(GiveawayClaim.claimed_at.desc()).limit(100).all()
+            config=db.get(ServerConfig,gid)
+            giveaway_claim_settings=dict((config.custom_data or {}).get("giveaway_claim",{})) if config else {}
         elif feature=="analytics": data=db.query(AnalyticsEvent).filter_by(guild_id=gid).order_by(AnalyticsEvent.created_at.desc()).limit(100).all()
         elif feature=="audit": data=db.query(AuditLog).filter_by(guild_id=gid).order_by(AuditLog.created_at.desc()).limit(100).all()
         elif feature=="roles": data,_=guild_roles(gid)
         else: data=db.query(Event if feature=="events" else Birthday if feature=="birthdays" else Giveaway).filter_by(guild_id=gid).order_by(getattr(Event if feature=="events" else Birthday if feature=="birthdays" else Giveaway,"id",None).desc() if feature not in ("birthdays",) else Birthday.user_id.desc()).limit(100).all()
-    return render_template("management.html", **base_context(guild=g,feature=feature,data=data))
+    extra = {}
+    if feature == "giveaways":
+        extra = dict(
+            claim_channels=claim_channels,
+            claim_channel_error=claim_channel_error,
+            claim_roles=claim_roles,
+            claim_role_error=claim_role_error,
+            claims=claims,
+            giveaway_claim_settings=giveaway_claim_settings,
+        )
+    return render_template("management.html", **base_context(guild=g,feature=feature,data=data,**extra))
 
 
 @bp.get("/admin")
