@@ -53,7 +53,9 @@ def _embed(row):
     elif row.game_type=="spy": e.description="Share clues, discuss, then vote using /game clue and /game vote. Roles are sent by DM."
     elif row.game_type=="escape": e.description=f"Room {s.get('room',1)}/3: {s.get('riddle')}. Submit with /game solve."
     elif row.game_type=="treasure": e.description=f"Expedition {s.get('round',0)}/5 • Treasures found: {s.get('finds',0)}. Use /game explore."
-    elif row.game_type=="chess": e.description=f"White: <@{s.get('white')}> • Black: <@{s.get('black')}> • FEN: {s.get('fen')}\nUse /game move with UCI notation, e.g. e2e4."
+    elif row.game_type=="chess":
+        board=chess.Board(s.get("fen",chess.STARTING_FEN))
+        e.description=f"White: <@{s.get('white')}> • Black: <@{s.get('black')}>\\n```\\n{board.unicode(borders=True, empty_square='·')}\\n```\\n"+("Choose a piece, choose its destination, then press **Confirm move**." if row.status=="active" else "Start the match to play.")
     elif row.game_type=="connect4": e.description=f"🔴 <@{s.get('red')}> • 🟡 <@{s.get('yellow')}>\n{_board4(s.get('board',[[0]*7 for _ in range(6)]))}\nUse /game move with a column from 1 to 7."
     return e
 
@@ -79,11 +81,87 @@ class ConnectFourView(discord.ui.View):
         msg=await self.cog._move(self.gid,i.guild_id,i.user.id,col)
         await i.response.send_message(msg,ephemeral=True);await self.cog.refresh(i.message,self.gid)
 
+class ChessBoardView(discord.ui.View):
+    """Interactive chess UI: select a piece, destination, then confirm."""
+    def __init__(self,cog,gid,row):
+        super().__init__(timeout=900)
+        self.cog=cog;self.gid=gid;self.row=row
+        self.selected_from=None;self.selected_uci=None;self.page=0
+        self._build()
+
+    def _build(self):
+        self.clear_items()
+        state=self.row.state or {}
+        board=chess.Board(state.get("fen",chess.STARTING_FEN))
+        current_uid=state.get("white") if board.turn else state.get("black")
+        if self.selected_from is None:
+            squares=sorted({m.from_square for m in board.legal_moves})
+            options=[discord.SelectOption(label=f"{chess.square_name(sq)} · {board.piece_at(sq).symbol()}",value=chess.square_name(sq)) for sq in squares]
+            select=discord.ui.Select(placeholder="1/2 · Select your piece",min_values=1,max_values=1,options=options[:25])
+            async def choose_piece(i):
+                if i.user.id!=current_uid:
+                    return await i.response.send_message("It is not your turn.",ephemeral=True)
+                self.selected_from=chess.parse_square(select.values[0]);self.page=0;self._build()
+                await i.response.edit_message(embed=_embed(self.row),view=self)
+            select.callback=choose_piece;self.add_item(select)
+        else:
+            moves=[m for m in board.legal_moves if m.from_square==self.selected_from]
+            options=[]
+            for m in moves:
+                label=f"{chess.square_name(m.to_square)}"
+                if m.promotion: label+=f" = {chess.piece_name(m.promotion).title()}"
+                options.append(discord.SelectOption(label=label,value=m.uci()))
+            pages=[options[n:n+25] for n in range(0,len(options),25)] or [[]]
+            self.page=min(self.page,len(pages)-1)
+            select=discord.ui.Select(placeholder="2/2 · Select destination",min_values=1,max_values=1,options=pages[self.page])
+            async def choose_destination(i):
+                if i.user.id!=current_uid:
+                    return await i.response.send_message("It is not your turn.",ephemeral=True)
+                self.selected_uci=select.values[0];self._build()
+                await i.response.edit_message(embed=_embed(self.row),view=self)
+            select.callback=choose_destination;self.add_item(select)
+            if len(pages)>1:
+                prev=discord.ui.Button(label="Previous",style=discord.ButtonStyle.secondary,disabled=self.page==0,row=1)
+                nxt=discord.ui.Button(label="Next",style=discord.ButtonStyle.secondary,disabled=self.page>=len(pages)-1,row=1)
+                async def go_prev(i):
+                    self.page=max(0,self.page-1);self._build()
+                    await i.response.edit_message(embed=_embed(self.row),view=self)
+                async def go_next(i):
+                    self.page=min(len(pages)-1,self.page+1);self._build()
+                    await i.response.edit_message(embed=_embed(self.row),view=self)
+                prev.callback=go_prev;nxt.callback=go_next;self.add_item(prev);self.add_item(nxt)
+            confirm=discord.ui.Button(label="Confirm move",emoji="♟️",style=discord.ButtonStyle.success,disabled=not self.selected_uci,row=2)
+            cancel=discord.ui.Button(label="Cancel selection",style=discord.ButtonStyle.secondary,row=2)
+            async def do_confirm(i):
+                if i.user.id!=current_uid:
+                    return await i.response.send_message("It is not your turn.",ephemeral=True)
+                result=await self.cog.move_logic(self.gid,i.guild_id,i.user.id,self.selected_uci)
+                if result.startswith(("Active match/player not found","It is not your turn","Illegal move")):
+                    return await i.response.send_message(result,ephemeral=True)
+                fresh=await self.cog.db(self.cog.getrow,self.gid)
+                if fresh:
+                    self.row=fresh;self.selected_from=None;self.selected_uci=None;self.page=0
+                    self._build()
+                    await i.response.edit_message(content=result,embed=_embed(fresh),view=self if fresh.status=="active" else None)
+                else:
+                    await i.response.edit_message(content=result,embed=None,view=None)
+            async def do_cancel(i):
+                self.selected_from=None;self.selected_uci=None;self.page=0;self._build()
+                await i.response.edit_message(embed=_embed(self.row),view=self)
+            confirm.callback=do_confirm;cancel.callback=do_cancel
+            self.add_item(confirm);self.add_item(cancel)
+
+    async def interaction_check(self,i):
+        if not i.guild or i.guild.id!=self.row.guild_id:
+            await i.response.send_message("This chessboard belongs to another server.",ephemeral=True);return False
+        return True
+
+
 class GamesCog(commands.Cog):
     def __init__(self,bot):
         self.bot=bot
         groups = {
-            "chess": ("Play chess against another member", self.create_chess, [("start","Start the match",self.start),("move","Make a legal UCI move",self.move),("board","Show the chess position",self.board),("leaderboard","View chess rankings",self.leaderboard_chess)]),
+            "chess": ("Play chess against another member", self.create_chess, [("start","Start the match",self.start),("board","Open the interactive chessboard",self.board),("leaderboard","View chess rankings",self.leaderboard_chess)]),
             "connect4": ("Play Connect Four against another member", self.create_connect4, [("start","Start the match",self.start),("move","Drop a piece in column 1-7",self.move),("board","Show the Connect Four board",self.board),("leaderboard","View Connect Four rankings",self.leaderboard_connect4)]),
             "dungeon": ("Play a multiplayer Dungeon Raid", self.create_dungeon, [("join","Join a raid lobby",self.join),("start","Start the raid",self.start),("attack","Attack the Dungeon boss",self.attack),("leaderboard","View Dungeon Raid rankings",self.leaderboard_dungeon)]),
             "spy": ("Play Who's the Spy?", self.create_spy, [("join","Join a Spy lobby",self.join),("start","Start the game",self.start),("role","Privately check your role",self.role),("clue","Submit your clue",self.clue),("vote","Vote for the Spy",self.vote),("leaderboard","View Spy rankings",self.leaderboard_spy)]),
@@ -184,7 +262,7 @@ class GamesCog(commands.Cog):
     async def refresh(self,msg,gid):
         try:
             row=await self.db(self.getrow,gid)
-            if row:await msg.edit(embed=_embed(row),view=LobbyView(self,gid) if row.status=="lobby" else ConnectFourView(self,gid) if row.game_type=="connect4" and row.status=="active" else None)
+            if row:await msg.edit(embed=_embed(row),view=LobbyView(self,gid) if row.status=="lobby" else ChessBoardView(self,gid,row) if row.game_type=="chess" and row.status=="active" else ConnectFourView(self,gid) if row.game_type=="connect4" and row.status=="active" else None)
         except (discord.NotFound,discord.Forbidden,discord.HTTPException):pass
     async def join(self,i: discord.Interaction,gid:int):await i.response.send_message(await self._join(gid,i.user.id),ephemeral=True)
     async def start(self,i: discord.Interaction,gid:int):
@@ -342,7 +420,7 @@ class GamesCog(commands.Cog):
     async def board(self,i: discord.Interaction,gid:int):
         row=await self.db(self.getrow,gid)
         if not row or row.guild_id!=i.guild_id:return await i.response.send_message("Game not found.",ephemeral=True)
-        view=ConnectFourView(self,gid) if row.game_type=="connect4" and row.status=="active" else None
+        view=ChessBoardView(self,gid,row) if row.game_type=="chess" and row.status=="active" else ConnectFourView(self,gid) if row.game_type=="connect4" and row.status=="active" else None
         await i.response.send_message(embed=_embed(row),view=view,ephemeral=True)
 
 async def setup(bot):
