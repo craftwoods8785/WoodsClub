@@ -1190,7 +1190,8 @@ def manage(gid,feature):
             claim_roles=claim_roles,
             claim_role_error=claim_role_error,
             claims=claims,
-            giveaway_claim_settings=giveaway_claim_settings,\n            claim_custom_allowed=is_premium(current_user()["id"]) or bool(g.get("owner")) or int(current_user()["id"]) == OWNER_ID,
+            giveaway_claim_settings=giveaway_claim_settings,
+            claim_custom_allowed=is_premium(current_user()["id"]) or bool(g.get("owner")) or int(current_user()["id"]) == OWNER_ID,
         )
     return render_template("management.html", **base_context(guild=g,feature=feature,data=data,**extra))
 
