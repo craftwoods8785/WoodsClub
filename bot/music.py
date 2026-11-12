@@ -351,7 +351,13 @@ class MusicCog(commands.Cog):
     @commands.Cog.listener()
     async def on_wavelink_track_end(self, payload: wavelink.TrackEndEventPayload):
         reason = str(payload.reason).lower().rsplit(".", 1)[-1].replace("_", "")
-        if reason not in {"finished", "stopped", "loadfailed", "replaced"}:
+        # Lavalink emits REPLACED when player.play(next_track) supersedes the
+        # previous track. Advancing on that event consumes/skips queue entries.
+        if reason == "replaced":
+            log.debug("Ignoring replaced-track end event guild=%s title=%r", getattr(getattr(payload, "player", None), "guild", None) and payload.player.guild.id, getattr(getattr(payload, "track", None), "title", "unknown"))
+            return
+        if reason not in {"finished", "stopped", "loadfailed"}:
+            log.debug("Ignoring non-advancing track end reason=%s", reason)
             return
         player = payload.player
         if not player or not player.guild:
