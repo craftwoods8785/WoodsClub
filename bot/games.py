@@ -1,0 +1,304 @@
+"""Persistent multiplayer games for WoodsClub."""
+from __future__ import annotations
+import asyncio, random
+from datetime import datetime, timezone
+import discord, chess
+from discord import app_commands
+from discord.ext import commands
+from database.core import SessionLocal
+from database.models import EconomyAccount, GameSession, GameStat, GameReward
+
+COINS={"dungeon":120,"spy":45,"escape":90,"treasure":70,"chess":35,"connect4":35}
+XP={"dungeon":35,"spy":15,"escape":25,"treasure":20,"chess":12,"connect4":12}
+MAX={"dungeon":5,"spy":12,"escape":8,"treasure":20,"chess":2,"connect4":2}
+MIN={"dungeon":2,"spy":4,"escape":2,"treasure":2,"chess":2,"connect4":2}
+RIDDLES=[("I speak without a mouth and hear without ears. What am I?","echo"),("What has keys but cannot open locks?","piano"),("The more you take, the more you leave behind. What are they?","footsteps"),("What has a neck but no head?","bottle"),("What gets wetter as it dries?","towel")]
+TREASURES=["Ancient Crown","Emerald Cache","Golden Relic","Dragon Egg","Royal Chest"]
+
+def _board4(board):
+    return "\n".join("".join({0:"⚫",1:"🔴",2:"🟡"}[x] for x in row) for row in board)+"\n① ② ③ ④ ⑤ ⑥ ⑦"
+def _won4(b,t):
+    for r in range(6):
+        for c in range(7):
+            if b[r][c]!=t: continue
+            for dr,dc in ((0,1),(1,0),(1,1),(1,-1)):
+                if all(0<=r+i*dr<6 and 0<=c+i*dc<7 and b[r+i*dr][c+i*dc]==t for i in range(4)): return True
+    return False
+def _finish(db,row,winners,reason="win"):
+    if row.status=="finished": return
+    winners=set(map(int,winners))
+    for uid in row.players:
+        stat=db.get(GameStat,(row.guild_id,int(uid),row.game_type))
+        if stat is None: stat=GameStat(guild_id=row.guild_id,user_id=int(uid),game_type=row.game_type);db.add(stat)
+        stat.played+=1
+        if int(uid) in winners:
+            stat.wins+=1;stat.xp+=XP[row.game_type]
+            if db.query(GameReward).filter_by(session_id=row.id,user_id=int(uid),reason=reason).first() is None:
+                acc=db.get(EconomyAccount,int(uid))
+                if acc is None: acc=EconomyAccount(user_id=int(uid),balance=0,bank=0);db.add(acc);db.flush()
+                acc.balance+=COINS[row.game_type]
+                db.add(GameReward(session_id=row.id,user_id=int(uid),amount=COINS[row.game_type],reason=reason))
+        else: stat.losses+=1
+    row.status="finished"
+def _embed(row):
+    s=row.state or {}; names=" ".join(f"<@{u}>" for u in row.players)
+    labels={"dungeon":"Dungeon Raid","spy":"Who's the Spy?","escape":"Escape Room","treasure":"Treasure Hunt","chess":"Chess","connect4":"Connect Four"}
+    e=discord.Embed(title=f"WoodsClub Games • {labels[row.game_type]} #{row.id}",color=0xD6AD55)
+    e.add_field(name=f"Players ({len(row.players)}/{MAX[row.game_type]})",value=names or "No players",inline=False)
+    e.add_field(name="Status",value=row.status.title())
+    if row.status=="lobby": e.description=f"<@{row.host_id}> created this lobby. Join, then the host starts it."
+    elif row.game_type=="dungeon": e.description=f"Forest Guardian HP: {s.get('boss_hp',100)}. Use /game attack."
+    elif row.game_type=="spy": e.description="Share clues, discuss, then vote using /game clue and /game vote. Roles are sent by DM."
+    elif row.game_type=="escape": e.description=f"Room {s.get('room',1)}/3: {s.get('riddle')}. Submit with /game solve."
+    elif row.game_type=="treasure": e.description=f"Expedition {s.get('round',0)}/5 • Treasures found: {s.get('finds',0)}. Use /game explore."
+    elif row.game_type=="chess": e.description=f"White: <@{s.get('white')}> • Black: <@{s.get('black')}> • FEN: {s.get('fen')}\nUse /game move with UCI notation, e.g. e2e4."
+    elif row.game_type=="connect4": e.description=f"🔴 <@{s.get('red')}> • 🟡 <@{s.get('yellow')}>\n{_board4(s.get('board',[[0]*7 for _ in range(6)]))}\nUse /game move with a column from 1 to 7."
+    return e
+
+class LobbyView(discord.ui.View):
+    def __init__(self,cog,gid): super().__init__(timeout=300);self.cog=cog;self.gid=gid
+    @discord.ui.button(label="Join Game",emoji="🎮",style=discord.ButtonStyle.success)
+    async def join(self,i,b):
+        msg=await self.cog._join(self.gid,i.user.id)
+        await i.response.send_message(msg,ephemeral=True);await self.cog.refresh(i.message,self.gid)
+    @discord.ui.button(label="Start Game",emoji="▶️",style=discord.ButtonStyle.primary)
+    async def start(self,i,b):
+        msg=await self.cog._start(self.gid,i.user.id)
+        await i.response.send_message(msg,ephemeral=True);await self.cog.refresh(i.message,self.gid)
+
+class ConnectFourView(discord.ui.View):
+    def __init__(self,cog,gid):
+        super().__init__(timeout=600);self.cog=cog;self.gid=gid
+        for col in range(7):
+            b=discord.ui.Button(label=str(col+1),row=0,custom_id=f"wcgame:c4:{gid}:{col}")
+            b.callback=self.drop;self.add_item(b)
+    async def drop(self,i):
+        col=i.data["custom_id"].rsplit(":",1)[1]
+        msg=await self.cog._move(self.gid,i.guild_id,i.user.id,col)
+        await i.response.send_message(msg,ephemeral=True);await self.cog.refresh(i.message,self.gid)
+
+class GamesCog(commands.Cog):
+    def __init__(self,bot):
+        self.bot=bot
+        self.group=app_commands.Group(name="game",description="Play WoodsClub multiplayer games")
+        for name,desc,callback in [
+            ("create","Create a game lobby",self.create),("join","Join a lobby",self.join),("start","Start your lobby",self.start),
+            ("attack","Attack the Dungeon Raid boss",self.attack),("clue","Submit your Spy clue",self.clue),("vote","Vote for the Spy",self.vote),
+            ("solve","Solve an Escape Room",self.solve),("hint","Get an Escape Room hint",self.hint),("explore","Explore a Treasure Hunt",self.explore),
+            ("move","Make a Chess or Connect Four move",self.move),("board","Show a game board",self.board),("leaderboard","Show game rankings",self.leaderboard)]:
+            self.group.add_command(app_commands.Command(name=name,description=desc,callback=callback))
+        bot.tree.add_command(self.group)
+    async def db(self,fn,*args): return await asyncio.to_thread(fn,*args)
+    def create_db(self,guild,channel,host,kind,opponent):
+        with SessionLocal() as db:
+            players=[host];s={}
+            if kind in ("chess","connect4"):
+                if not opponent or opponent==host:return {"error":"Select a different opponent."}
+                players.append(opponent)
+                s={"white":host,"black":opponent,"fen":chess.STARTING_FEN} if kind=="chess" else {"red":host,"yellow":opponent,"board":[[0]*7 for _ in range(6)],"turn":1}
+            elif kind=="dungeon":s={"boss_hp":100,"hp":{str(host):100}}
+            elif kind=="spy":s={"clues":{},"votes":{}}
+            elif kind=="escape":
+                q,a=random.choice(RIDDLES);s={"room":1,"riddle":q,"answer":a,"hints":0}
+            else:s={"round":0,"finds":0,"treasure":random.choice(TREASURES)}
+            row=GameSession(guild_id=guild,channel_id=channel,game_type=kind,host_id=host,players=players,state=s,status="lobby")
+            db.add(row);db.commit();return {"id":row.id}
+    async def create(self,i,game:str,opponent:discord.Member=None):
+        if not i.guild:return await i.response.send_message("Start games inside a server.",ephemeral=True)
+        kind=game.lower().replace(" ","").replace("-","")
+        kind={"dungeonraid":"dungeon","whosthespy":"spy","escaperoom":"escape","treasurehunt":"treasure","connectfour":"connect4"}.get(kind,kind)
+        if kind not in MAX:return await i.response.send_message("Choose dungeon, spy, escape, treasure, chess or connect4.",ephemeral=True)
+        r=await self.db(self.create_db,i.guild.id,i.channel.id,i.user.id,kind,opponent.id if opponent else None)
+        if r.get("error"):return await i.response.send_message(r["error"],ephemeral=True)
+        row=await self.getrow(r["id"]);await i.response.send_message(embed=_embed(row),view=LobbyView(self,r["id"]))
+        msg=await i.original_response();await self.db(self.setmsg,r["id"],msg.id)
+    def setmsg(self,gid,mid):
+        with SessionLocal() as db:
+            row=db.get(GameSession,gid)
+            if row: row.state={**(row.state or {}),"message_id":mid};db.commit()
+    def getrow(self,gid):
+        with SessionLocal() as db:return db.get(GameSession,gid)
+    async def _join(self,gid,uid):
+        def op():
+            with SessionLocal() as db:
+                r=db.get(GameSession,gid)
+                if not r or r.status!="lobby":return "Lobby is closed."
+                if uid in r.players:return "You already joined."
+                if len(r.players)>=MAX[r.game_type]:return "Lobby is full."
+                r.players=list(r.players)+[uid]
+                if r.game_type=="dungeon":r.state={**r.state,"hp":{**r.state.get("hp",{}),str(uid):100}}
+                db.commit();return "Joined the game!"
+        return await self.db(op)
+    async def _start(self,gid,uid):
+        def op():
+            with SessionLocal() as db:
+                r=db.get(GameSession,gid)
+                if not r or r.status!="lobby":return {"error":"Lobby is closed."}
+                if r.host_id!=uid:return {"error":"Only the host can start."}
+                if len(r.players)<MIN[r.game_type]:return {"error":f"Need at least {MIN[r.game_type]} players."}
+                if r.game_type=="spy":
+                    s=dict(r.state);s.update(spy=random.choice(r.players),word=random.choice(["Forest","Galaxy","Dragon","Castle","Ocean","Phoenix"]),round="clues");r.state=s
+                r.status="active";db.commit();return {"ok":True,"kind":r.game_type,"players":list(r.players),"state":dict(r.state)}
+        r=await self.db(op)
+        if r.get("error"):return r["error"]
+        if r["kind"]=="spy":
+            for uid2 in r["players"]:
+                try:
+                    u=await self.bot.fetch_user(uid2)
+                    await u.send("You are the SPY. Blend in and identify the word." if uid2==r["state"]["spy"] else "Secret word: "+r["state"]["word"]+". Give a subtle clue.")
+                except (discord.Forbidden,discord.HTTPException):pass
+        return "Game started! Spy roles/word were sent by DM where possible."
+    async def refresh(self,msg,gid):
+        try:
+            row=await self.db(self.getrow,gid)
+            if row:await msg.edit(embed=_embed(row),view=LobbyView(self,gid) if row.status=="lobby" else ConnectFourView(self,gid) if row.game_type=="connect4" and row.status=="active" else None)
+        except (discord.NotFound,discord.Forbidden,discord.HTTPException):pass
+    async def join(self,i,gid:int):await i.response.send_message(await self._join(gid,i.user.id),ephemeral=True)
+    async def start(self,i,gid:int):
+        msg=await self._start(gid,i.user.id);await i.response.send_message(msg,ephemeral=True)
+        row=await self.db(self.getrow,gid)
+        if row and row.state.get("message_id"):
+            try:await i.channel.fetch_message(row.state["message_id"])
+            except (discord.NotFound,discord.Forbidden,discord.HTTPException):pass
+    def active(self,db,gid,guild,kind=None):
+        r=db.get(GameSession,gid)
+        return r if r and r.guild_id==guild and r.status=="active" and (kind is None or r.game_type==kind) else None
+    async def attack(self,i,gid:int):
+        def op():
+            with SessionLocal() as db:
+                r=self.active(db,gid,i.guild_id,"dungeon")
+                if not r or i.user.id not in r.players:return {"error":"Active raid/player not found."}
+                s=dict(r.state);hp=dict(s["hp"])
+                if hp.get(str(i.user.id),0)<=0:return {"error":"Your HP is depleted."}
+                damage=random.randint(14,25);incoming=random.randint(7,15);s["boss_hp"]=max(0,s["boss_hp"]-damage);hp[str(i.user.id)]=max(0,hp[str(i.user.id)]-incoming);s["hp"]=hp
+                if s["boss_hp"]==0:_finish(db,r,r.players)
+                elif all(v<=0 for v in hp.values()):_finish(db,r,[])
+                else:r.state=s
+                db.commit();return {"damage":damage,"incoming":incoming,"hp":hp[str(i.user.id)],"boss":s["boss_hp"],"done":r.status=="finished"}
+        r=await self.db(op)
+        if r.get("error"):return await i.response.send_message(r["error"],ephemeral=True)
+        await i.response.send_message(f"You dealt {r['damage']} damage and took {r['incoming']}. Your HP: {r['hp']} • Boss HP: {r['boss']}. "+("Raid finished!" if r["done"] else ""),ephemeral=True)
+    async def clue(self,i,gid:int,clue:str):
+        def op():
+            with SessionLocal() as db:
+                r=self.active(db,gid,i.guild_id,"spy")
+                if not r or i.user.id not in r.players:return "Spy game/player not found."
+                s=dict(r.state);clues=dict(s.get("clues",{}))
+                if i.user.id==s["spy"]:return "You are the spy; wait for clues."
+                if str(i.user.id) in clues:return "You already submitted a clue."
+                clues[str(i.user.id)]=clue[:80];s["clues"]=clues;r.state=s;db.commit();return "Clue submitted."
+        await i.response.send_message(await self.db(op),ephemeral=True)
+    async def vote(self,i,gid:int,target:discord.Member):
+        def op():
+            with SessionLocal() as db:
+                r=self.active(db,gid,i.guild_id,"spy")
+                if not r or i.user.id not in r.players or target.id not in r.players or target.id==i.user.id:return {"error":"Choose another player in your Spy game."}
+                s=dict(r.state);votes=dict(s.get("votes",{}));votes[str(i.user.id)]=target.id;s["votes"]=votes
+                result=None
+                if len(votes)==len(r.players):
+                    counts={}
+                    for v in votes.values():counts[v]=counts.get(v,0)+1
+                    caught=max(counts,key=counts.get);spy=s["spy"]
+                    winners=[p for p in r.players if p!=spy] if caught==spy else [spy]
+                    _finish(db,r,winners);result=f"Spy was <@{spy}>. Secret word: {s['word']}."
+                r.state=s;db.commit();return {"count":len(votes),"total":len(r.players),"result":result}
+        r=await self.db(op)
+        if r.get("error"):return await i.response.send_message(r["error"],ephemeral=True)
+        await i.response.send_message(f"Vote recorded ({r['count']}/{r['total']}). "+(r["result"] or ""),ephemeral=True)
+    async def solve(self,i,gid:int,answer:str):
+        def op():
+            with SessionLocal() as db:
+                r=self.active(db,gid,i.guild_id,"escape")
+                if not r or i.user.id not in r.players:return {"error":"Escape Room/player not found."}
+                s=dict(r.state)
+                if answer.strip().casefold()!=s["answer"]:return {"error":"Not quite. Try again with your team."}
+                if s["room"]==3:_finish(db,r,r.players);msg="Escaped all three rooms! Rewards granted."
+                else:
+                    q,a=random.choice([x for x in RIDDLES if x[1]!=s["answer"]]);s.update(room=s["room"]+1,riddle=q,answer=a,hints=0);r.state=s;msg=f"Room cleared! Next room: {s['room']}/3."
+                db.commit();return {"message":msg}
+        r=await self.db(op);await i.response.send_message(r.get("error") or r["message"],ephemeral=True)
+    async def hint(self,i,gid:int):
+        def op():
+            with SessionLocal() as db:
+                r=self.active(db,gid,i.guild_id,"escape")
+                if not r or i.user.id not in r.players:return {"error":"Escape Room/player not found."}
+                s=dict(r.state)
+                if s.get("hints"):return {"error":"Your team already used this room's hint."}
+                s["hints"]=1;r.state=s;db.commit();return {"hint":s["answer"][0].upper()+"…"}
+        r=await self.db(op);await i.response.send_message(r.get("error") or "Hint: "+r["hint"],ephemeral=True)
+    async def explore(self,i,gid:int):
+        def op():
+            with SessionLocal() as db:
+                r=self.active(db,gid,i.guild_id,"treasure")
+                if not r or i.user.id not in r.players:return {"error":"Treasure Hunt/player not found."}
+                s=dict(r.state);s["round"]+=1;found=random.random()<.62
+                if found:s["finds"]+=1
+                msg=f"Round {s['round']}/5: "+(random.choice(TREASURES) if found else "Empty trail")+f". Finds: {s['finds']}."
+                if s["round"]==5:
+                    if s["finds"]>=2:_finish(db,r,r.players);msg+=" Expedition won! Rewards granted."
+                    else:_finish(db,r,[]);msg+=" Expedition failed."
+                else:r.state=s
+                db.commit();return {"message":msg}
+        r=await self.db(op);await i.response.send_message(r.get("error") or r["message"],ephemeral=True)
+    async def _move(self,gid,guild,uid,move):
+        return await self.move_logic(gid,guild,uid,move)
+    async def move_logic(self,gid,guild,uid,move):
+        def op():
+            with SessionLocal() as db:
+                r=self.active(db,gid,guild)
+                if not r or r.game_type not in ("chess","connect4") or uid not in r.players:return {"error":"Active match/player not found."}
+                s=dict(r.state)
+                if r.game_type=="chess":
+                    b=chess.Board(s["fen"]);expected=s["white"] if b.turn else s["black"]
+                    if uid!=expected:return {"error":"It is not your turn."}
+                    try:m=chess.Move.from_uci(move.strip().lower())
+                    except ValueError:return {"error":"Use UCI notation such as e2e4."}
+                    if m not in b.legal_moves:return {"error":"Illegal move."}
+                    san=b.san(m);b.push(m);s["fen"]=b.fen();msg="Move: "+san
+                    if b.is_game_over():
+                        result=b.result()
+                        if result=="1-0":_finish(db,r,[s["white"]])
+                        elif result=="0-1":_finish(db,r,[s["black"]])
+                        else:
+                            for p in r.players:
+                                st=db.get(GameStat,(r.guild_id,p,"chess")) or GameStat(guild_id=r.guild_id,user_id=p,game_type="chess");st.played+=1;st.draws+=1;db.add(st)
+                            r.status="finished"
+                        msg+=" • Match ended: "+result
+                    else:r.state=s
+                else:
+                    col=int(move)-1 if str(move).isdigit() else -1
+                    token=1 if uid==s["red"] else 2
+                    if col not in range(7):return {"error":"Choose a column from 1 to 7."}
+                    if token!=s["turn"]:return {"error":"It is not your turn."}
+                    b=s["board"];rr=next((x for x in range(5,-1,-1) if b[x][col]==0),None)
+                    if rr is None:return {"error":"That column is full."}
+                    b[rr][col]=token;msg=_board4(b)
+                    if _won4(b,token):_finish(db,r,[uid]);msg+="\nYou won! Rewards granted."
+                    elif all(b[0][x] for x in range(7)):
+                        r.status="finished"
+                        for p in r.players:
+                            st=db.get(GameStat,(r.guild_id,p,"connect4")) or GameStat(guild_id=r.guild_id,user_id=p,game_type="connect4");st.played+=1;st.draws+=1;db.add(st)
+                        msg+="\nDraw!"
+                    else:s["turn"]=2 if token==1 else 1;r.state=s
+                db.commit();return {"message":msg}
+        r=await self.db(op);return r.get("error") or r["message"]
+    async def move(self,i,gid:int,move:str):
+        msg=await self.move_logic(gid,i.guild_id,i.user.id,move)
+        await i.response.send_message(msg,ephemeral=True)
+        await self.refresh(i.message,gid) if i.message else asyncio.sleep(0)
+    async def board(self,i,gid:int):
+        row=await self.db(self.getrow,gid)
+        if not row or row.guild_id!=i.guild_id:return await i.response.send_message("Game not found.",ephemeral=True)
+        view=ConnectFourView(self,gid) if row.game_type=="connect4" and row.status=="active" else None
+        await i.response.send_message(embed=_embed(row),view=view,ephemeral=True)
+    async def leaderboard(self,i,game:str):
+        kind=game.lower().replace(" ","").replace("-","")
+        kind={"connectfour":"connect4","dungeonraid":"dungeon","whosthespy":"spy","escaperoom":"escape","treasurehunt":"treasure"}.get(kind,kind)
+        if kind not in MAX:return await i.response.send_message("Unknown game.",ephemeral=True)
+        def read():
+            with SessionLocal() as db:return db.query(GameStat).filter_by(guild_id=i.guild_id,game_type=kind).order_by(GameStat.wins.desc(),GameStat.xp.desc()).limit(10).all()
+        rows=await self.db(read);lines=[f"{n}. <@{x.user_id}> — {x.wins} wins / {x.played} played / {x.xp} XP" for n,x in enumerate(rows,1)]
+        await i.response.send_message(embed=discord.Embed(title=f"WoodsClub {kind.title()} Leaderboard",description="\n".join(lines) or "No results yet.",color=0xD6AD55),ephemeral=True)
+
+async def setup(bot):
+    await bot.add_cog(GamesCog(bot))
