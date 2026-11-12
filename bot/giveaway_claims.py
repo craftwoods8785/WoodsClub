@@ -183,7 +183,7 @@ class GiveawayClaimPanelView(discord.ui.View):
                 view_channel=True, send_messages=True, read_message_history=True,
                 manage_channels=True, manage_messages=True,
             )
-        staff_roles = []
+        support_roles = []
         staff_role_ids = set(result["support_roles"])
         staff_role_ids.update(
             role.id for role in guild.roles
@@ -192,7 +192,8 @@ class GiveawayClaimPanelView(discord.ui.View):
         for role_id in staff_role_ids:
             role = guild.get_role(role_id)
             if role:
-                staff_roles.append(role)
+                if role_id in result["support_roles"]:
+                    support_roles.append(role)
                 overwrites[role] = discord.PermissionOverwrite(
                     view_channel=True, send_messages=True, read_message_history=True,
                 )
@@ -229,10 +230,10 @@ class GiveawayClaimPanelView(discord.ui.View):
         embed.set_footer(text="WoodsClub • Giveaway Reward Claims")
         try:
             ticket_message = await channel.send(
-                content=" ".join(role.mention for role in staff_roles) or member.mention,
+                content=" ".join(role.mention for role in support_roles) or member.mention,
                 embed=embed,
                 view=GiveawayClaimTicketView(result["claim_id"]),
-                allowed_mentions=discord.AllowedMentions(users=[member.id], roles=[r.id for r in staff_roles], everyone=False),
+                allowed_mentions=discord.AllowedMentions(users=[member.id], roles=[r.id for r in support_roles], everyone=False),
             )
             saved = await asyncio.to_thread(_finish_open, result["claim_id"], channel.id, ticket_message.id)
             if not saved:
@@ -279,7 +280,7 @@ class GiveawayClaimConfirmView(discord.ui.View):
         if not interaction.guild or not isinstance(interaction.user, discord.Member):
             return await interaction.response.send_message("This action is only available to server staff.", ephemeral=True)
         settings = await asyncio.to_thread(_settings, interaction.guild.id)
-        role_ids = {int(x) for x in settings.get("support_roles", []) if str(x).isdigit()}
+        role_ids = {int(x) for x in settings.get("support_roles", []) if str(x).isdigit()} | {r.id for r in interaction.guild.roles if r.permissions.administrator or r.permissions.manage_guild}
         if not _is_claim_staff(interaction.user, role_ids):
             return await interaction.response.send_message("You are not authorized to confirm this reward.", ephemeral=True)
         result = await asyncio.to_thread(
