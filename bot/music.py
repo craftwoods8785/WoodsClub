@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import random
+import time
 from collections import defaultdict, deque
 from pathlib import Path
 from typing import Deque
@@ -96,6 +97,7 @@ class MusicCog(commands.Cog):
         self._247_file = Path(__file__).resolve().parent.parent / "data" / "music_247.json"
         self.twenty_four_seven: dict[int, int] = self._load_247_settings()
         self._restore_task: asyncio.Task | None = None
+        self.track_watchdogs: dict[int, asyncio.Task] = {}
 
     def _load_247_settings(self) -> dict[int, int]:
         try:
@@ -195,6 +197,69 @@ class MusicCog(commands.Cog):
             leave_when_idle(), name=f"woodsclub-music-idle-{guild_id}"
         )
 
+    def cancel_track_watchdog(self, guild_id: int) -> None:
+        task = self.track_watchdogs.pop(guild_id, None)
+        if task and not task.done() and task is not asyncio.current_task():
+            task.cancel()
+
+    async def _watch_track(self, player: wavelink.Player, track: wavelink.Playable) -> None:
+        guild_id = player.guild.id
+        last_position = -1
+        last_progress_at = time.monotonic()
+        try:
+            while self.get_player(player.guild) is player and player.current == track:
+                await asyncio.sleep(10)
+                if self.get_player(player.guild) is not player or player.current != track:
+                    return
+                if player.paused:
+                    last_progress_at = time.monotonic()
+                    continue
+
+                position = int(player.position or 0)
+                length = int(getattr(track, "length", 0) or 0)
+                now = time.monotonic()
+                if position > last_position:
+                    last_position = position
+                    last_progress_at = now
+                elif now - last_progress_at >= 75:
+                    # Also catch tracks stuck at position 0; some failed sources
+                    # never report their first playback-position update.
+                    log.warning("Track position stopped advancing for 75s; skipping stuck track guild=%s title=%r position=%s", guild_id, getattr(track, "title", "unknown"), position)
+                    await player.skip()
+                    return
+
+                if length > 0 and position >= length - 2000:
+                    await asyncio.sleep(8)
+                    if (
+                        self.get_player(player.guild) is player
+                        and player.current == track
+                        and not player.paused
+                        and int(player.position or 0) >= length - 2000
+                    ):
+                        log.warning("Track passed its reported duration without ending; advancing queue guild=%s title=%r", guild_id, getattr(track, "title", "unknown"))
+                        await player.skip()
+                    return
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("Track watchdog failed guild=%s", guild_id)
+        finally:
+            current = self.track_watchdogs.get(guild_id)
+            if current is asyncio.current_task():
+                self.track_watchdogs.pop(guild_id, None)
+
+    @commands.Cog.listener()
+    async def on_wavelink_track_start(self, payload: wavelink.TrackStartEventPayload):
+        player = payload.player
+        if not player or not player.guild or not payload.track:
+            return
+        guild_id = player.guild.id
+        self.cancel_track_watchdog(guild_id)
+        self.track_watchdogs[guild_id] = asyncio.create_task(
+            self._watch_track(player, payload.track),
+            name=f"woodsclub-track-watchdog-{guild_id}",
+        )
+
     async def _play_next_queued(self, guild_id: int, player: wavelink.Player) -> None:
         queue = self.queues[guild_id]
         while queue:
@@ -231,7 +296,6 @@ class MusicCog(commands.Cog):
             raise wavelink.LavalinkLoadException("All configured music search sources failed.")
         return []
 
-    @commands.Cog.listener()
     async def _restore_247_connections(self) -> None:
         await self.bot.wait_until_ready()
         for guild_id, channel_id in list(self.twenty_four_seven.items()):
@@ -271,12 +335,13 @@ class MusicCog(commands.Cog):
     @commands.Cog.listener()
     async def on_wavelink_track_end(self, payload: wavelink.TrackEndEventPayload):
         reason = str(payload.reason).lower().rsplit(".", 1)[-1].replace("_", "")
-        if reason not in {"finished", "stopped", "loadfailed"}:
+        if reason not in {"finished", "stopped", "loadfailed", "replaced"}:
             return
         player = payload.player
         if not player or not player.guild:
             return
         guild_id = player.guild.id
+        self.cancel_track_watchdog(guild_id)
         async with self.locks[guild_id]:
             mode = self.loop_modes[guild_id]
             if reason == "finished" and mode == "track" and payload.track:
@@ -351,18 +416,25 @@ class MusicCog(commands.Cog):
                     return await interaction.followup.send("The queue is full (100 upcoming tracks). Wait for some songs to finish before adding more.", ephemeral=True)
                 tracks = tracks[:available]
                 queue.extend(tracks)
-                should_start = not player.playing and not player.paused
+                should_start = not player.playing and not player.paused and not player.current
                 if should_start:
-                    await player.play(queue.popleft())
+                    await self._play_next_queued(interaction.guild.id, player)
+            current_track = player.current
+            if should_start and not current_track:
+                return await interaction.followup.send(
+                    "I found that track, but Lavalink couldn't start it. Try another version or source.",
+                    ephemeral=True,
+                )
             if playlist_name:
                 message = f"Added {len(tracks)} tracks from {playlist_name[:150]} to the queue."
-            elif should_start:
-                message = f"Now playing {tracks[0].title[:180]}."
+            elif should_start and current_track:
+                message = f"Now playing {current_track.title[:180]}."
             else:
                 message = f"Added {tracks[0].title[:180]} to the queue."
             embed = discord.Embed(description=f"🎶 {message}", color=0xD6B36A)
             if not playlist_name:
-                embed.add_field(name="Duration", value=_duration(tracks[0].length), inline=True)
+                display_track = current_track if should_start and current_track else tracks[0]
+                embed.add_field(name="Duration", value=_duration(display_track.length), inline=True)
                 embed.add_field(name="Requested by", value=interaction.user.mention, inline=True)
             embed.set_footer(text="WoodsClub Music • Made by Himanshu")
             await interaction.followup.send(embed=embed, view=MusicControls(self, interaction.guild.id))
