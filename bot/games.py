@@ -85,7 +85,7 @@ class GamesCog(commands.Cog):
         self.group=app_commands.Group(name="game",description="Play WoodsClub multiplayer games")
         for name,desc,callback in [
             ("create","Create a game lobby",self.create),("join","Join a lobby",self.join),("start","Start your lobby",self.start),
-            ("attack","Attack the Dungeon Raid boss",self.attack),("clue","Submit your Spy clue",self.clue),("vote","Vote for the Spy",self.vote),
+            ("role","Privately check your Spy role",self.role),("attack","Attack the Dungeon Raid boss",self.attack),("clue","Submit your Spy clue",self.clue),("vote","Vote for the Spy",self.vote),
             ("solve","Solve an Escape Room",self.solve),("hint","Get an Escape Room hint",self.hint),("explore","Explore a Treasure Hunt",self.explore),
             ("move","Make a Chess or Connect Four move",self.move),("board","Show a game board",self.board),("leaderboard","Show game rankings",self.leaderboard)]:
             self.group.add_command(app_commands.Command(name=name,description=desc,callback=callback))
@@ -165,8 +165,16 @@ class GamesCog(commands.Cog):
                 await self.refresh(game_message,gid)
             except (discord.NotFound,discord.Forbidden,discord.HTTPException):pass
     def active(self,db,gid,guild,kind=None):
-        r=db.get(GameSession,gid)
+        r=_load(db,gid)
         return r if r and r.guild_id==guild and r.status=="active" and (kind is None or r.game_type==kind) else None
+    async def role(self,i: discord.Interaction,gid:int):
+        def op():
+            with SessionLocal() as db:
+                r=self.active(db,gid,i.guild_id,"spy")
+                if not r or i.user.id not in r.players:return "Active Spy game/player not found."
+                s=r.state or {}
+                return "You are the SPY. Blend in and try to identify the secret word." if i.user.id==s.get("spy") else "Your secret word is: "+str(s.get("word","unknown"))
+        await i.response.send_message(await self.db(op),ephemeral=True)
     async def attack(self,i: discord.Interaction,gid:int):
         def op():
             with SessionLocal() as db:
