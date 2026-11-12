@@ -297,7 +297,10 @@ class GiveawayClaimConfirmView(discord.ui.View):
         await interaction.response.edit_message(content="✅ Reward delivery confirmed. This claim ticket is now closed.", view=None)
         channel = interaction.guild.get_channel(interaction.channel_id)
         if channel:
-            await channel.send(f"✅ {interaction.user.mention} confirmed that **{result['prize']}** was delivered to <@{result['user_id']}>. This ticket is now closed.")
+            try:
+                await channel.send(f"✅ {interaction.user.mention} confirmed that **{result['prize']}** was delivered to <@{result['user_id']}>. This ticket is now closed.")
+            except discord.HTTPException:
+                log.exception("Could not post reward-delivered notice claim=%s", self.claim_id)
             overwrites = channel.overwrites
             winner = interaction.guild.get_member(result["user_id"])
             if winner:
