@@ -19,11 +19,32 @@ const woodsclubChannel=AndroidNotificationChannel(
   importance:Importance.high,
 );
 
+Future<void> openNotificationActionUrl(String? rawUrl) async {
+  final value=(rawUrl??'').trim();
+  if(value.isEmpty)return;
+  final uri=Uri.tryParse(value);
+  if(uri==null || !(uri.scheme=='https' || uri.scheme=='http') || uri.host.isEmpty){
+    debugPrint('WoodsClub ignored invalid notification action URL.');
+    return;
+  }
+  try{
+    final opened=await launchUrl(uri,mode:LaunchMode.externalApplication);
+    if(!opened)debugPrint('WoodsClub could not launch notification action URL: $value');
+  }catch(e){
+    debugPrint('WoodsClub notification action URL launch failed: $e');
+  }
+}
+
 Future<void> initLocalNotifications({bool requestPermission=false}) async {
   const settings=InitializationSettings(
     android:AndroidInitializationSettings('@mipmap/ic_launcher'),
   );
-  await notificationsPlugin.initialize(settings:settings);
+  await notificationsPlugin.initialize(
+    settings:settings,
+    onDidReceiveNotificationResponse:(response){
+      unawaited(openNotificationActionUrl(response.payload));
+    },
+  );
   final android=notificationsPlugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
   await android?.createNotificationChannel(woodsclubChannel);
   if(requestPermission) await android?.requestNotificationsPermission();
@@ -38,6 +59,7 @@ Future<void> showWoodsNotification(RemoteMessage message) async {
     id:message.messageId?.hashCode ?? DateTime.now().millisecondsSinceEpoch.remainder(1<<31),
     title:title,
     body:body,
+    payload:(message.data['action_url']??'').toString(),
     notificationDetails:const NotificationDetails(
       android:AndroidNotificationDetails(
         'woodsclub_default',
@@ -230,7 +252,20 @@ class _HomeState extends State<HomePage>{
       }
       await load();
     });
-    FirebaseMessaging.onMessageOpenedApp.listen((_)=>load());
+    FirebaseMessaging.onMessageOpenedApp.listen((message)async{
+      await openNotificationActionUrl(message.data['action_url']?.toString());
+      await load();
+    });
+
+    // FCM delivers a tap on a notification that launched a terminated app here.
+    try{
+      final initial=await FirebaseMessaging.instance.getInitialMessage();
+      if(initial!=null){
+        await openNotificationActionUrl(initial.data['action_url']?.toString());
+      }
+    }catch(e){
+      debugPrint('WoodsClub initial notification action handling failed: $e');
+    }
   }
 
   Future<void> load()async{
@@ -1052,7 +1087,43 @@ class _OwnerAdminState extends State<OwnerAdminPage>{
   ]));
 }
 
-class NotificationView extends StatelessWidget{final WoodsApi api;final Map<String,dynamic>? feed;final Future<void> Function() onReload;const NotificationView({super.key,required this.api,required this.feed,required this.onReload});@override Widget build(BuildContext c){final list=(feed?['notifications']as List?)?.cast<Map<String,dynamic>>()??[];return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Notification Center',style:TextStyle(fontSize:30,fontWeight:FontWeight.w900)),Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[Text('${feed?['unread_count']??0} unread',style:const TextStyle(color:Colors.white54)),TextButton(onPressed:()async{await api.readAll();await onReload();},child:const Text('Mark all read'))]),for(final n in list)Padding(padding:const EdgeInsets.only(bottom:10),child:InkWell(onTap:()async{await api.readNotification(n['id']);await onReload();},child:glass(c,Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(n['title']??'',style:const TextStyle(fontWeight:FontWeight.w800,fontSize:16)),const SizedBox(height:5),Text(n['message']??'',style:const TextStyle(color:Colors.white54,height:1.35)),const SizedBox(height:7),Text(n['created_at']??'',style:const TextStyle(color:Colors.white30,fontSize:11))]))))]);}}
+class NotificationView extends StatelessWidget{
+  final WoodsApi api;
+  final Map<String,dynamic>? feed;
+  final Future<void> Function() onReload;
+  const NotificationView({super.key,required this.api,required this.feed,required this.onReload});
+  @override Widget build(BuildContext c){
+    final list=(feed?['notifications']as List?)?.cast<Map<String,dynamic>>()??[];
+    return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      const Text('Notification Center',style:TextStyle(fontSize:30,fontWeight:FontWeight.w900)),
+      Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[
+        Text('${feed?['unread_count']??0} unread',style:const TextStyle(color:Colors.white54)),
+        TextButton(onPressed:()async{await api.readAll();await onReload();},child:const Text('Mark all read'))
+      ]),
+      for(final n in list)Padding(
+        padding:const EdgeInsets.only(bottom:10),
+        child:InkWell(
+          onTap:()async{
+            await api.readNotification(n['id']);
+            await openNotificationActionUrl(n['action_url']?.toString());
+            await onReload();
+          },
+          child:glass(c,Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Row(children:[
+              Expanded(child:Text(n['title']??'',style:const TextStyle(fontWeight:FontWeight.w800,fontSize:16))),
+              if((n['action_url']??'').toString().trim().isNotEmpty)
+                const Icon(Icons.open_in_new_rounded,color:gold,size:17)
+            ]),
+            const SizedBox(height:5),
+            Text(n['message']??'',style:const TextStyle(color:Colors.white54,height:1.35)),
+            const SizedBox(height:7),
+            Text(n['created_at']??'',style:const TextStyle(color:Colors.white30,fontSize:11))
+          ]))
+        )
+      )
+    ]);
+  }
+}
 
 Widget glass(BuildContext c,Widget child)=>Container(padding:const EdgeInsets.all(18),decoration:BoxDecoration(gradient:LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,colors:[Color(0xD90D1640),Color(0xCC05091F)]),borderRadius:BorderRadius.circular(22),border:Border.all(color:Color(0x557C3AED)),boxShadow:[BoxShadow(color:Color(0x4D000000),blurRadius:28,offset:const Offset(0,12)),BoxShadow(color:Color(0x247C3AED),blurRadius:30)]),child:child);
 
