@@ -221,8 +221,10 @@ class MusicCog(commands.Cog):
                 if position > last_position:
                     last_position = position
                     last_progress_at = now
-                elif position > 0 and now - last_progress_at >= 75:
-                    log.warning("Track position stopped advancing for 75s; skipping stuck track guild=%s title=%r", guild_id, getattr(track, "title", "unknown"))
+                elif now - last_progress_at >= 75:
+                    # Also catch tracks stuck at position 0; some failed sources
+                    # never report their first playback-position update.
+                    log.warning("Track position stopped advancing for 75s; skipping stuck track guild=%s title=%r position=%s", guild_id, getattr(track, "title", "unknown"), position)
                     await player.skip()
                     return
 
