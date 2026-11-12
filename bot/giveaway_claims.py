@@ -238,7 +238,7 @@ class GiveawayClaimPanelView(discord.ui.View):
                 content=" ".join(role.mention for role in support_roles) or member.mention,
                 embed=embed,
                 view=GiveawayClaimTicketView(result["claim_id"]),
-                allowed_mentions=discord.AllowedMentions(users=[member.id], roles=[r.id for r in support_roles], everyone=False),
+                allowed_mentions=discord.AllowedMentions(users=[member], roles=support_roles, everyone=False),
             )
             saved = await asyncio.to_thread(_finish_open, result["claim_id"], channel.id, ticket_message.id)
             if not saved:
