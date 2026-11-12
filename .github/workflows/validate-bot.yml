@@ -41,7 +41,7 @@ jobs:
           DATABASE_URL: sqlite:///data/ci-smoke.db
           SESSION_SECRET: ci-only-secret
         run: |
-          python -c "import bot.main; import bot.music; import bot.services.ai_service; import website; print('WoodsClub imports OK')"
+          python -c "import bot.main as main; import bot.music; import bot.services.ai_service; import website; from bot.games import GamesCog; GamesCog(main.bot); print('WoodsClub imports and game command registration OK')"
       - name: Database initialization smoke test
         env:
           DATABASE_URL: sqlite:///data/ci-smoke.db

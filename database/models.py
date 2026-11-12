@@ -557,3 +557,40 @@ class RPGSpawnedBossDamage(Base):
     boss_id: Mapped[int]=mapped_column(ForeignKey("rpg_spawned_bosses.id"),primary_key=True)
     user_id: Mapped[int]=mapped_column(BigInteger,primary_key=True)
     damage: Mapped[int]=mapped_column(BigInteger,default=0)
+
+
+class GameSession(Base):
+    __tablename__ = "game_sessions"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    guild_id: Mapped[int] = mapped_column(BigInteger, index=True)
+    channel_id: Mapped[int] = mapped_column(BigInteger)
+    game_type: Mapped[str] = mapped_column(String(30), index=True)
+    host_id: Mapped[int] = mapped_column(BigInteger)
+    players: Mapped[list] = mapped_column(JSON, default=list)
+    state: Mapped[dict] = mapped_column(JSON, default=dict)
+    status: Mapped[str] = mapped_column(String(20), default="lobby", index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
+
+
+class GameStat(Base):
+    __tablename__ = "game_stats"
+    guild_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    user_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    game_type: Mapped[str] = mapped_column(String(30), primary_key=True)
+    played: Mapped[int] = mapped_column(Integer, default=0)
+    wins: Mapped[int] = mapped_column(Integer, default=0)
+    losses: Mapped[int] = mapped_column(Integer, default=0)
+    draws: Mapped[int] = mapped_column(Integer, default=0)
+    xp: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class GameReward(Base):
+    __tablename__ = "game_rewards"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    session_id: Mapped[int] = mapped_column(ForeignKey("game_sessions.id"), index=True)
+    user_id: Mapped[int] = mapped_column(BigInteger, index=True)
+    amount: Mapped[int] = mapped_column(Integer, default=0)
+    reason: Mapped[str] = mapped_column(String(40), default="win")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    __table_args__ = (UniqueConstraint("session_id", "user_id", "reason", name="uq_game_reward_once"),)
