@@ -53,7 +53,7 @@ def require_login():
 def manageable(g):
     try: perms = int(g.get("permissions", "0"))
     except (TypeError, ValueError): perms = 0
-    return bool(g.get("owner")) or bool(perms & 0x8) or bool(perms & 0x20)
+    return bool(g.get("owner")) or bool(perms & 0x8) or bool(perms & 0x20) or bool(perms & 0x2000)
 
 
 def user_guild(gid):
