@@ -168,11 +168,14 @@ class GiveawayClaimPanelView(discord.ui.View):
         if not interaction.guild:
             return await interaction.followup.send("Giveaway rewards can only be claimed inside a server.", ephemeral=True)
 
+        panel_settings = await asyncio.to_thread(_settings, interaction.guild.id)
+        configured_channel = panel_settings.get("channel_id")
+        if not str(configured_channel or "").isdigit() or int(interaction.channel_id or 0) != int(configured_channel):
+            return await interaction.followup.send("Please use the configured giveaway claim channel for this server.", ephemeral=True)
+
         result = await asyncio.to_thread(_reserve_claim, interaction.guild.id, interaction.user.id)
         if result.get("error"):
             return await interaction.followup.send(result["error"], ephemeral=True)
-        if int(interaction.channel_id or 0) != int(result["channel_id"]):
-            return await interaction.followup.send("Please use the configured giveaway claim channel for this server.", ephemeral=True)
 
         guild = interaction.guild
         member = interaction.user
