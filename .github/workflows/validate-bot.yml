@@ -6,6 +6,8 @@ on:
       - "bot/**"
       - "database/**"
       - "shared/**"
+      - "website/**"
+      - "scripts/**"
       - "requirements.txt"
       - ".github/workflows/validate-bot.yml"
   pull_request:
@@ -13,11 +15,13 @@ on:
       - "bot/**"
       - "database/**"
       - "shared/**"
+      - "website/**"
+      - "scripts/**"
       - "requirements.txt"
       - ".github/workflows/validate-bot.yml"
 
 jobs:
-  syntax:
+  validate:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -26,5 +30,19 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - name: Compile bot and database modules
-        run: python -m py_compile bot/main.py bot/rpg.py database/models.py database/core.py
+      - name: Install application dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Compile every Python module
+        run: python -m compileall -q bot database shared website scripts
+      - name: Import smoke test
+        env:
+          DATABASE_URL: sqlite:///data/ci-smoke.db
+          SESSION_SECRET: ci-only-secret
+        run: |
+          python -c "import bot.main; import bot.music; import bot.services.ai_service; import website; print('WoodsClub imports OK')"
+      - name: Database initialization smoke test
+        env:
+          DATABASE_URL: sqlite:///data/ci-smoke.db
+        run: python -c "from database.core import init_db; init_db(); print('Database initialization OK')"
