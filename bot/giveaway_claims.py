@@ -45,7 +45,7 @@ def _reserve_claim(guild_id, user_id):
                 expiry = premium_row.expires_at
                 if expiry.tzinfo is None:
                     expiry = expiry.replace(tzinfo=timezone.utc)
-                premium = expiry.astimezone(timezone.utc) > now
+                premium = premium or expiry.astimezone(timezone.utc) > now
         if not str(settings.get("channel_id") or "").isdigit():
             return {"error": "The giveaway claim channel has not been configured yet."}
 
