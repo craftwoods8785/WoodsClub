@@ -271,6 +271,12 @@ class MusicCog(commands.Cog):
         if not player or not player.guild or not payload.track:
             return
         guild_id = player.guild.id
+        log.info(
+            "Lavalink track started guild=%s title=%r source=%s",
+            guild_id,
+            getattr(payload.track, "title", "unknown"),
+            getattr(payload.track, "source", "unknown"),
+        )
         self.cancel_track_watchdog(guild_id)
         self.track_watchdogs[guild_id] = asyncio.create_task(
             self._watch_track(player, payload.track),
@@ -283,7 +289,25 @@ class MusicCog(commands.Cog):
             track = queue.popleft()
             try:
                 self.cancel_idle_disconnect(guild_id)
+                if not player.connected:
+                    raise RuntimeError("Voice player disconnected before track start")
                 await player.play(track)
+                if player.current is None:
+                    raise RuntimeError("Lavalink accepted play request without setting a current track")
+                log.info(
+                    "Track play request accepted guild=%s title=%r source=%s",
+                    guild_id,
+                    getattr(track, "title", "unknown"),
+                    getattr(track, "source", "unknown"),
+                )
+                # Install a watchdog immediately as well as from TrackStart. This
+                # covers the case where Lavalink accepts a play request but never
+                # emits TrackStart, which otherwise leaves the queue stuck forever.
+                self.cancel_track_watchdog(guild_id)
+                self.track_watchdogs[guild_id] = asyncio.create_task(
+                    self._watch_track(player, track),
+                    name=f"woodsclub-track-watchdog-{guild_id}",
+                )
                 return
             except Exception:
                 log.exception("Queued track failed to start; trying the next track guild=%s title=%r", guild_id, getattr(track, "title", "unknown"))
@@ -425,6 +449,12 @@ class MusicCog(commands.Cog):
         if not player or not player.guild:
             return
         guild_id = player.guild.id
+        log.info(
+            "Lavalink track ended guild=%s reason=%s title=%r",
+            guild_id,
+            reason,
+            getattr(payload.track, "title", "unknown"),
+        )
         self.cancel_track_watchdog(guild_id)
         async with self.locks[guild_id]:
             # A late end event for the previous track must not advance a queue
@@ -525,7 +555,10 @@ class MusicCog(commands.Cog):
                     return await interaction.followup.send("The queue is full (100 upcoming tracks). Wait for some songs to finish before adding more.", ephemeral=True)
                 tracks = tracks[:available]
                 queue.extend(tracks)
-                should_start = not player.playing and not player.paused and not player.current
+                # Wavelink can retain a stale `current` track after a failed or ended
+                # playback. If it is not playing or paused, treat the player as idle and
+                # drain the queue instead of leaving newly requested songs stranded.
+                should_start = not player.playing and not player.paused
                 if should_start:
                     await self._play_next_queued(interaction.guild.id, player)
             current_track = player.current
