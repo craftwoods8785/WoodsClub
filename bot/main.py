@@ -1,4 +1,4 @@
-import asyncio, io, logging, random, re, os, math
+import asyncio, io, logging, random, re, os, math, secrets
 from collections import defaultdict, deque
 from datetime import datetime, timezone, timedelta
 import discord
@@ -2210,8 +2210,12 @@ async def coinflip(interaction, bet:int, choice:str):
     if choice not in ("heads","tails"):
         return await send_interaction(interaction,"Choice must be heads or tails.",ephemeral=True)
     if not await take_bet(interaction,bet,"coinflip",30): return
-    result=random.choice(("heads","tails"))
-    if result==choice:
+    # WoodsClub coinflip odds: 40% player win, 60% player loss.
+    # Decide the wager outcome independently of the selected side so both
+    # heads and tails have identical odds. secrets.randbelow avoids bias.
+    won = secrets.randbelow(100) < 40
+    result = choice if won else ("tails" if choice == "heads" else "heads")
+    if won:
         balance_now=await finish_bet(interaction.user.id,bet*2); text=f"🎉 You won {money(bet)} profit!"
     else:
         with SessionLocal() as db: balance_now=account(db,interaction.user.id).balance
