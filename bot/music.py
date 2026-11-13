@@ -539,14 +539,14 @@ class MusicCog(commands.Cog):
                     "I couldn't find that song on SoundCloud, YouTube Music, or YouTube. Check the spelling and try again.",
                     ephemeral=True,
                 )
+            # /play is deliberately single-track: even if the backend resolves
+            # a playlist URL, only its first playable track is used.
             if isinstance(results, wavelink.Playlist):
-                tracks = list(results.tracks)
-                playlist_name = results.name or "Playlist"
+                tracks = list(results.tracks[:1])
             else:
-                tracks = list(results)
-                playlist_name = None
+                tracks = list(results[:1])
             if not tracks:
-                return await interaction.followup.send("That playlist did not contain playable tracks.", ephemeral=True)
+                return await interaction.followup.send("I couldn't find a playable song.", ephemeral=True)
             async with self.locks[interaction.guild.id]:
                 self.cancel_idle_disconnect(interaction.guild.id)
                 queue = self.queues[interaction.guild.id]
@@ -567,17 +567,14 @@ class MusicCog(commands.Cog):
                     "I found that track, but Lavalink couldn't start it. Try another version or source.",
                     ephemeral=True,
                 )
-            if playlist_name:
-                message = f"Added {len(tracks)} tracks from {playlist_name[:150]} to the queue."
-            elif should_start and current_track:
+            if should_start and current_track:
                 message = f"Now playing {current_track.title[:180]}."
             else:
                 message = f"Added {tracks[0].title[:180]} to the queue."
             embed = discord.Embed(description=f"🎶 {message}", color=0xD6B36A)
-            if not playlist_name:
-                display_track = current_track if should_start and current_track else tracks[0]
-                embed.add_field(name="Duration", value=_duration(display_track.length), inline=True)
-                embed.add_field(name="Requested by", value=interaction.user.mention, inline=True)
+            display_track = current_track if should_start and current_track else tracks[0]
+            embed.add_field(name="Duration", value=_duration(display_track.length), inline=True)
+            embed.add_field(name="Requested by", value=interaction.user.mention, inline=True)
             embed.set_footer(text="WoodsClub Music • Made by Himanshu")
             await interaction.followup.send(embed=embed, view=MusicControls(self, interaction.guild.id))
         except RuntimeError as exc:
@@ -588,6 +585,58 @@ class MusicCog(commands.Cog):
         except Exception:
             log.exception("Unexpected /play failure guild=%s", interaction.guild.id)
             await interaction.followup.send("Music could not be started. Please try again.", ephemeral=True)
+
+    @app_commands.command(name="playlist", description="Play a playlist from a supported playlist URL")
+    @app_commands.describe(query="Playlist URL (YouTube or SoundCloud)")
+    @app_commands.guild_only()
+    async def playlist(self, interaction: discord.Interaction, query: str):
+        query = query.strip()
+        if not query or len(query) > 500:
+            return await interaction.response.send_message("Enter a playlist URL (maximum 500 characters).", ephemeral=True)
+        await interaction.response.defer(thinking=True)
+        try:
+            player = await self._connect_member_channel(interaction)
+            try:
+                results = await self.search_tracks(query)
+            except wavelink.LavalinkLoadException:
+                return await interaction.followup.send("I couldn't load that playlist. Check the link and try again.", ephemeral=True)
+            if not isinstance(results, wavelink.Playlist):
+                return await interaction.followup.send(
+                    "That link did not resolve to a playlist. Use /playlist with a YouTube or SoundCloud playlist URL. Use /play for a single song.",
+                    ephemeral=True,
+                )
+            tracks = list(results.tracks)
+            if not tracks:
+                return await interaction.followup.send("That playlist contains no playable tracks.", ephemeral=True)
+            async with self.locks[interaction.guild.id]:
+                self.cancel_idle_disconnect(interaction.guild.id)
+                queue = self.queues[interaction.guild.id]
+                available = max(0, self.MAX_QUEUE_SIZE - len(queue))
+                if available == 0:
+                    return await interaction.followup.send("The queue is full (100 upcoming tracks). Wait for some songs to finish.", ephemeral=True)
+                tracks = tracks[:available]
+                queue.extend(tracks)
+                should_start = not player.playing and not player.paused
+                if should_start:
+                    await self._play_next_queued(interaction.guild.id, player)
+            current_track = player.current
+            if should_start and not current_track:
+                return await interaction.followup.send("I found the playlist, but Lavalink couldn't start it. Try again.", ephemeral=True)
+            playlist_name = results.name or "Playlist"
+            message = f"Added {len(tracks)} tracks from **{playlist_name[:150]}** to the queue."
+            embed = discord.Embed(description=f"🎶 {message}", color=0xD6B36A)
+            embed.add_field(name="Tracks added", value=str(len(tracks)), inline=True)
+            embed.add_field(name="Requested by", value=interaction.user.mention, inline=True)
+            embed.set_footer(text="WoodsClub Music • Made by Himanshu")
+            await interaction.followup.send(embed=embed, view=MusicControls(self, interaction.guild.id))
+        except RuntimeError as exc:
+            await interaction.followup.send(str(exc), ephemeral=True)
+        except (discord.Forbidden, discord.HTTPException):
+            log.exception("Playlist playback failed guild=%s", interaction.guild.id)
+            await interaction.followup.send("I couldn't connect to voice or Lavalink. Check bot permissions and Lavalink connection.", ephemeral=True)
+        except Exception:
+            log.exception("Unexpected /playlist failure guild=%s", interaction.guild.id)
+            await interaction.followup.send("The playlist could not be started. Please try again.", ephemeral=True)
 
     @app_commands.command(name="pause", description="Pause the current song")
     @app_commands.guild_only()
