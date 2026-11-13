@@ -690,9 +690,11 @@ class MusicCog(commands.Cog):
         except RuntimeError as exc:
             await interaction.response.send_message(str(exc), ephemeral=True)
 
-    @app_commands.command(name="queue", description="Show the current song and upcoming tracks")
+    queue = app_commands.Group(name="queue", description="View or manage the music queue")
+
+    @queue.command(name="show", description="Show the current song and upcoming tracks")
     @app_commands.guild_only()
-    async def queue(self, interaction: discord.Interaction):
+    async def queue_show(self, interaction: discord.Interaction):
         if not interaction.guild:
             return await interaction.response.send_message("Use this command inside a server.", ephemeral=True)
         player = self.get_player(interaction.guild)
@@ -705,9 +707,26 @@ class MusicCog(commands.Cog):
             lines.append(f"Now: [{current.title[:100]}]({current.uri}) — {_duration(current.length)}")
         for index, track in enumerate(upcoming, 1):
             lines.append(f"{index}. [{track.title[:100]}]({track.uri}) — {_duration(track.length)}")
-        embed = discord.Embed(title="🌲 WoodsClub Music Queue", description="\n".join(lines)[:4000], color=0xD6B36A)
+        embed = discord.Embed(title="🌲 WoodsClub Music Queue", description="\\n".join(lines)[:4000], color=0xD6B36A)
         embed.set_footer(text=f"{len(self.queues[interaction.guild.id])} track(s) queued")
         await interaction.response.send_message(embed=embed)
+
+    @queue.command(name="clear", description="Clear all upcoming songs from the music queue")
+    @app_commands.guild_only()
+    async def queue_clear(self, interaction: discord.Interaction):
+        if not interaction.guild:
+            return await interaction.response.send_message("Use this command inside a server.", ephemeral=True)
+        guild_id = interaction.guild.id
+        async with self.locks[guild_id]:
+            removed = len(self.queues[guild_id])
+            self.queues[guild_id].clear()
+            if self.loop_modes[guild_id] == "queue":
+                self.loop_modes[guild_id] = "off"
+        if removed == 0:
+            return await interaction.response.send_message("The upcoming queue is already empty.", ephemeral=True)
+        await interaction.response.send_message(
+            f"🧹 Cleared {removed} queued song(s). The currently playing song will continue."
+        )
 
     @app_commands.command(name="volume", description="Set music volume (1–150%)")
     @app_commands.describe(level="Volume percentage")
