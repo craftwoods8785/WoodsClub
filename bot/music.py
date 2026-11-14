@@ -137,18 +137,23 @@ class MusicCog(commands.Cog):
         voice = getattr(interaction.user, "voice", None)
         if not voice or not voice.channel:
             raise RuntimeError("Join a voice channel first.")
-        channel = voice.channel
+        guild_id = interaction.guild.id
+        member_channel = voice.channel
+        fixed_channel_id = self.twenty_four_seven.get(guild_id)
+        if fixed_channel_id:
+            channel = interaction.guild.get_channel(fixed_channel_id)
+            if channel is None:
+                channel = await self.bot.fetch_channel(fixed_channel_id)
+            if member_channel.id != fixed_channel_id:
+                raise RuntimeError(f"Join **{channel.name}** to use WoodsClub music. I'm permanently connected there.")
+        else:
+            channel = member_channel
+
         player = self.get_player(interaction.guild)
         if player is None:
-            player = await channel.connect(cls=wavelink.Player, self_deaf=True)
+            player = await channel.connect(cls=wavelink.Player, self_deaf=True, timeout=60)
         elif player.channel and player.channel.id != channel.id:
             await player.move_to(channel)
-        if interaction.guild.id in self.twenty_four_seven and self.twenty_four_seven[interaction.guild.id] != channel.id:
-            previous_channel_id = self.twenty_four_seven[interaction.guild.id]
-            self.twenty_four_seven[interaction.guild.id] = channel.id
-            if not self._save_247_settings():
-                self.twenty_four_seven[interaction.guild.id] = previous_channel_id
-                log.error("24/7 channel moved but the new channel ID could not be persisted guild=%s", interaction.guild.id)
         return player
 
     async def _require_player(self, interaction: discord.Interaction) -> wavelink.Player:
@@ -339,6 +344,35 @@ class MusicCog(commands.Cog):
 
     async def _restore_247_connections(self) -> None:
         await self.bot.wait_until_ready()
+
+        # WoodsClub's always-on Stage Channel. Resolve its guild from the channel
+        # itself so this works without hard-coding a server ID.
+        fixed_stage_channel_id = 1571004588545544192
+        try:
+            fixed_channel = self.bot.get_channel(fixed_stage_channel_id)
+            if fixed_channel is None:
+                fixed_channel = await self.bot.fetch_channel(fixed_stage_channel_id)
+            if not isinstance(fixed_channel, discord.StageChannel):
+                log.error("Configured always-on music channel %s is not a Stage Channel", fixed_stage_channel_id)
+            else:
+                guild_id = fixed_channel.guild.id
+                previous = self.twenty_four_seven.get(guild_id)
+                self.twenty_four_seven[guild_id] = fixed_stage_channel_id
+                if not self._save_247_settings():
+                    if previous is None:
+                        self.twenty_four_seven.pop(guild_id, None)
+                    else:
+                        self.twenty_four_seven[guild_id] = previous
+                    log.error("Could not persist always-on Stage Channel setting guild=%s", guild_id)
+                else:
+                    log.info("Configured always-on Stage Channel guild=%s channel=%s", guild_id, fixed_stage_channel_id)
+        except discord.NotFound:
+            log.error("Configured always-on Stage Channel %s was not found", fixed_stage_channel_id)
+        except discord.Forbidden:
+            log.error("Cannot access configured always-on Stage Channel %s; check View Channel and Connect permissions", fixed_stage_channel_id)
+        except Exception:
+            log.exception("Could not resolve configured always-on Stage Channel %s", fixed_stage_channel_id)
+
         for guild_id, channel_id in list(self.twenty_four_seven.items()):
             guild = self.bot.get_guild(guild_id)
             if not guild:
@@ -354,7 +388,17 @@ class MusicCog(commands.Cog):
                     if not isinstance(channel, (discord.VoiceChannel, discord.StageChannel)):
                         log.warning("Saved 24/7 channel is unavailable guild=%s channel=%s", guild_id, channel_id)
                         break
-                    await channel.connect(cls=wavelink.Player, self_deaf=True)
+                    player = await channel.connect(cls=wavelink.Player, self_deaf=True, timeout=60)
+                    if isinstance(channel, discord.StageChannel):
+                        try:
+                            me = guild.me or await guild.fetch_member(self.bot.user.id)
+                            if me.voice and me.voice.suppress:
+                                await me.edit(suppress=False)
+                                log.info("Unsuppressed WoodsClub as a Stage speaker guild=%s channel=%s", guild_id, channel_id)
+                        except discord.Forbidden:
+                            log.warning("Connected to Stage Channel but could not become a speaker; grant Mute Members / Stage moderator permission guild=%s", guild_id)
+                        except Exception:
+                            log.exception("Could not update Stage speaker state guild=%s channel=%s", guild_id, channel_id)
                     log.info("Restored 24/7 voice connection guild=%s channel=%s", guild_id, channel_id)
                     break
                 except Exception:
@@ -429,7 +473,7 @@ class MusicCog(commands.Cog):
                 self._recover_node_players(payload.node),
                 name="woodsclub-lavalink-playback-recovery",
             )
-        if self.twenty_four_seven and (not self._restore_task or self._restore_task.done()):
+        if not self._restore_task or self._restore_task.done():
             self._restore_task = asyncio.create_task(
                 self._restore_247_connections(), name="woodsclub-restore-247"
             )
