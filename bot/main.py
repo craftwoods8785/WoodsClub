@@ -596,6 +596,66 @@ class WoodsBot(commands.Bot):
         from bot.giveaway_claims import setup as setup_giveaway_claims
         setup_giveaway_claims(self)
 
+        # Owner-only live bot presence control. Prefix command only; no restart required.
+        @self.command(name="Status", aliases=["status"], hidden=True)
+        async def _owner_status(ctx, *, value: str = ""):
+            if int(OWNER_ID or 0) <= 0 or int(ctx.author.id) != int(OWNER_ID):
+                return await ctx.reply("🔒 This command is restricted to the WoodsClub owner.", mention_author=False)
+
+            raw = (value or "").strip()
+            if not raw:
+                return await ctx.reply(
+                    "Usage: `!Status <Playing|Streaming|Listening|Watching|Competing|Online|Idle|DND|Invisible> <text>`",
+                    mention_author=False,
+                )
+
+            lowered = raw.casefold()
+            presence_names = {
+                "online": discord.Status.online,
+                "idle": discord.Status.idle,
+                "dnd": discord.Status.dnd,
+                "do not disturb": discord.Status.dnd,
+                "donotdisturb": discord.Status.dnd,
+                "invisible": discord.Status.invisible,
+                "offline": discord.Status.invisible,
+            }
+            if lowered in presence_names:
+                await self.change_presence(status=presence_names[lowered], activity=None)
+                return await ctx.reply(f"✅ Bot presence changed to **{lowered.upper() if lowered == 'dnd' else lowered.title()}**.", mention_author=False)
+
+            activity_specs = (
+                ("playing", discord.ActivityType.playing, ""),
+                ("streaming", discord.ActivityType.streaming, ""),
+                ("listening to", discord.ActivityType.listening, ""),
+                ("listening", discord.ActivityType.listening, ""),
+                ("watching", discord.ActivityType.watching, ""),
+                ("competing in", discord.ActivityType.competing, ""),
+                ("competing", discord.ActivityType.competing, ""),
+            )
+            activity_type = None
+            activity_name = ""
+            for prefix, kind, _ in activity_specs:
+                if lowered == prefix:
+                    activity_type = kind
+                    break
+                if lowered.startswith(prefix + " "):
+                    activity_type = kind
+                    activity_name = raw[len(prefix):].strip()
+                    break
+
+            if activity_type is None or not activity_name:
+                return await ctx.reply(
+                    "❌ Invalid status. Use Playing, Streaming, Listening to, Watching, Competing in, Online, Idle, DND, or Invisible.",
+                    mention_author=False,
+                )
+
+            activity = discord.Activity(type=activity_type, name=activity_name[:128])
+            await self.change_presence(status=discord.Status.online, activity=activity)
+            return await ctx.reply(
+                f"✅ Bot activity changed to **{activity_type.name.title()}**: **{activity_name[:128]}**.",
+                mention_author=False,
+            )
+
         # Secret owner-only RPG administration. Prefix commands only; no slash command.
         @self.group(name="rpg", invoke_without_command=True, hidden=True)
         async def _secret_rpg(ctx):
