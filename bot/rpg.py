@@ -31,7 +31,7 @@ from database.models import (
 )
 
 HUNT_COOLDOWN = 30
-MAX_LEVEL = 100
+MAX_LEVEL = 200
 
 MONSTERS = [
     ("shadow_wolf","🐺","Shadow Wolf",1,420,75,35,80,120,(("wolf_fang",1,4),("raw_meat",1,3))),
@@ -53,6 +53,33 @@ MONSTERS = [
     ("frost_troll","🧌","Frost Troll",12,1350,190,100,320,500,(("frozen_hide",1,2),("ancient_scale",1,2))),
     ("mountain_ogre","👹","Mountain Ogre",15,1750,245,130,450,720,(("beast_claw",2,4),("cursed_steel",1,2))),
 ]
+# Harden the complete legacy catalogue without changing its identities or loot.
+MONSTERS = [
+    (m[0],m[1],m[2],m[3],int(m[4]*1.35),int(m[5]*1.25),int(m[6]*1.20),
+     int(m[7]*1.25),int(m[8]*1.15),m[9]) for m in MONSTERS
+]
+MONSTERS += [
+    ("abyss_knight","🗡️","Abyss Knight",101,28500,1480,620,28000,18000,(("abyss_iron",2,4),("soul_ash",1,3))),
+    ("blood_reaper","☠️","Blood Reaper",106,30000,1560,660,31000,19500,(("reaper_scythe",1,2),("soul_ash",2,4))),
+    ("shadow_colossus","🌑","Shadow Colossus",111,32500,1640,700,34000,21000,(("abyss_iron",2,5),("void_heart",1,2))),
+    ("ancient_hydra","🐍","Ancient Hydra",116,35000,1720,740,37000,23000,(("hydra_scale",2,4),("void_heart",1,3))),
+    ("death_warden","💀","Death Warden",121,38000,1810,780,41000,25000,(("reaper_scythe",2,4),("soul_ash",2,5))),
+    ("frost_emperor","❄️","Frost Emperor",126,40500,1900,820,45000,27500,(("glacier_core",1,3),("hydra_scale",1,3))),
+    ("infernal_dragon","🐲","Infernal Dragon",131,43000,1990,860,49000,30000,(("dragonfire_gem",1,3),("abyss_iron",2,4))),
+    ("soul_devourer","👁️","Soul Devourer",136,45500,2080,900,53000,32500,(("soul_ash",2,5),("void_heart",1,3))),
+    ("void_serpent","🐉","Void Serpent",141,48000,2170,940,57000,35000,(("void_heart",2,4),("hydra_scale",2,4))),
+    ("titan_overlord","👑","Titan Overlord",146,51000,2260,980,62000,38000,(("titan_sigil",1,3),("glacier_core",1,3))),
+    ("chaos_destroyer","💥","Chaos Destroyer",151,53500,2350,1020,67000,41000,(("chaos_core",1,3),("titan_sigil",1,2))),
+    ("abyss_monarch","🦇","Abyss Monarch",156,56000,2440,1060,72000,44000,(("abyss_iron",3,5),("void_heart",2,4))),
+    ("eternal_phoenix","🔥","Eternal Phoenix",161,59000,2530,1100,78000,48000,(("phoenix_ember",1,3),("dragonfire_gem",1,3))),
+    ("nightmare_king","👹","Nightmare King",166,62000,2620,1140,84000,52000,(("nightmare_essence",1,3),("chaos_core",1,3))),
+    ("world_devourer","🌍","World Devourer",171,65000,2710,1180,90000,56000,(("world_shard",1,3),("titan_sigil",1,3))),
+    ("primordial_beast","🦖","Primordial Beast",176,68000,2800,1220,97000,60000,(("primordial_core",1,3),("nightmare_essence",1,3))),
+    ("godslayer","⚔️","Godslayer",181,71000,2890,1260,104000,65000,(("godsteel",1,3),("world_shard",1,3))),
+    ("oblivion_dragon","🐉","Oblivion Dragon",186,74500,2980,1300,112000,70000,(("oblivion_scale",1,3),("primordial_core",1,3))),
+    ("apocalypse_titan","☄️","Apocalypse Titan",191,78000,3070,1340,120000,76000,(("apocalypse_core",1,3),("godsteel",1,3))),
+    ("eternal_devourer","🌌","The Eternal Devourer",200,85000,3200,1400,135000,90000,(("eternal_fragment",1,2),("oblivion_scale",2,4))),
+]
 LOOT = {
     "wolf_fang":("🦷","Wolf Fang",45),"raw_meat":("🥩","Raw Meat",30),
     "ember_shard":("🔥","Ember Shard",75),"venom_stinger":("🦂","Venom Stinger",110),
@@ -67,6 +94,15 @@ LOOT = {
     "kraken_ink":("🦑","Kraken Ink",3800),"abyssal_pearl":("🫧","Abyssal Pearl",4500),
     "infernal_core":("🔥","Infernal Core",6200),"molten_plate":("🛡️","Molten Plate",5400),
     "celestial_fang":("🌟","Celestial Fang",9000),"star_essence":("✨","Star Essence",11000),
+    "abyss_iron":("⛓️","Abyss Iron",14000),"soul_ash":("🌫️","Soul Ash",15500),
+    "reaper_scythe":("☠️","Reaper Scythe",18000),"void_heart":("🖤","Void Heart",22000),
+    "hydra_scale":("🐍","Hydra Scale",24000),"glacier_core":("🧊","Glacier Core",27000),
+    "dragonfire_gem":("🔥","Dragonfire Gem",30000),"titan_sigil":("🔱","Titan Sigil",34000),
+    "chaos_core":("💥","Chaos Core",38000),"phoenix_ember":("🪶","Phoenix Ember",42000),
+    "nightmare_essence":("🌑","Nightmare Essence",46000),"world_shard":("🌍","World Shard",52000),
+    "primordial_core":("💠","Primordial Core",60000),"godsteel":("⚔️","Godsteel",68000),
+    "oblivion_scale":("🐲","Oblivion Scale",76000),"apocalypse_core":("☄️","Apocalypse Core",85000),
+    "eternal_fragment":("✨","Eternal Fragment",100000),
 }
 EQUIPMENT = {
     # key: emoji, name, slot, required_level, ATK, DEF, SPD, passive ability
@@ -224,7 +260,15 @@ def migrate_legacy_rpg_equipment():
         db.commit()
 
 def now(): return datetime.now(timezone.utc)
-def xp_needed(level): return 250 + max(0,level-1)*175
+
+def xp_needed(level):
+    """Nonlinear progression; level 100 -> 101 is the first major XP wall."""
+    level=max(1,int(level))
+    if level<100:
+        return 250 + level*level*35
+    if level==100:
+        return 1_000_000
+    return int(1_000_000 * (1.035 ** (level-100)))
 
 def profile(db, uid):
     p=db.get(RPGProfile,uid)
@@ -348,33 +392,29 @@ def quest_update(db,uid,hunts=0,wins=0,kills=0,wc=0):
         a.balance+=reward
     return reward
 
+def _monster_bracket(level):
+    level=max(1,min(MAX_LEVEL,int(level)))
+    if level<=3:return 1,3
+    if level<=10:return 4,10
+    if level<=15:return 10,15
+    if level<=25:return 16,25
+    if level<=35:return 26,35
+    if level<=50:return 36,50
+    if level<=65:return 51,65
+    if level<=80:return 66,80
+    if level<=100:return 81,100
+    low=101+((level-101)//25)*25
+    return low,min(200,low+24)
+
 def monster_for(level):
-    # Player level brackets define the allowed monster-level range.
-    if level<=3: low,high=1,3
-    elif level<=10: low,high=4,10
-    elif level<=15: low,high=10,15
-    elif level<=25: low,high=16,25
-    elif level<=35: low,high=26,35
-    elif level<=50: low,high=36,50
-    elif level<=65: low,high=51,65
-    elif level<=80: low,high=66,80
-    else: low,high=81,100
+    low,high=_monster_bracket(level)
     eligible=[m for m in MONSTERS if low<=m[3]<=high]
-    # Keep every level bracket playable if the catalogue is later edited.
     if not eligible:
         eligible=[min(MONSTERS,key=lambda m:abs(m[3]-min(high,max(low,level))))]
     return random.choice(eligible)
 
 def strongest_monster_for(level):
-    if level<=3: low,high=1,3
-    elif level<=10: low,high=4,10
-    elif level<=15: low,high=10,15
-    elif level<=25: low,high=16,25
-    elif level<=35: low,high=26,35
-    elif level<=50: low,high=36,50
-    elif level<=65: low,high=51,65
-    elif level<=80: low,high=66,80
-    else: low,high=81,100
+    low,high=_monster_bracket(level)
     eligible=[m for m in MONSTERS if low<=m[3]<=high]
     return max(eligible or MONSTERS,key=lambda m:m[4])
 
