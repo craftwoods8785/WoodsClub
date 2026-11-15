@@ -113,7 +113,7 @@ async def ask(system, prompt, history=None, tokens=700):
         log.error("FRIDAY is disabled: GROQ_API_KEY is missing")
         return None
 
-    messages = [{"role": "system", "content": system[:6000]}]
+    messages = [{"role": "system", "content": system[:18000]}]
     if history:
         messages.extend(history[-MAX_HISTORY:])
     messages.append({"role": "user", "content": prompt[:4000]})
@@ -433,66 +433,171 @@ def _format_command_tree(commands, prefix=""):
 
 
 def _rpg_system_reference():
-    """Return current RPG mobs, loot, equipment, skills and food from source data."""
+    """Build a user-facing RPG knowledge base from the live game catalogue."""
     try:
-        from bot.rpg import MONSTERS, LOOT, EQUIPMENT, SKILLS, RPG_STORE_FOOD
-        sections = ["MOBS:"]
-        for _, emoji, name, level, hp, attack, defense, xp, wc, drops in MONSTERS:
+        from bot.rpg import (
+            MONSTERS, MONSTER_ABILITIES, LOOT, EQUIPMENT, SKILLS,
+            RPG_STORE_FOOD, RPG_ENERGY_POTIONS, RPG_STORE_PRICES,
+            MAX_LEVEL, xp_needed,
+        )
+        sections = [
+            f"RPG OVERVIEW: Maximum level {MAX_LEVEL}; {len(MONSTERS)} unique monsters.",
+            f"Progression: level 100 to 101 requires {xp_needed(100):,} XP. Higher levels use the current game progression.",
+            "MONSTER CATALOGUE (name, level, HP, attack, defence, XP reward, WC reward, drops, signature ability where present):"
+        ]
+        for key, emoji, name, level, hp, attack, defense, xp, wc, drops in MONSTERS:
             drop_names = []
-            for key, low, high in drops:
-                loot = LOOT.get(key)
-                drop_names.append(f"{loot[1] if loot else key} ({low}-{high})")
+            for loot_key, low, high in drops:
+                loot = LOOT.get(loot_key)
+                drop_names.append(f"{loot[1] if loot else loot_key} x{low}-{high}")
+            ability = MONSTER_ABILITIES.get(key)
+            ability_text = f"; special ability: {ability[0]}" if ability else ""
             sections.append(
-                f"{emoji} {name}: Lv {level}; {hp} HP; {attack} ATK; {defense} DEF; "
-                f"{xp} XP; {wc} WC; drops: {', '.join(drop_names)}"
+                f"{emoji} {name} (Lv {level}) — {hp:,} HP, {attack:,} ATK, {defense:,} DEF; "
+                f"reward {xp:,} XP + {wc:,} WC; drops: {', '.join(drop_names)}{ability_text}"
             )
-        sections.append("\nLOOT (sell values per item):")
+        sections.append("\nMONSTER ABILITIES:")
+        for key, (name, chance, multiplier, effect, strength) in MONSTER_ABILITIES.items():
+            monster = next((m[2] for m in MONSTERS if m[0] == key), key.replace("_", " ").title())
+            effect_text = {
+                "pierce": "armour-piercing hit",
+                "burn": "bonus burning damage",
+                "poison": "bonus poison damage",
+                "frenzy": "heavy burst attack",
+                "drain": "restores monster HP",
+                "shield": "restores monster HP with a defensive barrier",
+                "weaken": "weakening strike",
+            }.get(effect, effect)
+            sections.append(f"{monster}: {name} — {effect_text}; triggers about {int(chance*100)}% of enemy turns.")
+        sections.append("\nRPG LOOT (sell value per item):")
         for _, (emoji, name, value) in LOOT.items():
-            sections.append(f"{emoji} {name}: {value} WC")
-        sections.append("\nEQUIPMENT (slot, minimum level, ATK/DEF/SPD, passive):")
+            sections.append(f"{emoji} {name}: {value:,} WC each")
+        sections.append("\nRPG EQUIPMENT, PETS AND ACCESSORIES (slot, unlock level, stats, passive, current shop price):")
         for _, (emoji, name, slot, level, atk, defense, speed, ability) in EQUIPMENT.items():
-            sections.append(f"{emoji} {name}: {slot}; Lv {level}; +{atk} ATK / +{defense} DEF / {speed:+} SPD; {ability}")
-        sections.append("\nSKILLS (required level, energy cost, damage multiplier):")
+            price = RPG_STORE_PRICES.get(name)
+            price_text = f"{price:,} WC" if isinstance(price, (int, float)) else "price not listed"
+            sections.append(
+                f"{emoji} {name}: {slot}; unlock Lv {level}; +{atk} ATK / +{defense} DEF / +{speed} SPD; "
+                f"{ability}; {price_text}"
+            )
+        sections.append("\nRPG SKILLS (required level, energy cost, damage multiplier):")
         for _, emoji, name, level, energy, multiplier in SKILLS:
             sections.append(f"{emoji} {name}: Lv {level}; {energy} energy; x{multiplier} damage")
-        sections.append("\nFOOD:")
+        sections.append("\nRPG FOOD:")
         for emoji, name, description, price, restore in RPG_STORE_FOOD:
-            sections.append(f"{emoji} {name}: {price} WC; restores {restore} hunger; {description}")
+            sections.append(f"{emoji} {name}: {price:,} WC; restores {restore} hunger; {description}")
+        sections.append("\nRPG ENERGY POTIONS:")
+        for emoji, name, description, price, restore in RPG_ENERGY_POTIONS:
+            sections.append(f"{emoji} {name}: {price:,} WC; restores {restore} energy; {description}")
         return "\n".join(sections)
     except Exception:
         log.exception("Could not load WoodsClub RPG reference")
         return "RPG catalogue unavailable; do not guess."
 
 
-def _rpg_mob_list_reply():
-    """Build a compact factual mob list that fits in one Discord message."""
+def _shop_catalogue_reference():
+    """Read only public shop catalogue fields; never include IDs or private inventory."""
     try:
-        from bot.rpg import MONSTERS
-        lines = ["🐾 **WoodsClub RPG — All Mobs**"]
-        for _, emoji, name, level, hp, attack, defense, xp, wc, drops in MONSTERS:
-            lines.append(f"{emoji} **{name}** — Lv {level} • {hp:,} HP • {attack} ATK • {defense} DEF")
-        lines.append(f"\n**Total: {len(MONSTERS)} mobs**")
+        from database.models import ShopItem
+        with SessionLocal() as db:
+            rows = db.query(ShopItem).order_by(ShopItem.price.asc(), ShopItem.id.asc()).limit(100).all()
+            if not rows:
+                return "The global shop currently has no listed items."
+            lines = [f"CURRENT GLOBAL SHOP CATALOGUE ({len(rows)} listed items; use /shop to browse and purchase):"]
+            for item in rows:
+                category = (item.category or "other").replace("_", " ").title()
+                stock = "unlimited" if item.stock is not None and item.stock < 0 else str(item.stock if item.stock is not None else "not specified")
+                detail = (item.description or "No public description available.").replace("\n", " ").strip()
+                line = f"- {item.name} — {int(item.price or 0):,} WC; {category}; stock: {stock}; {detail}"
+                if category.lower() == "food" and item.food_restore:
+                    line += f"; restores {item.food_restore} hunger"
+                lines.append(line[:350])
+            return "\n".join(lines)
+    except Exception:
+        log.exception("Could not load the WoodsClub global shop catalogue")
+        return "The live global shop catalogue is temporarily unavailable; ask members to check /shop."
+
+
+def _money_methods_reference():
+    """Verified user-facing earning methods and reward amounts from current commands."""
+    return (
+        "WOODSCLUB MONEY-MAKING METHODS (WC):\n"
+        "- /daily: claim once every 24 hours; base reward 250–500 WC, plus 50 WC per streak day up to 30 days; every 7th streak day adds 2,500 WC.\n"
+        "- /weekly: claim once every 7 days for 1,500–3,000 WC.\n"
+        "- /work: earn 80–220 WC; 1-hour cooldown.\n"
+        "- /rob @user: risky; 45% success chance, 30-minute cooldown. On success, steals a random 10%–33% of the target's wallet; failure pays nothing.\n"
+        "- /rpg hunt: costs 5 RPG energy and has a 30-second cooldown. Defeat monsters for their listed WC and XP rewards plus drops.\n"
+        "- /rpg sell item quantity: sell RPG loot from your RPG inventory; each material's exact WC value is in the RPG loot catalogue.\n"
+        "- /rpg quests: complete 3 hunts, 1 PvP win, 5 kills and 2,000 RPG WC earnings in one day to receive a 5,000 WC reward.\n"
+        "- /rpg boss: join the daily world boss. The top three damage contributors receive 50,000 WC, 30,000 WC and 20,000 WC respectively when it is defeated.\n"
+        "Transfers with /pay move WC between users; /deposit and /withdraw move WC between wallet and bank and do not create new money. "
+        "PvP bets and chance-based games are risky and can lose WC; never describe them as guaranteed income."
+    )
+
+
+def _rpg_mob_list_reply():
+    """Build the complete current mob list, including signature abilities."""
+    try:
+        from bot.rpg import MONSTERS, MONSTER_ABILITIES
+        lines = ["🐾 **WoodsClub RPG — Complete Monster Catalogue**"]
+        for key, emoji, name, level, hp, attack, defense, xp, wc, drops in MONSTERS:
+            ability = MONSTER_ABILITIES.get(key)
+            ability_text = f" • ✨ {ability[0]}" if ability else ""
+            lines.append(
+                f"{emoji} **{name}** — Lv {level} • {hp:,} HP • {attack:,} ATK • {defense:,} DEF{ability_text}"
+            )
+        lines.append(f"\n**Total: {len(MONSTERS)} unique monsters**")
         return "\n".join(lines)
     except Exception:
-        log.exception("Could not load the WoodsClub RPG mob catalogue")
+        log.exception("Could not load the WoodsClub mob catalogue")
         return None
 
 
+def _shop_catalogue_reply():
+    return "🛒 **WoodsClub Global Shop — Current Items**\n" + _shop_catalogue_reference()
+
+
+def _asks_for_shop_items(text):
+    normalized = re.sub(r"[^a-z0-9 ]", " ", text.lower())
+    normalized = " ".join(normalized.split())
+    return bool(
+        re.search(r"\b(shop|store|catalogue|catalog|items)\b", normalized)
+        and re.search(r"\b(all|list|show|what|which|available|items)\b", normalized)
+    ) or normalized in {"shop", "shop items", "store items", "list shop"}
+
+
+def _asks_for_money_methods(text):
+    normalized = re.sub(r"[^a-z0-9 ]", " ", text.lower())
+    normalized = " ".join(normalized.split())
+    return bool(
+        re.search(r"\b(make|earn|get|farm|gain)\b", normalized)
+        and re.search(r"\b(money|wc|coins|currency)\b", normalized)
+    ) or normalized in {"money making", "ways to earn", "how to earn wc", "how to make money"}
+
+
 def _woodsclub_reference(command_tree=None):
-    """Curated public product help plus live data; deliberately contains no secrets."""
+    """Curated public product help plus live catalogues and registered commands."""
     commands = _format_command_tree(command_tree or [])
     command_text = "\n".join(commands[:250]) if commands else "Live slash-command list unavailable; do not guess."
+    try:
+        from bot.rpg import MONSTERS, MAX_LEVEL
+        rpg_summary = f"RPG CURRENT STATE: {len(MONSTERS)} unique monsters; maximum player level {MAX_LEVEL}. See full live catalogue below."
+    except Exception:
+        rpg_summary = "RPG catalogue unavailable; do not invent counts or details."
     return (
-        "WOODSCLUB REFERENCE (public user-facing information; no credentials or source code):\n"
+        "WOODSCLUB REFERENCE (public user-facing information only; never discuss source code or implementation):\n"
         "PRODUCT: WoodsClub is a Discord community bot with a website-first management dashboard and a shared account experience.\n"
         "PUBLIC LINKS: Website/dashboard https://woodsclub.onrender.com ; Docs https://woodsclub.onrender.com/docs ; "
         "Quick Setup https://woodsclub.onrender.com/setup ; Status https://woodsclub.onrender.com/status ; "
         "Support https://woodsclub.onrender.com/support ; Discord https://discord.gg/mXhtdxzkJ8 .\n"
         "BOT FEATURES: setup/onboarding; tickets and support panels; moderation and AutoMod; welcome/leave; "
-        "economy wallet/bank/pay/daily/weekly/work; shop/cart/inventory; global and server XP, levels, ranks, achievements and leaderboards; "
+        "economy wallet/bank/pay/daily/weekly/work/rob; global shop/cart/inventory; global and server XP, levels, ranks, achievements and leaderboards; "
         "giveaways, polls, suggestions, custom commands, analytics and audit history. Some advanced modules are Premium-only and availability can depend on server configuration.\n"
-        "RPG: character profile; monster hunts; player battles; equipment and loadouts; equip/forge/sell; skills; daily quests; "
-        "world boss; RPG materials, loot, XP and WC rewards. Max RPG level is 100. The exact mob list, levels, stats, drops and rewards follow below.\n"
+        + rpg_summary + "\n"
+        "RPG: character profile; monster hunts; player battles; equipment and loadouts; weapons, armour, accessories and pets; equip/forge/sell; "
+        "skills; daily quests; world boss; materials, loot, XP and WC rewards. Use /rpg profile, /rpg hunt, /rpg equipment, /rpg skills, "
+        "/rpg quests, /rpg boss, /rpg equip, /rpg forge and /rpg sell. Buy equipment and recovery items from /shop.\n"
+        "ECONOMY: verified WC earning methods and exact current reward ranges follow below. /pay transfers WC; /deposit and /withdraw move WC between wallet and bank.\n"
         "WEBSITE/DASHBOARD: sign in with Discord, select a server where the user has Owner, Administrator or Manage Server access, "
         "then configure available modules from the dashboard. Use Quick Setup or /setup for onboarding.\n"
         "TICKETS: configure ticket types, panel/channel and support roles in the dashboard; members open a ticket from the published panel. "
@@ -503,8 +608,10 @@ def _woodsclub_reference(command_tree=None):
         "PREMIUM: Premium is user-based. Advanced FRIDAY AI, ticket controls, advanced embeds and custom commands may require active Premium. "
         "Do not promise access or quote prices unless verified in the dashboard.\n"
         "SUPPORT: use the Support Center for support requests, bug reports, reports and feature requests. Check the public Status page for service status.\n"
-        "CREATOR: public credit is Himanshu / Made by Himanshu only. Do not disclose private personal information.\n"
-        "LIVE RPG MOB CATALOGUE:\n" + _rpg_system_reference() +
+        "CREATOR: public credit is Himanshu / Made by Himanshu only. Do not disclose private personal information.\n\n"
+        + _money_methods_reference() + "\n\n"
+        + _shop_catalogue_reference() + "\n\n"
+        + _rpg_system_reference() +
         "\n\nLIVE REGISTERED SLASH COMMANDS (exact command paths and descriptions):\n" + command_text
     )
 
@@ -542,6 +649,10 @@ async def handle_woodsclub_helper(message, command_tree=None):
         mob_reply = _rpg_mob_list_reply()
         if mob_reply:
             return mob_reply
+    if _asks_for_shop_items(message.content.strip()):
+        return _shop_catalogue_reply()
+    if _asks_for_money_methods(message.content.strip()):
+        return "💰 **WoodsClub — Ways to Earn WC**\n" + _money_methods_reference()
     reference_context = _woodsclub_reference(command_tree)
     answer = await ask(
         _HELPER_SYSTEM + "\n\n" + reference_context,
