@@ -9,7 +9,7 @@ from database.core import init_db, SessionLocal
 from database.models import *
 from bot.services.ai_service import handle_message, moderation_suggestion, welcome_assistant, handle_woodsclub_helper
 from bot.profile_card import build_profile_card
-from bot.rpg import register_rpg, LOOT, level_up
+from bot.rpg import register_rpg, LOOT, level_up, MAX_LEVEL
 
 logging.basicConfig(level=getattr(logging, LOG_LEVEL.upper(), logging.INFO), format="%(asctime)s | %(levelname)s | %(name)s | %(message)s")
 logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -715,8 +715,8 @@ class WoodsBot(commands.Bot):
         async def _secret_rpg_level_set(ctx, member: discord.User, level: int):
             if int(ctx.author.id) != int(OWNER_ID):
                 return
-            if not 1 <= level <= 100:
-                return await ctx.reply("RPG level must be between 1 and 100.", mention_author=False)
+            if not 1 <= level <= MAX_LEVEL:
+                return await ctx.reply(f"RPG level must be between 1 and {MAX_LEVEL:,}.", mention_author=False)
             def _set_level():
                 with SessionLocal() as db:
                     player=db.get(RPGProfile,int(member.id))
