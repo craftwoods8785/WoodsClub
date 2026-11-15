@@ -11,6 +11,7 @@
     <a href="{{url_for('main.global_shop')}}"><span>◉</span> Economy</a>
     <a href="{{url_for('main.global_shop')}}"><span>▣</span> Shop</a>
     <a href="{{url_for('main.global_shop')}}#inventory"><span>◇</span> Inventory</a>
+    <a class="{% if request.path == '/gamepedia' %}active{% endif %}" href="/gamepedia"><span>📚</span> Gamepedia</a>
     <a href="{{url_for('main.premium')}}"><span>✦</span> Premium</a>
     <a href="/support"><span>◌</span> Tickets</a>
     <a href="{{url_for('main.global_leaderboard')}}"><span>≡</span> Leaderboard</a>
