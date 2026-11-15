@@ -80,6 +80,7 @@ MONSTERS += [
     ("apocalypse_titan","☄️","Apocalypse Titan",191,78000,3070,1340,120000,76000,(("apocalypse_core",1,3),("godsteel",1,3))),
     ("eternal_devourer","🌌","The Eternal Devourer",200,85000,3200,1400,135000,90000,(("eternal_fragment",1,2),("oblivion_scale",2,4))),
 ]
+MONSTERS += [
     ("rift_stalker","🌀","Rift Stalker",102,90000,3300,1450,145000,95000,(("eternal_fragment",1,3),("abyss_iron",2,4))),
     ("obsidian_wyrm","🐲","Obsidian Wyrm",103,91750,3354,1474,147100,96800,(("apocalypse_core",1,3),("soul_ash",2,4))),
     ("plague_archon","☣️","Plague Archon",105,93500,3408,1498,149200,98600,(("oblivion_scale",1,3),("void_heart",2,4))),
@@ -142,6 +143,7 @@ MONSTERS += [
     ("apocalypse_revenant","☄️","Apocalypse Revenant",195,193250,6486,2866,268900,201200,(("titan_sigil",1,3),("dragonfire_gem",2,4))),
     ("primordial_worldeater","🌍","Primordial Worldeater",197,195000,6540,2890,271000,203000,(("eternal_fragment",1,3),("abyss_iron",2,4))),
     ("the_last_abyss","🌑","The Last Abyss",199,196750,6594,2914,273100,204800,(("apocalypse_core",1,3),("soul_ash",2,4))),
+]
 
 # New endgame monsters: (ability name, trigger chance, damage multiplier, effect, effect strength).
 MONSTER_ABILITIES = {
