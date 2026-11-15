@@ -1,0 +1,63 @@
+{% extends 'base.html' %}
+{% block title %}WoodsClub Gamepedia{% endblock %}
+{% block content %}
+<section class="gp-hero">
+  <div class="eyebrow">WOODSCLUB · OFFICIAL GAMEPEDIA</div>
+  <h1>Know your world.<br><em>Master the game.</em></h1>
+  <p>A searchable field guide generated from the same catalogues used by the WoodsClub bot. Stats, loot, gear and prices update with the bot's source data.</p>
+  <div class="gp-stats"><span><b>{{monster_count}}</b> Monsters</span><span><b>{{equipment_count}}</b> Equipment</span><span><b>{{item_count}}</b> Items</span><span><b>{{games|length}}</b> Discord Games</span></div>
+</section>
+<section class="gp-wrap">
+  <div class="gp-tabs" role="tablist">
+    <button class="active" data-tab="monsters">Monster Codex</button><button data-tab="equipment">Equipment</button><button data-tab="items">Items & Shop</button><button data-tab="games">Games Library</button><button data-tab="guide">RPG Guide</button>
+  </div>
+  <div class="gp-tools" id="gp-tools">
+    <input id="gp-search" type="search" placeholder="Search names, abilities, drops…" aria-label="Search catalogue">
+    <select id="gp-filter" aria-label="Filter category"><option value="">All categories</option></select>
+    <select id="gp-sort" aria-label="Sort catalogue"><option value="default">Recommended order</option><option value="name">Name A–Z</option><option value="level">Level: low to high</option><option value="price">Price: low to high</option></select>
+    <div class="gp-level"><label for="gp-min">Min level</label><input id="gp-min" type="number" min="1" max="200" value="1"><label for="gp-max">Max level</label><input id="gp-max" type="number" min="1" max="200" value="200"></div>
+  </div>
+  <div class="gp-resultline"><span id="gp-count">Loading catalogue…</span><span>Source: WoodsClub bot catalogues</span></div>
+  <div id="gp-grid" class="gp-grid">
+    {% for m in monsters %}
+    <article class="gp-card" data-type="monsters" data-name="{{m.name|lower}}" data-search="{{(m.name ~ ' ' ~ m.key ~ ' ' ~ (m.ability.name if m.ability else '') ~ ' ' ~ (m.drops|map(attribute='name')|join(' ')))|lower}}" data-category="monster" data-level="{{m.level}}" data-price="0">
+      <div class="gp-cardtop"><span class="gp-emoji">{{m.emoji}}</span><span class="gp-leveltag">LEVEL {{m.level}}</span></div><h3>{{m.name}}</h3><p class="gp-muted">{{m.key}}</p>
+      <div class="gp-statsgrid"><span>HP <b>{{"{:,}".format(m.hp)}}</b></span><span>ATK <b>{{"{:,}".format(m.attack)}}</b></span><span>DEF <b>{{"{:,}".format(m.defense)}}</b></span><span>XP <b>{{"{:,}".format(m.xp)}}</b></span><span>WC Coins <b>{{"{:,}".format(m.coins)}}</b></span></div>
+      {% if m.ability %}<div class="gp-ability"><b>✦ {{m.ability.name}}</b><small>{{m.ability.chance}}% trigger · {{m.ability.effect|title}} · {{m.ability.multiplier}}× damage modifier</small></div>{% endif %}
+      <div class="gp-drops"><b>Drops</b><p>{% for d in m.drops %}<span>{{d.name}} ×{{d.min}}–{{d.max}}</span>{% if not loop.last %} · {% endif %}{% endfor %}</p></div>
+    </article>
+    {% endfor %}
+    {% for e in equipment %}
+    <article class="gp-card" data-type="equipment" data-name="{{e.name|lower}}" data-search="{{(e.name ~ ' ' ~ e.key ~ ' ' ~ e.slot ~ ' ' ~ e.passive)|lower}}" data-category="{{e.slot}}" data-level="{{e.level}}" data-price="{{e.price or 0}}">
+      <div class="gp-cardtop"><span class="gp-emoji">{{e.emoji}}</span><span class="gp-leveltag">LEVEL {{e.level}}+</span></div><h3>{{e.name}}</h3><p class="gp-muted">{{e.slot|title}} · {{e.key}}</p>
+      <div class="gp-statsgrid"><span>ATK <b>{{e.attack}}</b></span><span>DEF <b>{{e.defense}}</b></span><span>SPD <b>{{e.speed}}</b></span>{% if e.price %}<span>Price <b>{{"{:,}".format(e.price)}} WC</b></span>{% endif %}</div><div class="gp-ability"><b>✦ Passive</b><small>{{e.passive}}</small></div>
+    </article>
+    {% endfor %}
+    {% for item in items %}
+    <article class="gp-card" data-type="items" data-name="{{item.name|lower}}" data-search="{{(item.name ~ ' ' ~ item.key ~ ' ' ~ item.kind ~ ' ' ~ item.detail)|lower}}" data-category="{{item.kind|lower}}" data-level="1" data-price="{{item.price}}">
+      <div class="gp-cardtop"><span class="gp-emoji">{{item.emoji}}</span><span class="gp-leveltag">{{item.kind}}</span></div><h3>{{item.name}}</h3><p class="gp-muted">{{item.key}}</p><p class="gp-description">{{item.detail}}</p><div class="gp-price">{{"{:,}".format(item.price)}} <small>WC Coins</small></div>
+    </article>
+    {% endfor %}
+    {% for game in games %}
+    <article class="gp-card" data-type="games" data-name="{{game.name|lower}}" data-search="{{(game.name ~ ' ' ~ game.command ~ ' ' ~ game.detail)|lower}}" data-category="discord game" data-level="1" data-price="0">
+      <div class="gp-cardtop"><span class="gp-emoji">🎮</span><span class="gp-leveltag">{{game.players}} players</span></div><h3>{{game.name}}</h3><p class="gp-muted">{{game.command}}</p><p class="gp-description">{{game.detail}}</p>
+    </article>
+    {% endfor %}
+  </div>
+  <div id="gp-empty" class="gp-empty" hidden>No matching entries. Try another search or filter.</div>
+  <div id="gp-guide" class="gp-guide" hidden>
+    <h2>Start your RPG journey</h2><div class="gp-guidegrid">
+      <article><b>01 · Create your character</b><p>Use <code>/rpg profile</code> to view your character, level and progression.</p></article>
+      <article><b>02 · Hunt monsters</b><p>Use <code>/rpg hunt</code> to battle monsters, earn XP and WC Coins, and collect materials.</p></article>
+      <article><b>03 · Upgrade your loadout</b><p>Use <code>/rpg equipment</code>, <code>/rpg equip</code> and <code>/rpg forge</code> to manage and improve gear.</p></article>
+      <article><b>04 · Grow stronger</b><p>Explore <code>/rpg skills</code>, <code>/rpg quests</code> and <code>/rpg boss</code> as you progress.</p></article>
+    </div><p class="gp-note">Command availability can depend on the current bot release and Discord command registration. Discord’s slash-command picker is the live command reference.</p>
+  </div>
+</section>
+<style>
+.gp-hero{padding:70px max(6vw,22px) 44px;background:radial-gradient(ellipse at 80% 15%,#c79b3522,transparent 45%),linear-gradient(135deg,#090d16,#101827);border-bottom:1px solid #c49a3a33}.gp-hero .eyebrow{color:#d6b45d;letter-spacing:.16em;font-size:.72rem;font-weight:800}.gp-hero h1{font:800 clamp(2.4rem,6vw,4.8rem)/1.05 Manrope,sans-serif;margin:18px 0}.gp-hero h1 em{color:#d9b85d;font-style:normal}.gp-hero p{color:#aeb8c8;max-width:720px;line-height:1.7}.gp-stats{display:flex;gap:12px;flex-wrap:wrap;margin-top:28px}.gp-stats span{padding:12px 16px;border:1px solid #ffffff18;border-radius:12px;color:#b8c1cf;background:#ffffff08}.gp-stats b{color:#f2d47b;margin-right:5px}.gp-wrap{max-width:1280px;margin:auto;padding:28px 22px 70px}.gp-tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:18px}.gp-tabs button{background:#111a29;border:1px solid #ffffff18;color:#c5ccda;padding:11px 16px;border-radius:10px;font-weight:700}.gp-tabs button.active{background:#c59b3a;color:#10131a;border-color:#d9b85d}.gp-tools{display:grid;grid-template-columns:minmax(180px,2fr) minmax(140px,1fr) minmax(150px,1fr);gap:10px;padding:14px;background:#0d1421;border:1px solid #ffffff15;border-radius:16px}.gp-tools input,.gp-tools select{min-width:0;width:100%;background:#111d2d;color:#e8edf5;border:1px solid #ffffff20;border-radius:9px;padding:12px}.gp-level{display:flex;align-items:center;gap:7px;grid-column:1/-1;color:#9daabd;font-size:.8rem}.gp-level input{width:78px}.gp-resultline{display:flex;justify-content:space-between;gap:10px;color:#8f9caf;font-size:.8rem;padding:16px 2px}.gp-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,275px),1fr));gap:14px}.gp-card{background:linear-gradient(145deg,#111b2b,#0b111c);border:1px solid #ffffff16;border-radius:16px;padding:18px;min-width:0}.gp-card[hidden]{display:none}.gp-cardtop{display:flex;justify-content:space-between;align-items:center}.gp-emoji{font-size:1.8rem}.gp-leveltag{font-size:.7rem;color:#e2c16c;background:#d3a83b17;border:1px solid #d3a83b38;border-radius:30px;padding:5px 9px}.gp-card h3{margin:12px 0 2px;color:#f3f5f8;font:750 1.15rem Manrope,sans-serif}.gp-muted{color:#8492a7;font-size:.75rem;margin:0 0 14px}.gp-statsgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px}.gp-statsgrid span{display:flex;justify-content:space-between;gap:8px;color:#8e9caf;font-size:.78rem;background:#ffffff07;padding:8px;border-radius:8px}.gp-statsgrid b{color:#edf1f7}.gp-ability{margin-top:12px;padding:10px;border-left:2px solid #c9a24a;background:#c9a24a0c}.gp-ability b,.gp-ability small{display:block}.gp-ability b{color:#e7c56e;font-size:.82rem}.gp-ability small{color:#a9b3c2;margin-top:4px;line-height:1.5}.gp-drops{margin-top:12px;color:#d6dce6;font-size:.78rem}.gp-drops p{color:#9ca9bb;line-height:1.7;margin:5px 0 0}.gp-description{color:#aab5c5;line-height:1.6;min-height:48px}.gp-price{color:#e8c96f;font-weight:800;font-size:1.15rem;margin-top:14px}.gp-price small{font-size:.72rem;color:#8794a8}.gp-empty{padding:40px;text-align:center;color:#aab5c5;border:1px dashed #ffffff25;border-radius:14px}.gp-guide h2{color:#f4f5f8}.gp-guidegrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}.gp-guidegrid article{background:#111b2b;border:1px solid #ffffff16;border-radius:14px;padding:18px}.gp-guidegrid b{color:#e5c56f}.gp-guidegrid p,.gp-note{color:#a8b3c3;line-height:1.65}.gp-note{margin-top:20px;font-size:.85rem}@media(max-width:650px){.gp-tools{grid-template-columns:1fr 1fr}.gp-tools input[type=search]{grid-column:1/-1}.gp-level{flex-wrap:wrap}.gp-resultline{flex-direction:column}.gp-hero{padding-top:48px}}
+</style>
+<script>
+(()=>{const tabs=[...document.querySelectorAll('.gp-tabs button')],cards=[...document.querySelectorAll('.gp-card')],search=document.getElementById('gp-search'),filter=document.getElementById('gp-filter'),sort=document.getElementById('gp-sort'),min=document.getElementById('gp-min'),max=document.getElementById('gp-max'),grid=document.getElementById('gp-grid'),count=document.getElementById('gp-count'),empty=document.getElementById('gp-empty'),tools=document.getElementById('gp-tools'),guide=document.getElementById('gp-guide');let active='monsters';function categories(){const vals=[...new Set(cards.filter(c=>c.dataset.type===active).map(c=>c.dataset.category))].sort();filter.innerHTML='<option value="">All categories</option>'+vals.map(v=>'<option value="'+v+'">'+v.replace(/^./,x=>x.toUpperCase())+'</option>').join('');}function render(){const q=search.value.trim().toLowerCase();let shown=cards.filter(c=>{const ok=c.dataset.type===active&&(!q||c.dataset.search.includes(q))&&(!filter.value||c.dataset.category===filter.value)&&(active!=='monsters'&&active!=='equipment'||(+c.dataset.level>=(+min.value||1)&&(+c.dataset.level<=(+max.value||200))));c.hidden=!ok;return ok;});if(sort.value!=='default'){shown.sort((a,b)=>sort.value==='name'?a.dataset.name.localeCompare(b.dataset.name):sort.value==='level'?+a.dataset.level-+b.dataset.level:+a.dataset.price-+b.dataset.price);shown.forEach(c=>grid.appendChild(c));}count.textContent=shown.length+' entries';empty.hidden=shown.length!==0;}function activate(tab){active=tab;tabs.forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));const guideMode=tab==='guide';tools.hidden=guideMode;grid.hidden=guideMode;guide.hidden=!guideMode;filter.disabled=guideMode;categories();render();}tabs.forEach(b=>b.addEventListener('click',()=>activate(b.dataset.tab)));[search,filter,sort,min,max].forEach(el=>el.addEventListener('input',render));activate('monsters');})();
+</script>
+{% endblock %}
