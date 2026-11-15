@@ -452,6 +452,62 @@ SECTION_FIELDS = {
 }
 
 
+@bp.get("/gamepedia")
+def gamepedia():
+    """Public Gamepedia built directly from the live bot RPG catalogues."""
+    from bot.rpg import (
+        MONSTERS, MONSTER_ABILITIES, LOOT, EQUIPMENT,
+        RPG_STORE_PRICES, RPG_STORE_FOOD, RPG_ENERGY_POTIONS,
+    )
+
+    monsters = []
+    for key, emoji, name, level, hp, attack, defense, xp, coins, drops in MONSTERS:
+        ability = MONSTER_ABILITIES.get(key)
+        monsters.append({
+            "key": key, "emoji": emoji, "name": name, "level": level,
+            "hp": hp, "attack": attack, "defense": defense, "xp": xp, "coins": coins,
+            "drops": [
+                {"name": LOOT.get(item, ("", item, 0))[1], "min": low, "max": high}
+                for item, low, high in drops
+            ],
+            "ability": ({
+                "name": ability[0], "chance": round(ability[1] * 100),
+                "multiplier": ability[2], "effect": ability[3], "strength": ability[4]
+            } if ability else None),
+        })
+
+    equipment = []
+    for key, item in EQUIPMENT.items():
+        emoji, name, slot, level, atk, defense, speed, passive = item
+        equipment.append({
+            "key": key, "emoji": emoji, "name": name, "slot": slot,
+            "level": level, "attack": atk, "defense": defense, "speed": speed,
+            "passive": passive, "price": RPG_STORE_PRICES.get(name)
+        })
+
+    items = []
+    for key, (emoji, name, price) in LOOT.items():
+        items.append({"key": key, "emoji": emoji, "name": name, "kind": "Material", "price": price, "detail": "RPG hunting drop"})
+    for emoji, name, detail, price, restore in RPG_STORE_FOOD:
+        items.append({"key": name.lower().replace(" ", "_"), "emoji": emoji, "name": name, "kind": "Food", "price": price, "detail": f"{detail} Restores {restore} hunger."})
+    for emoji, name, detail, price, energy in RPG_ENERGY_POTIONS:
+        items.append({"key": name.lower().replace(" ", "_"), "emoji": emoji, "name": name, "kind": "Potion", "price": price, "detail": f"{detail} Restores {energy} energy."})
+
+    games = [
+        {"name":"Dungeon Raid","command":"/dungeon","players":"2–5","detail":"Team up to fight a dungeon guardian."},
+        {"name":"Who's the Spy?","command":"/spy","players":"4–12","detail":"Give clues, identify the hidden spy and vote."},
+        {"name":"Escape Room","command":"/escape","players":"2–8","detail":"Solve riddles and escape a sequence of rooms."},
+        {"name":"Treasure Hunt","command":"/treasure","players":"2–20","detail":"Explore expeditions and discover rare treasures."},
+        {"name":"Chess","command":"/chess","players":"2","detail":"Play chess with an interactive Discord board."},
+        {"name":"Connect Four","command":"/connect4","players":"2","detail":"Drop discs and connect four in a row."},
+    ]
+    return render_template(
+        "gamepedia.html", **base_context(),
+        monsters=monsters, equipment=equipment, items=items, games=games,
+        monster_count=len(monsters), equipment_count=len(equipment), item_count=len(items),
+    )
+
+
 @bp.get("/docs")
 @bp.get("/docs/<section>")
 def docs(section="overview"):
