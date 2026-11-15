@@ -685,7 +685,7 @@ class HuntView(discord.ui.View):
             if self.mhp<=0:return await self.win(i,damage,crit,label)
             enemy=await self.enemy()
             if self.hp<=0:return await self.lose(i,"💀 Your HP reached 0. The monster defeated you.")
-            await i.edit_original_response(content=self.text(f"{label} dealt **{damage}**{' 💥 CRITICAL' if crit else ''}.\n👹 Enemy dealt **{enemy}**."),view=self)
+            await i.edit_original_response(content=self.text(f"{label} dealt **{damage}**{' 💥 CRITICAL' if crit else ''}.\n👹 Enemy dealt **{enemy}**.{getattr(self, 'last_enemy_ability', '')}"),view=self)
     async def attack(self,i):await self.turn(i)
     async def skill(self,i):
         await self.turn(i,1.65,20,"✨ Power Strike")
