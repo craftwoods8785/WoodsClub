@@ -113,10 +113,31 @@ async def ask(system, prompt, history=None, tokens=700):
         log.error("FRIDAY is disabled: GROQ_API_KEY is missing")
         return None
 
-    messages = [{"role": "system", "content": system[:40000]}]
-    if history:
-        messages.extend(history[-MAX_HISTORY:])
-    messages.append({"role": "user", "content": prompt[:4000]})
+    # Groq's on-demand tier has an 8,000 TPM ceiling. Keep every request
+    # comfortably below it instead of forwarding unbounded chat history or
+    # the entire WoodsClub catalogue on every question.
+    system_budget = 10000
+    history_budget = 4000
+    prompt_budget = 2000
+    messages = [{"role": "system", "content": str(system or "")[:system_budget]}]
+
+    # Preserve the newest context first and cap the aggregate history, not
+    # merely the number of messages (a single message can be very large).
+    selected_history = []
+    remaining = history_budget
+    for entry in reversed(list(history or [])[-MAX_HISTORY:]):
+        if remaining <= 0 or not isinstance(entry, dict):
+            break
+        role = entry.get("role")
+        content = entry.get("content")
+        if role not in ("user", "assistant") or not isinstance(content, str):
+            continue
+        content = content[:min(1200, remaining)]
+        if content:
+            selected_history.append({"role": role, "content": content})
+            remaining -= len(content)
+    messages.extend(reversed(selected_history))
+    messages.append({"role": "user", "content": str(prompt or "")[:prompt_budget]})
 
     models = list(dict.fromkeys(model for model in (MODEL, FALLBACK_MODEL) if model))
     for model in models:
@@ -133,7 +154,17 @@ async def ask(system, prompt, history=None, tokens=700):
                     log.warning("FRIDAY primary model failed; fallback model succeeded: %s", model)
                 return sanitize_ai_response(answer[:MAX_REPLY])
             log.warning("FRIDAY model returned an empty response: %s", model)
-        except Exception:
+        except Exception as exc:
+            # A 413 TPM rejection affects the organisation's shared tier;
+            # immediately retrying another model just repeats the same failure.
+            status_code = getattr(exc, "status_code", None)
+            error_code = getattr(getattr(exc, "body", None), "get", lambda *_: None)("code")
+            if status_code == 413 or error_code == "rate_limit_exceeded":
+                log.warning(
+                    "FRIDAY request exceeded Groq's token limit; skipped fallback model=%s",
+                    model,
+                )
+                break
             log.exception("FRIDAY Groq request failed (model=%s)", model)
     log.error("FRIDAY could not generate a response with any configured Groq model")
     return None
@@ -653,7 +684,20 @@ async def handle_woodsclub_helper(message, command_tree=None):
         return _shop_catalogue_reply()
     if _asks_for_money_methods(message.content.strip()):
         return "💰 **WoodsClub — Ways to Earn WC**\n" + _money_methods_reference()
-    reference_context = _woodsclub_reference(command_tree)
+    # General support answers need product guidance and live command names,
+    # not the complete 100-mob, equipment, loot and shop catalogues. Those
+    # catalogues are returned directly by the dedicated list handlers above.
+    full_reference = _woodsclub_reference(command_tree)
+    catalogue_start = full_reference.find("WOODSCLUB MONEY-MAKING METHODS")
+    commands_start = full_reference.find("LIVE REGISTERED SLASH COMMANDS")
+    if catalogue_start >= 0 and commands_start > catalogue_start:
+        reference_context = (
+            full_reference[:catalogue_start]
+            + "\n\n"
+            + full_reference[commands_start:]
+        )
+    else:
+        reference_context = full_reference[:10000]
     answer = await ask(
         _HELPER_SYSTEM + "\n\n" + reference_context,
         f"User: {message.author.display_name}\nQuestion: {message.content.strip()}",
