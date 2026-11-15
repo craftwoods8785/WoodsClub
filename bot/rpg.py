@@ -647,7 +647,9 @@ class HuntView(discord.ui.View):
             await i.response.send_message("This hunt belongs to another player.",ephemeral=True);return False
         return True
     def text(self,extra=""):
-        ability=MONSTER_ABILITIES.get(self.m[0])\n        ability_line=f"\\n🧬 Ability: **{ability[0]}**" if ability else ""\n        return f"{self.m[1]} **{self.m[2]}** • Lv {self.m[3]}{ability_line}\\n❤️ You: **{max(0,self.hp)}/{self.max_hp}**\\n👹 Enemy: **{max(0,self.mhp)}/{self.m[4]}**\\n⚡ Energy: **{self.energy}/100**\\n\\n{extra}"
+        ability=MONSTER_ABILITIES.get(self.m[0])
+        ability_line=f"\n🧬 Ability: **{ability[0]}**" if ability else ""
+        return f"{self.m[1]} **{self.m[2]}** • Lv {self.m[3]}{ability_line}\n❤️ You: **{max(0,self.hp)}/{self.max_hp}**\n👹 Enemy: **{max(0,self.mhp)}/{self.m[4]}**\n⚡ Energy: **{self.energy}/100**\n\n{extra}"
     async def enemy(self,guard=False):
         _,_,defense,_=await db_run(lambda:read_stats(self.uid))
         ability=MONSTER_ABILITIES.get(self.m[0])
