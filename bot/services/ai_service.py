@@ -113,7 +113,7 @@ async def ask(system, prompt, history=None, tokens=700):
         log.error("FRIDAY is disabled: GROQ_API_KEY is missing")
         return None
 
-    messages = [{"role": "system", "content": system[:18000]}]
+    messages = [{"role": "system", "content": system[:40000]}]
     if history:
         messages.extend(history[-MAX_HISTORY:])
     messages.append({"role": "user", "content": prompt[:4000]})
