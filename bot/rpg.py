@@ -957,7 +957,7 @@ async def rpg_profile(i):
     e.add_field(name="Energy",value=f"⚡ **{p.energy}/100**",inline=True)
     e.add_field(name="Stats",value=f"❤️ {hp}\n⚔️ {atk}\n🛡️ {defense}\n⚡ {speed}",inline=True)
     e.add_field(name="Record",value=f"🏹 {p.hunts} hunts\n☠️ {p.kills} kills\n🏆 {p.wins} wins\n💀 {p.losses} losses\n🔥 {p.best_win_streak} streak",inline=True)
-    e.add_field(name="Equipment",value=f"⚔️ {EQUIPMENT.get(load.weapon,('','','',0,0,0,0))[1] if load and load.weapon else 'None'}\n🛡️ {EQUIPMENT.get(load.armor,('','','',0,0,0,0))[1] if load and load.armor else 'None'}\n💍 {EQUIPMENT.get(load.accessory,('','','',0,0,0,0))[1] if load and load.accessory else 'None'}",inline=False)
+    e.add_field(name="Equipment",value=f"⚔️ {EQUIPMENT.get(load.weapon,('','','',0,0,0,0))[1] if load and load.weapon else 'None'}\n🛡️ {EQUIPMENT.get(load.armor,('','','',0,0,0,0))[1] if load and load.armor else 'None'}\n💍 {EQUIPMENT.get(load.accessory,('','','',0,0,0,0))[1] if load and load.accessory else 'None'}\n🐾 {EQUIPMENT.get(load.pet,('','','',0,0,0,0))[1] if load and load.pet else 'None'}",inline=False)
     e.set_footer(text="WoodsClub RPG • Uses your existing global WC")
     await i.followup.send(embed=e)
 
