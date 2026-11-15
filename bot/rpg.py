@@ -80,6 +80,135 @@ MONSTERS += [
     ("apocalypse_titan","☄️","Apocalypse Titan",191,78000,3070,1340,120000,76000,(("apocalypse_core",1,3),("godsteel",1,3))),
     ("eternal_devourer","🌌","The Eternal Devourer",200,85000,3200,1400,135000,90000,(("eternal_fragment",1,2),("oblivion_scale",2,4))),
 ]
+    ("rift_stalker","🌀","Rift Stalker",102,90000,3300,1450,145000,95000,(("eternal_fragment",1,3),("abyss_iron",2,4))),
+    ("obsidian_wyrm","🐲","Obsidian Wyrm",103,91750,3354,1474,147100,96800,(("apocalypse_core",1,3),("soul_ash",2,4))),
+    ("plague_archon","☣️","Plague Archon",105,93500,3408,1498,149200,98600,(("oblivion_scale",1,3),("void_heart",2,4))),
+    ("thunder_mauler","⚡","Thunder Mauler",106,95250,3462,1522,151300,100400,(("godsteel",1,3),("hydra_scale",2,4))),
+    ("sanguine_matriarch","🩸","Sanguine Matriarch",108,97000,3516,1546,153400,102200,(("primordial_core",1,3),("glacier_core",2,4))),
+    ("crystal_harbinger","💎","Crystal Harbinger",109,98750,3570,1570,155500,104000,(("world_shard",1,3),("dragonfire_gem",2,4))),
+    ("dread_howler","🐺","Dread Howler",111,100500,3624,1594,157600,105800,(("nightmare_essence",1,3),("abyss_iron",2,4))),
+    ("magma_tyrant","🌋","Magma Tyrant",113,102250,3678,1618,159700,107600,(("phoenix_ember",1,3),("soul_ash",2,4))),
+    ("spectral_leviathan","👻","Spectral Leviathan",114,104000,3732,1642,161800,109400,(("chaos_core",1,3),("void_heart",2,4))),
+    ("runebound_golem","🗿","Runebound Golem",116,105750,3786,1666,163900,111200,(("titan_sigil",1,3),("hydra_scale",2,4))),
+    ("tempest_seraph","🌪️","Tempest Seraph",117,107500,3840,1690,166000,113000,(("eternal_fragment",1,3),("glacier_core",2,4))),
+    ("venom_crowned_queen","👑","Venom-Crowned Queen",119,109250,3894,1714,168100,114800,(("apocalypse_core",1,3),("dragonfire_gem",2,4))),
+    ("ironclad_behemoth","🛡️","Ironclad Behemoth",121,111000,3948,1738,170200,116600,(("oblivion_scale",1,3),("abyss_iron",2,4))),
+    ("starfall_hydra","🌠","Starfall Hydra",122,112750,4002,1762,172300,118400,(("godsteel",1,3),("soul_ash",2,4))),
+    ("abyssal_oracle","🔮","Abyssal Oracle",124,114500,4056,1786,174400,120200,(("primordial_core",1,3),("void_heart",2,4))),
+    ("soulforge_giant","⚒️","Soulforge Giant",125,116250,4110,1810,176500,122000,(("world_shard",1,3),("hydra_scale",2,4))),
+    ("glacial_executioner","🧊","Glacial Executioner",127,118000,4164,1834,178600,123800,(("nightmare_essence",1,3),("glacier_core",2,4))),
+    ("emberstorm_queen","🔥","Emberstorm Queen",129,119750,4218,1858,180700,125600,(("phoenix_ember",1,3),("dragonfire_gem",2,4))),
+    ("hollow_king","🎭","Hollow King",130,121500,4272,1882,182800,127400,(("chaos_core",1,3),("abyss_iron",2,4))),
+    ("rift_chimera","🦁","Rift Chimera",132,123250,4326,1906,184900,129200,(("titan_sigil",1,3),("soul_ash",2,4))),
+    ("moonfang_alpha","🌙","Moonfang Alpha",133,125000,4380,1930,187000,131000,(("eternal_fragment",1,3),("void_heart",2,4))),
+    ("sunscourge_drake","☀️","Sunscourge Drake",135,126750,4434,1954,189100,132800,(("apocalypse_core",1,3),("hydra_scale",2,4))),
+    ("graveborn_colossus","⚰️","Graveborn Colossus",136,128500,4488,1978,191200,134600,(("oblivion_scale",1,3),("glacier_core",2,4))),
+    ("stormglass_dragon","🌩️","Stormglass Dragon",138,130250,4542,2002,193300,136400,(("godsteel",1,3),("dragonfire_gem",2,4))),
+    ("cursed_empress","🕷️","Cursed Empress",140,132000,4596,2026,195400,138200,(("primordial_core",1,3),("abyss_iron",2,4))),
+    ("warped_behemoth","🧬","Warped Behemoth",141,133750,4650,2050,197500,140000,(("world_shard",1,3),("soul_ash",2,4))),
+    ("nightveil_assassin","🥷","Nightveil Assassin",143,135500,4704,2074,199600,141800,(("nightmare_essence",1,3),("void_heart",2,4))),
+    ("ashen_dreadlord","🌫️","Ashen Dreadlord",144,137250,4758,2098,201700,143600,(("phoenix_ember",1,3),("hydra_scale",2,4))),
+    ("coral_deathbringer","🪸","Coral Deathbringer",146,139000,4812,2122,203800,145400,(("chaos_core",1,3),("glacier_core",2,4))),
+    ("runic_leviathan","🔱","Runic Leviathan",148,140750,4866,2146,205900,147200,(("titan_sigil",1,3),("dragonfire_gem",2,4))),
+    ("bloodmoon_hydra","🌕","Bloodmoon Hydra",149,142500,4920,2170,208000,149000,(("eternal_fragment",1,3),("abyss_iron",2,4))),
+    ("cataclysm_wyvern","🐉","Cataclysm Wyvern",151,144250,4974,2194,210100,150800,(("apocalypse_core",1,3),("soul_ash",2,4))),
+    ("frostbite_overlord","🥶","Frostbite Overlord",152,146000,5028,2218,212200,152600,(("oblivion_scale",1,3),("void_heart",2,4))),
+    ("chaos_archfiend","😈","Chaos Archfiend",154,147750,5082,2242,214300,154400,(("godsteel",1,3),("hydra_scale",2,4))),
+    ("voidglass_sentinel","🪞","Voidglass Sentinel",156,149500,5136,2266,216400,156200,(("primordial_core",1,3),("glacier_core",2,4))),
+    ("soulstorm_reaper","🌪️","Soulstorm Reaper",157,151250,5190,2290,218500,158000,(("world_shard",1,3),("dragonfire_gem",2,4))),
+    ("dreadmaw_ancient","🦈","Dreadmaw Ancient",159,153000,5244,2314,220600,159800,(("nightmare_essence",1,3),("abyss_iron",2,4))),
+    ("inferno_warden","🚩","Inferno Warden",160,154750,5298,2338,222700,161600,(("phoenix_ember",1,3),("soul_ash",2,4))),
+    ("celestial_basilisk","🦎","Celestial Basilisk",162,156500,5352,2362,224800,163400,(("chaos_core",1,3),("void_heart",2,4))),
+    ("thunder_crowned_titan","⚡","Thunder-Crowned Titan",164,158250,5406,2386,226900,165200,(("titan_sigil",1,3),("hydra_scale",2,4))),
+    ("platinum_dragon","🐲","Platinum Dragon",165,160000,5460,2410,229000,167000,(("eternal_fragment",1,3),("glacier_core",2,4))),
+    ("eclipse_phantom","🌘","Eclipse Phantom",167,161750,5514,2434,231100,168800,(("apocalypse_core",1,3),("dragonfire_gem",2,4))),
+    ("worldroot_treant","🌳","Worldroot Treant",168,163500,5568,2458,233200,170600,(("oblivion_scale",1,3),("abyss_iron",2,4))),
+    ("star_eater","⭐","Star Eater",170,165250,5622,2482,235300,172400,(("godsteel",1,3),("soul_ash",2,4))),
+    ("abyssfire_demon","🔥","Abyssfire Demon",171,167000,5676,2506,237400,174200,(("primordial_core",1,3),("void_heart",2,4))),
+    ("crimson_juggernaut","🟥","Crimson Juggernaut",173,168750,5730,2530,239500,176000,(("world_shard",1,3),("hydra_scale",2,4))),
+    ("fatebreaker_knight","⚔️","Fatebreaker Knight",175,170500,5784,2554,241600,177800,(("nightmare_essence",1,3),("glacier_core",2,4))),
+    ("voidborn_matron","🕸️","Voidborn Matron",176,172250,5838,2578,243700,179600,(("phoenix_ember",1,3),("dragonfire_gem",2,4))),
+    ("eternal_icewyrm","❄️","Eternal Icewyrm",178,174000,5892,2602,245800,181400,(("chaos_core",1,3),("abyss_iron",2,4))),
+    ("chaos_tide_kraken","🦑","Chaos Tide Kraken",179,175750,5946,2626,247900,183200,(("titan_sigil",1,3),("soul_ash",2,4))),
+    ("primordial_archon","🛐","Primordial Archon",181,177500,6000,2650,250000,185000,(("eternal_fragment",1,3),("void_heart",2,4))),
+    ("oblivion_harbinger","🌌","Oblivion Harbinger",183,179250,6054,2674,252100,186800,(("apocalypse_core",1,3),("hydra_scale",2,4))),
+    ("apex_dreadnought","🚀","Apex Dreadnought",184,181000,6108,2698,254200,188600,(("oblivion_scale",1,3),("glacier_core",2,4))),
+    ("void_emperor","👑","Void Emperor",186,182750,6162,2722,256300,190400,(("godsteel",1,3),("dragonfire_gem",2,4))),
+    ("astral_devourer","🌠","Astral Devourer",187,184500,6216,2746,258400,192200,(("primordial_core",1,3),("abyss_iron",2,4))),
+    ("chaos_worldbreaker","💥","Chaos Worldbreaker",189,186250,6270,2770,260500,194000,(("world_shard",1,3),("soul_ash",2,4))),
+    ("godfall_colossus","🗿","Godfall Colossus",191,188000,6324,2794,262600,195800,(("nightmare_essence",1,3),("void_heart",2,4))),
+    ("nightmare_sovereign","👁️","Nightmare Sovereign",192,189750,6378,2818,264700,197600,(("phoenix_ember",1,3),("hydra_scale",2,4))),
+    ("infinite_wyrm","🐉","Infinite Wyrm",194,191500,6432,2842,266800,199400,(("chaos_core",1,3),("glacier_core",2,4))),
+    ("apocalypse_revenant","☄️","Apocalypse Revenant",195,193250,6486,2866,268900,201200,(("titan_sigil",1,3),("dragonfire_gem",2,4))),
+    ("primordial_worldeater","🌍","Primordial Worldeater",197,195000,6540,2890,271000,203000,(("eternal_fragment",1,3),("abyss_iron",2,4))),
+    ("the_last_abyss","🌑","The Last Abyss",199,196750,6594,2914,273100,204800,(("apocalypse_core",1,3),("soul_ash",2,4))),
+
+# New endgame monsters: (ability name, trigger chance, damage multiplier, effect, effect strength).
+MONSTER_ABILITIES = {
+    "rift_stalker":("Rift Rend",0.22,1.45,"pierce",0.00),
+    "obsidian_wyrm":("Obsidian Flame",0.26,1.25,"burn",0.12),
+    "plague_archon":("Plague Bloom",0.30,1.12,"poison",0.18),
+    "thunder_mauler":("Storm Overdrive",0.34,1.65,"frenzy",0.00),
+    "sanguine_matriarch":("Blood Communion",0.22,1.18,"drain",0.08),
+    "crystal_harbinger":("Prismatic Barrier",0.26,0.85,"shield",0.10),
+    "dread_howler":("Dread Howl",0.30,1.08,"weaken",0.00),
+    "magma_tyrant":("Molten Rupture",0.34,1.25,"burn",0.12),
+    "spectral_leviathan":("Wraith Tide",0.22,1.18,"drain",0.08),
+    "runebound_golem":("Ancient Rune",0.26,0.85,"shield",0.10),
+    "tempest_seraph":("Tempest Flurry",0.30,1.65,"frenzy",0.00),
+    "venom_crowned_queen":("Royal Venom",0.34,1.12,"poison",0.18),
+    "ironclad_behemoth":("Fortress Stance",0.22,0.85,"shield",0.10),
+    "starfall_hydra":("Meteor Heads",0.26,1.45,"pierce",0.00),
+    "abyssal_oracle":("Doom Prophecy",0.30,1.08,"weaken",0.00),
+    "soulforge_giant":("Soul Furnace",0.34,1.18,"drain",0.08),
+    "glacial_executioner":("Permafrost Cleave",0.22,1.45,"pierce",0.00),
+    "emberstorm_queen":("Cinderstorm",0.26,1.25,"burn",0.12),
+    "hollow_king":("King's Dread",0.30,1.08,"weaken",0.00),
+    "rift_chimera":("Triple Form Assault",0.34,1.65,"frenzy",0.00),
+    "moonfang_alpha":("Lunar Feeding",0.22,1.18,"drain",0.08),
+    "sunscourge_drake":("Solar Breath",0.26,1.25,"burn",0.12),
+    "graveborn_colossus":("Grave Aegis",0.30,0.85,"shield",0.10),
+    "stormglass_dragon":("Lightning Lance",0.34,1.45,"pierce",0.00),
+    "cursed_empress":("Widow's Curse",0.22,1.12,"poison",0.18),
+    "warped_behemoth":("Mutation Surge",0.26,1.65,"frenzy",0.00),
+    "nightveil_assassin":("Umbral Execution",0.30,1.45,"pierce",0.00),
+    "ashen_dreadlord":("Ashen Terror",0.34,1.08,"weaken",0.00),
+    "coral_deathbringer":("Abyssal Toxin",0.22,1.12,"poison",0.18),
+    "runic_leviathan":("Runic Carapace",0.26,0.85,"shield",0.10),
+    "bloodmoon_hydra":("Bloodmoon Regrowth",0.30,1.18,"drain",0.08),
+    "cataclysm_wyvern":("Cataclysmic Fire",0.34,1.25,"burn",0.12),
+    "frostbite_overlord":("Absolute Zero",0.22,1.08,"weaken",0.00),
+    "chaos_archfiend":("Chaos Rampage",0.26,1.65,"frenzy",0.00),
+    "voidglass_sentinel":("Mirror Ward",0.30,0.85,"shield",0.10),
+    "soulstorm_reaper":("Harvest Souls",0.34,1.18,"drain",0.08),
+    "dreadmaw_ancient":("Rending Maw",0.22,1.45,"pierce",0.00),
+    "inferno_warden":("Hellfire Brand",0.26,1.25,"burn",0.12),
+    "celestial_basilisk":("Petrifying Gaze",0.30,1.08,"weaken",0.00),
+    "thunder_crowned_titan":("Thunderfall",0.34,1.65,"frenzy",0.00),
+    "platinum_dragon":("Platinum Scales",0.22,0.85,"shield",0.10),
+    "eclipse_phantom":("Eclipse Siphon",0.26,1.18,"drain",0.08),
+    "worldroot_treant":("Worldroot Renewal",0.30,0.85,"shield",0.10),
+    "star_eater":("Consume Starlight",0.34,1.18,"drain",0.08),
+    "abyssfire_demon":("Abyssfire Wave",0.22,1.25,"burn",0.12),
+    "crimson_juggernaut":("Crimson Charge",0.26,1.65,"frenzy",0.00),
+    "fatebreaker_knight":("Fate Sever",0.30,1.45,"pierce",0.00),
+    "voidborn_matron":("Void Brood",0.34,1.12,"poison",0.18),
+    "eternal_icewyrm":("Glacial Curse",0.22,1.08,"weaken",0.00),
+    "chaos_tide_kraken":("Maelstrom",0.26,1.65,"frenzy",0.00),
+    "primordial_archon":("Primordial Bulwark",0.30,0.85,"shield",0.10),
+    "oblivion_harbinger":("Oblivion Feast",0.34,1.18,"drain",0.08),
+    "apex_dreadnought":("Apex Breaker",0.22,1.45,"pierce",0.00),
+    "void_emperor":("Emperor's Decree",0.26,1.08,"weaken",0.00),
+    "astral_devourer":("Astral Consumption",0.30,1.18,"drain",0.08),
+    "chaos_worldbreaker":("Worldbreaker Rampage",0.34,1.65,"frenzy",0.00),
+    "godfall_colossus":("Godfall Aegis",0.22,0.85,"shield",0.10),
+    "nightmare_sovereign":("Nightmare Plague",0.26,1.12,"poison",0.18),
+    "infinite_wyrm":("Infinite Inferno",0.30,1.25,"burn",0.12),
+    "apocalypse_revenant":("Apocalypse Rebirth",0.34,1.18,"drain",0.08),
+    "primordial_worldeater":("World-Ender",0.22,1.45,"pierce",0.00),
+    "the_last_abyss":("Endless Ruin",0.26,1.65,"frenzy",0.00),
+}
+
 LOOT = {
     "wolf_fang":("🦷","Wolf Fang",45),"raw_meat":("🥩","Raw Meat",30),
     "ember_shard":("🔥","Ember Shard",75),"venom_stinger":("🦂","Venom Stinger",110),
@@ -129,6 +258,26 @@ EQUIPMENT = {
     "phoenix_pet":("🔥","Phoenix","pet",30,65,35,20,"Phoenix Blessing • +10% HP"),
     "lucky_owl":("🦉","Lucky Owl","pet",40,35,25,45,"Fortune • +12% SPD"),
     "void_dragonling":("🐲","Void Dragonling","pet",50,120,70,40,"Voidborn • +15% ATK"),
+    "astral_edge":("🌠","Astral Edge","weapon",101,720,0,55,"Star Rend • +18% ATK"),
+    "abyssal_greatsword":("🗡️","Abyssal Greatsword","weapon",125,880,0,48,"Abyss Break • +20% ATK"),
+    "worldsplitter":("🌍","Worldsplitter","weapon",150,1080,0,65,"World Cleaver • +22% ATK"),
+    "godfall_blade":("⚔️","Godfall Blade","weapon",175,1320,0,80,"Godfall • +25% ATK"),
+    "infinity_reaver":("♾️","Infinity Reaver","weapon",200,1650,0,100,"Infinite Edge • +28% ATK"),
+    "astral_plate":("🌌","Astral Plate","armor",101,0,780,30,"Astral Guard • +18% DEF"),
+    "abyssal_carapace":("🖤","Abyssal Carapace","armor",125,0,950,38,"Abyss Shell • +20% DEF"),
+    "worldroot_armor":("🌳","Worldroot Armor","armor",150,0,1180,48,"Living Armor • +22% HP"),
+    "godforged_aegis":("🛡️","Godforged Aegis","armor",175,0,1450,60,"Divine Aegis • +25% DEF"),
+    "infinity_regalia":("👑","Infinity Regalia","armor",200,0,1800,75,"Eternal Ward • +28% HP"),
+    "starheart_pendant":("💫","Starheart Pendant","accessory",101,220,180,65,"Starheart • +15% ATK"),
+    "eclipse_crown":("🌘","Eclipse Crown","accessory",125,300,240,80,"Eclipse • +15% SPD"),
+    "worldsoul_ring":("💍","Worldsoul Ring","accessory",150,380,320,95,"Worldsoul • +18% HP"),
+    "fateweaver_charm":("🧿","Fateweaver Charm","accessory",175,480,390,120,"Fateweave • +20% ATK"),
+    "infinity_sigil":("♾️","Infinity Sigil","accessory",200,620,500,150,"Infinity • +22% DEF"),
+    "astral_fox":("🦊","Astral Fox","pet",101,220,130,100,"Astral Bond • +15% SPD"),
+    "abyssal_drake":("🐲","Abyssal Drake","pet",125,330,210,125,"Abyss Bond • +18% ATK"),
+    "worldturtle":("🐢","Worldturtle","pet",150,260,420,75,"Worldshell • +20% DEF"),
+    "phoenix_sovereign":("🔥","Phoenix Sovereign","pet",175,480,330,160,"Sovereign Rebirth • +20% HP"),
+    "infinity_wyrmling":("🐉","Infinity Wyrmling","pet",200,650,450,210,"Infinity Bond • +25% ATK"),
 }
 RECIPES = {
     "rust_sword":(1,250,{"wolf_fang":4}),
@@ -148,6 +297,26 @@ RECIPES = {
     "warrior_amulet":(15,3000,{"demon_core":4,"cursed_steel":6}),
     "phoenix_ring":(25,7000,{"crystal_heart":6,"demon_core":6}),
     "void_pendant":(40,15000,{"void_fragment":8,"titan_core":3}),
+    "astral_edge":(101,NaN,{"eternal_fragment":2}),
+    "abyssal_greatsword":(125,NaN,{"eternal_fragment":3}),
+    "worldsplitter":(150,NaN,{"eternal_fragment":4}),
+    "godfall_blade":(175,NaN,{"eternal_fragment":5}),
+    "infinity_reaver":(200,NaN,{"apocalypse_core":2}),
+    "astral_plate":(101,NaN,{"apocalypse_core":3}),
+    "abyssal_carapace":(125,NaN,{"apocalypse_core":4}),
+    "worldroot_armor":(150,NaN,{"apocalypse_core":5}),
+    "godforged_aegis":(175,NaN,{"oblivion_scale":2}),
+    "infinity_regalia":(200,NaN,{"oblivion_scale":3}),
+    "starheart_pendant":(101,NaN,{"oblivion_scale":4}),
+    "eclipse_crown":(125,NaN,{"oblivion_scale":5}),
+    "worldsoul_ring":(150,NaN,{"godsteel":2}),
+    "fateweaver_charm":(175,NaN,{"godsteel":3}),
+    "infinity_sigil":(200,NaN,{"godsteel":4}),
+    "astral_fox":(101,NaN,{"godsteel":5}),
+    "abyssal_drake":(125,NaN,{"primordial_core":2}),
+    "worldturtle":(150,NaN,{"primordial_core":3}),
+    "phoenix_sovereign":(175,NaN,{"primordial_core":4}),
+    "infinity_wyrmling":(200,NaN,{"primordial_core":5}),
 }
 SKILLS = (
     ("power_strike","💥","Power Strike",1,20,1.65),
@@ -198,6 +367,26 @@ RPG_STORE_PRICES = {
     "Warrior Amulet":16000,"Phoenix Ring":50000,"Void Pendant":110000,
     "Wolf Companion":7000,"Ember Fox":22000,"Guardian Turtle":45000,
     "Phoenix":90000,"Lucky Owl":140000,"Void Dragonling":300000,
+    "Astral Edge":undefined,
+    "Abyssal Greatsword":undefined,
+    "Worldsplitter":undefined,
+    "Godfall Blade":undefined,
+    "Infinity Reaver":undefined,
+    "Astral Plate":undefined,
+    "Abyssal Carapace":undefined,
+    "Worldroot Armor":undefined,
+    "Godforged Aegis":undefined,
+    "Infinity Regalia":undefined,
+    "Starheart Pendant":undefined,
+    "Eclipse Crown":undefined,
+    "Worldsoul Ring":undefined,
+    "Fateweaver Charm":undefined,
+    "Infinity Sigil":undefined,
+    "Astral Fox":undefined,
+    "Abyssal Drake":undefined,
+    "Worldturtle":undefined,
+    "Phoenix Sovereign":undefined,
+    "Infinity Wyrmling":undefined,
 }
 
 def _rpg_store_metadata(key):
@@ -205,7 +394,7 @@ def _rpg_store_metadata(key):
     return {
         "rpg_key":key,"slot":x[2],"required_level":x[3],"attack":x[4],
         "defense":x[5],"speed":x[6],"ability":x[7],
-        "rarity":("Common" if x[3]<=5 else "Uncommon" if x[3]<=15 else "Rare" if x[3]<=30 else "Epic" if x[3]<=40 else "Legendary"),
+        "rarity":("Common" if x[3]<=5 else "Uncommon" if x[3]<=15 else "Rare" if x[3]<=30 else "Epic" if x[3]<=40 else "Legendary" if x[3]<=100 else "Mythic" if x[3]<=150 else "Divine"),
     }
 
 def ensure_rpg_store():
@@ -297,6 +486,26 @@ def stats(db,p):
         "phoenix_ring":("hp",1.10),"void_pendant":("atk",1.10),"wolf_companion":("atk",1.08),
         "ember_fox_pet":("atk",1.10),"guardian_turtle":("def",1.12),"phoenix_pet":("hp",1.10),
         "lucky_owl":("speed",1.12),"void_dragonling":("atk",1.15),
+        "astral_edge":("atk",1.18),
+        "abyssal_greatsword":("atk",1.20),
+        "worldsplitter":("atk",1.22),
+        "godfall_blade":("atk",1.25),
+        "infinity_reaver":("atk",1.28),
+        "astral_plate":("def",1.18),
+        "abyssal_carapace":("def",1.20),
+        "worldroot_armor":("hp",1.22),
+        "godforged_aegis":("def",1.25),
+        "infinity_regalia":("hp",1.28),
+        "starheart_pendant":("atk",1.15),
+        "eclipse_crown":("speed",1.15),
+        "worldsoul_ring":("hp",1.18),
+        "fateweaver_charm":("atk",1.20),
+        "infinity_sigil":("def",1.22),
+        "astral_fox":("speed",1.15),
+        "abyssal_drake":("atk",1.18),
+        "worldturtle":("def",1.20),
+        "phoenix_sovereign":("hp",1.20),
+        "infinity_wyrmling":("atk",1.25),
     }
     for key in equipped:
         effect=passive.get(key)
@@ -425,7 +634,7 @@ class HuntView(discord.ui.View):
     def __init__(self,uid,m,hp,energy,is_boss=False):
         super().__init__(timeout=600)
         self.uid=uid;self.m=m;self.hp=hp;self.max_hp=hp;self.mhp=m[4];self.energy=energy;self.done=False;self.is_boss=is_boss
-        self.action_lock=asyncio.Lock()
+        self.action_lock=asyncio.Lock();self.last_enemy_ability=""
         for label,style,emoji,fn in (
             ("Attack",discord.ButtonStyle.danger,"⚔️",self.attack),
             ("Skill",discord.ButtonStyle.primary,"✨",self.skill),
@@ -438,11 +647,30 @@ class HuntView(discord.ui.View):
             await i.response.send_message("This hunt belongs to another player.",ephemeral=True);return False
         return True
     def text(self,extra=""):
-        return f"{self.m[1]} **{self.m[2]}** • Lv {self.m[3]}\n❤️ You: **{max(0,self.hp)}/{self.max_hp}**\n👹 Enemy: **{max(0,self.mhp)}/{self.m[4]}**\n⚡ Energy: **{self.energy}/100**\n\n{extra}"
+        ability=MONSTER_ABILITIES.get(self.m[0])\n        ability_line=f"\\n🧬 Ability: **{ability[0]}**" if ability else ""\n        return f"{self.m[1]} **{self.m[2]}** • Lv {self.m[3]}{ability_line}\\n❤️ You: **{max(0,self.hp)}/{self.max_hp}**\\n👹 Enemy: **{max(0,self.mhp)}/{self.m[4]}**\\n⚡ Energy: **{self.energy}/100**\\n\\n{extra}"
     async def enemy(self,guard=False):
         _,_,defense,_=await db_run(lambda:read_stats(self.uid))
-        damage=monster_hit(self.m[5],defense,mult=.55 if guard else 1)
-        self.hp=max(0,self.hp-damage);return damage
+        ability=MONSTER_ABILITIES.get(self.m[0])
+        triggered=bool(ability and random.random()<ability[1])
+        multiplier=ability[2] if triggered else 1.0
+        if guard:multiplier*=.55
+        damage=monster_hit(self.m[5],defense,mult=multiplier)
+        note=""
+        if triggered:
+            name,_,_,effect,power=ability
+            if effect in ("drain","shield"):
+                healed=max(1,int(self.m[4]*power))
+                self.mhp=min(self.m[4],self.mhp+healed)
+                note=f" 🛡️ **{name}** restored {healed:,} enemy HP."
+            elif effect in ("burn","poison"):
+                extra=max(1,int(self.m[5]*power))
+                damage+=extra
+                note=f" ☣️ **{name}** added {extra:,} damage."
+            else:
+                note=f" ✨ **{name}** activated!"
+        self.hp=max(0,self.hp-damage)
+        self.last_enemy_ability=note
+        return damage
     async def turn(self,i,mult=1,cost=0,label="⚔️ Attack"):
         # Acknowledge immediately; an expired Discord interaction must not run a turn.
         if not await _ack_hunt_interaction(i):
@@ -466,7 +694,7 @@ class HuntView(discord.ui.View):
             if self.done:return await i.followup.send("This hunt is already finished.",ephemeral=True)
             damage=await self.enemy(True)
             if self.hp<=0:return await self.lose(i,"💀 Your HP reached 0. The monster defeated you.")
-            await i.edit_original_response(content=self.text(f"🛡️ You guarded. Enemy dealt only **{damage}**."),view=self)
+            await i.edit_original_response(content=self.text(f"🛡️ You guarded. Enemy dealt only **{damage}**.{getattr(self, 'last_enemy_ability', '')}"),view=self)
     async def run(self,i):
         if not await _ack_hunt_interaction(i):
             return
@@ -744,6 +972,16 @@ async def rpg_inventory(i):
 def _inventory_rows(uid):
     with SessionLocal() as db:return [(x.item_key,x.quantity,x.item_type) for x in db.query(RPGInventory).filter_by(user_id=uid).order_by(RPGInventory.item_type,RPGInventory.item_key).all()]
 
+async def equipment_autocomplete(interaction,current):
+    current=(current or "").lower()
+    return [app_commands.Choice(name=f"{v[1]} • Lv {v[3]}"[:100],value=k)
+            for k,v in EQUIPMENT.items() if current in k.lower() or current in v[1].lower()][:25]
+
+async def loot_autocomplete(interaction,current):
+    current=(current or "").lower()
+    return [app_commands.Choice(name=v[1][:100],value=k)
+            for k,v in LOOT.items() if current in k.lower() or current in v[1].lower()][:25]
+
 def choices(data):
     return [app_commands.Choice(name=v[1][:100],value=k) for k,v in data.items()]
 
@@ -982,7 +1220,7 @@ def register_rpg(bot):
     async def _equipment(i):await rpg_equipment(i)
     @group.command(name="equip",description="Equip an RPG item you own")
     @app_commands.describe(item="Equipment")
-    @app_commands.choices(item=choices(EQUIPMENT))
+    @app_commands.autocomplete(item=equipment_autocomplete)
     async def _equip(i,item:str):await equip(i,item)
     @group.command(name="forge",description="Forge RPG equipment from loot")
     @app_commands.describe(item="Equipment")
@@ -990,7 +1228,7 @@ def register_rpg(bot):
     async def _forge(i,item:str):await forge(i,item)
     @group.command(name="sell",description="Sell RPG loot for WC")
     @app_commands.describe(item="Loot",quantity="Quantity")
-    @app_commands.choices(item=choices(LOOT))
+    @app_commands.autocomplete(item=loot_autocomplete)
     async def _sell(i,item:str,quantity:int=1):await sell(i,item,quantity)
     @group.command(name="skills",description="View RPG skills")
     async def _skills(i):await skills(i)
