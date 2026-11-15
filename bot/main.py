@@ -1191,11 +1191,30 @@ class WoodsBot(commands.Bot):
                     try:
                         helper_answer = await handle_woodsclub_helper(message, self.tree.get_commands())
                         if helper_answer:
-                            await message.reply(
-                                helper_answer,
-                                mention_author=False,
-                                allowed_mentions=discord.AllowedMentions.none(),
-                            )
+                            # Long factual catalogues (all mobs / all shop items)
+                            # are sent in safe Discord-sized chunks, never silently truncated.
+                            remaining = str(helper_answer)
+                            chunks = []
+                            while remaining:
+                                if len(remaining) <= 1900:
+                                    chunks.append(remaining)
+                                    break
+                                cut = remaining.rfind("\n", 0, 1900)
+                                if cut < 500:
+                                    cut = 1900
+                                chunks.append(remaining[:cut])
+                                remaining = remaining[cut:].lstrip("\n")
+                            if chunks:
+                                await message.reply(
+                                    chunks[0],
+                                    mention_author=False,
+                                    allowed_mentions=discord.AllowedMentions.none(),
+                                )
+                                for chunk in chunks[1:]:
+                                    await message.channel.send(
+                                        chunk,
+                                        allowed_mentions=discord.AllowedMentions.none(),
+                                    )
                     except Exception:
                         log.exception("WoodsClub AI Helper failed")
                         await message.reply(
