@@ -6,7 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 class WoodsApi {
   static final Map<String,Map<String,dynamic>> _getCache={};
   static final Map<String,DateTime> _getCacheAt={};
-  static const base='https://woodsclub.onrender.com/api/v1/mobile';
+  static const base='https://woodsclub-ugtl.onrender.com/api/v1/mobile';
   Future<String?> token() async=>(await SharedPreferences.getInstance()).getString('session_token');
   Future<void> saveToken(String v) async{
     await (await SharedPreferences.getInstance()).setString('session_token',v);
@@ -38,7 +38,7 @@ class WoodsApi {
       d=decoded is Map ? Map<String,dynamic>.from(decoded) : <String,dynamic>{};
     } catch (_) {
       final body=r.body.trim();
-      final detail=body.replaceAll(RegExp(r'<[^>]*>'),' ').replaceAll(RegExp(r'\\s+'),' ').trim();
+      final detail=body.replaceAll(RegExp(r'<[^>]*>'),' ').replaceAll(RegExp(r'\s+'),' ').trim();
       throw Exception(r.statusCode>=400
         ? 'WoodsClub server returned HTTP ${r.statusCode}. Please update the WoodsClub website service and try again.'
         : 'WoodsClub server returned an invalid response${detail.isEmpty ? '.' : ': $detail'}');
