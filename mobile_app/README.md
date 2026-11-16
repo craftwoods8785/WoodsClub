@@ -8,7 +8,7 @@ Run `flutter create .` inside this directory, then `flutter pub get`.
 
 Add this OAuth redirect in Discord Developer Portal:
 
-`https://woodsclub.onrender.com/api/v1/mobile/auth/callback`
+`https://woodsclub-ugtl.onrender.com/api/v1/mobile/auth/callback`
 
 Add this Android deep-link intent filter to the main activity in `android/app/src/main/AndroidManifest.xml`:
 
@@ -32,7 +32,7 @@ It generates the Android host project, installs Flutter dependencies, builds a r
 
 The Discord Developer Portal redirect URI remains:
 
-`https://woodsclub.onrender.com/api/v1/mobile/auth/callback`
+`https://woodsclub-ugtl.onrender.com/api/v1/mobile/auth/callback`
 
 The app returns to:
 
