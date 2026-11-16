@@ -145,6 +145,14 @@ MONSTERS += [
     ("the_last_abyss","🌑","The Last Abyss",199,196750,6594,2914,273100,204800,(("apocalypse_core",1,3),("soul_ash",2,4))),
 ]
 
+# Balance XP consistently across all 100 monsters. A same-level monster awards
+# half of the XP required for the player's next level, with small level differences
+# naturally adjusting the reward. Existing monster identities, stats and loot stay intact.
+MONSTERS = [
+    (m[0],m[1],m[2],m[3],m[4],m[5],m[6],m[3]*750,m[8],m[9])
+    for m in MONSTERS
+]
+
 # New endgame monsters: (ability name, trigger chance, damage multiplier, effect, effect strength).
 MONSTER_ABILITIES = {
     "rift_stalker":("Rift Rend",0.22,1.45,"pierce",0.00),
@@ -453,13 +461,9 @@ def migrate_legacy_rpg_equipment():
 def now(): return datetime.now(timezone.utc)
 
 def xp_needed(level):
-    """Nonlinear progression; level 100 -> 101 is the first major XP wall."""
-    level=max(1,int(level))
-    if level<100:
-        return 250 + level*level*35
-    if level==100:
-        return 1_000_000
-    return int(1_000_000 * (1.035 ** (level-100)))
+    """XP needed for the next level: 1,500 × the player's current level."""
+    level=max(1,min(MAX_LEVEL,int(level)))
+    return level * 1_500
 
 def profile(db, uid):
     p=db.get(RPGProfile,uid)
@@ -604,18 +608,14 @@ def quest_update(db,uid,hunts=0,wins=0,kills=0,wc=0):
     return reward
 
 def _monster_bracket(level):
+    """Keep hunts close to the player's level across the full 1–200 range.
+
+    A small two-level upward allowance keeps progression rewarding without
+    exposing low-level players to endgame monsters. The five-level lower
+    allowance avoids making hunts feel stuck when monster levels are sparse.
+    """
     level=max(1,min(MAX_LEVEL,int(level)))
-    if level<=3:return 1,3
-    if level<=10:return 4,10
-    if level<=15:return 10,15
-    if level<=25:return 16,25
-    if level<=35:return 26,35
-    if level<=50:return 36,50
-    if level<=65:return 51,65
-    if level<=80:return 66,80
-    if level<=100:return 81,100
-    low=101+((level-101)//25)*25
-    return low,min(200,low+24)
+    return max(1,level-5),min(MAX_LEVEL,level+2)
 
 def monster_for(level):
     low,high=_monster_bracket(level)
