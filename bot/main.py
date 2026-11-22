@@ -899,10 +899,6 @@ class WoodsBot(commands.Bot):
                 db.commit()
         except Exception:
             log.exception("Server inventory synchronization failed")
-        try:
-            await self.heartbeat_loop()
-        except Exception:
-            log.exception("Initial WoodsClub heartbeat failed")
         log.info("Discord intents: message_content=%s members=%s guilds=%s", self.intents.message_content, self.intents.members, self.intents.guilds)
         for guild in self.guilds:
             try:
