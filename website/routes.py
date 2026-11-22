@@ -596,27 +596,18 @@ def status():
 
 @bp.get("/api/status")
 def api_status():
-    now = datetime.now(timezone.utc)
-    with SessionLocal() as db:
-        try:
+    database_ok = False
+    try:
+        with SessionLocal() as db:
             db.execute(__import__("sqlalchemy").text("SELECT 1"))
-            database_ok = True
-        except Exception:
-            database_ok = False
-        row = db.query(BotStatus).order_by(BotStatus.id.asc()).first()
-    age = None
-    if row and row.last_heartbeat:
-        heartbeat = row.last_heartbeat if row.last_heartbeat.tzinfo else row.last_heartbeat.replace(tzinfo=timezone.utc)
-        age = max(0, int((now - heartbeat).total_seconds()))
-    online = bool(row and age is not None and age <= 90)
+        database_ok = True
+    except Exception:
+        log.exception("API status database check failed")
     return jsonify({
-        "status": "operational" if online and database_ok else "degraded",
-        "bot": {"online": online, "guilds": row.guild_count if row else 0, "members": row.member_count if row else 0, "latency_ms": row.latency_ms if row else None},
+        "status": "operational" if database_ok else "degraded",
+        "website": True,
         "database": database_ok,
-        "friday_ai": bool(row and row.friday_configured),
-        "last_heartbeat": row.last_heartbeat.isoformat() if row and row.last_heartbeat else None,
     })
-
 
 @bp.route("/premium")
 def premium():
