@@ -577,32 +577,22 @@ def support():
 @bp.get("/status")
 def status():
     now = datetime.now(timezone.utc)
-    with SessionLocal() as db:
-        try:
+    database_ok = False
+    try:
+        with SessionLocal() as db:
             db.execute(__import__("sqlalchemy").text("SELECT 1"))
-            database_ok = True
-        except Exception:
-            database_ok = False
-        bot_row = db.query(BotStatus).order_by(BotStatus.id.asc()).first()
-    bot_age = None
-    if bot_row and bot_row.last_heartbeat:
-        heartbeat = bot_row.last_heartbeat
-        if heartbeat.tzinfo is None:
-            heartbeat = heartbeat.replace(tzinfo=timezone.utc)
-        bot_age = max(0, int((now - heartbeat).total_seconds()))
-    bot_online = bool(bot_row and bot_age is not None and bot_age <= 90)
+        database_ok = True
+    except Exception:
+        log.exception("Status page database check failed")
+
     services = [
-        {"name": "Discord Bot", "ok": bot_online, "detail": "Live heartbeat" if bot_online else "Heartbeat unavailable"},
         {"name": "Website", "ok": True, "detail": "Web service responding"},
         {"name": "Database", "ok": database_ok, "detail": "PostgreSQL connection" if database_ok else "Database connection failed"},
-        {"name": "FRIDAY AI", "ok": bool(bot_row and bot_row.friday_configured), "detail": "Bot AI runtime ready" if bot_row and bot_row.friday_configured else "Bot AI key not configured"},
     ]
-    overall = "operational" if all(x["ok"] for x in services) else ("degraded" if any(x["ok"] for x in services) else "outage")
+    overall = "operational" if all(x["ok"] for x in services) else "degraded"
     return render_template("status.html", **base_context(
-        services=services, bot_row=bot_row, bot_age=bot_age, overall=overall,
-        checked_at=now
+        services=services, overall=overall, checked_at=now
     ))
-
 
 @bp.get("/api/status")
 def api_status():
