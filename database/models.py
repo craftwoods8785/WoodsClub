@@ -307,18 +307,6 @@ class SupportRequest(Base):
     updated_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=now,onupdate=now)
 
 
-class BotStatus(Base):
-    __tablename__="bot_status"
-    id: Mapped[int]=mapped_column(Integer,primary_key=True,default=1)
-    status: Mapped[str]=mapped_column(String(30),default="online")
-    guild_count: Mapped[int]=mapped_column(Integer,default=0)
-    member_count: Mapped[int]=mapped_column(Integer,default=0)
-    latency_ms: Mapped[int]=mapped_column(Integer,default=0)
-    version: Mapped[str]=mapped_column(String(50),default="1.0.0")
-    last_heartbeat: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=now)
-    friday_configured: Mapped[bool]=mapped_column(Boolean,default=False)
-
-
 class AuditLog(Base):
     __tablename__="audit_logs"
     id: Mapped[int]=mapped_column(Integer,primary_key=True,autoincrement=True)
