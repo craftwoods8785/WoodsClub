@@ -97,8 +97,19 @@ class MusicCog(commands.Cog):
         self._247_file = Path(__file__).resolve().parent.parent / "data" / "music_247.json"
         self.twenty_four_seven: dict[int, int] = self._load_247_settings()
         self._restore_task: asyncio.Task | None = None
+        self._247_reconnect_tasks: dict[int, asyncio.Task] = {}
+        self._247_reconnect_locks: dict[int, asyncio.Lock] = defaultdict(asyncio.Lock)
+        self._247_monitor_task: asyncio.Task | None = None
         self.track_watchdogs: dict[int, asyncio.Task] = {}
         self._node_recovery: dict[int, dict] = {}
+
+    def cog_unload(self) -> None:
+        for task in list(self._247_reconnect_tasks.values()):
+            task.cancel()
+        self._247_reconnect_tasks.clear()
+        for task in (self._restore_task, self._247_monitor_task):
+            if task and not task.done():
+                task.cancel()
 
     def _load_247_settings(self) -> dict[int, int]:
         try:
@@ -342,11 +353,142 @@ class MusicCog(commands.Cog):
             raise wavelink.LavalinkLoadException("All configured music search sources failed.")
         return []
 
+    def _schedule_247_reconnect(self, guild_id: int, reason: str) -> None:
+        current = self._247_reconnect_tasks.get(guild_id)
+        if current and not current.done():
+            return
+        task = asyncio.create_task(
+            self._ensure_247_connection(guild_id, reason),
+            name=f"woodsclub-247-reconnect-{guild_id}",
+        )
+        self._247_reconnect_tasks[guild_id] = task
+
+        def _clear(done: asyncio.Task, *, gid: int = guild_id) -> None:
+            if self._247_reconnect_tasks.get(gid) is done:
+                self._247_reconnect_tasks.pop(gid, None)
+            if not done.cancelled():
+                try:
+                    done.result()
+                except Exception:
+                    log.exception("24/7 reconnect task crashed guild=%s", gid)
+
+        task.add_done_callback(_clear)
+
+    async def _ensure_247_connection(self, guild_id: int, reason: str = "verification") -> bool:
+        async with self._247_reconnect_locks[guild_id]:
+            channel_id = self.twenty_four_seven.get(guild_id)
+            if not channel_id:
+                return False
+            guild = self.bot.get_guild(guild_id)
+            if guild is None:
+                log.warning("24/7 reconnect skipped: guild is not cached guild=%s", guild_id)
+                return False
+
+            for attempt in range(1, 6):
+                try:
+                    channel = guild.get_channel(channel_id)
+                    if channel is None:
+                        channel = await self.bot.fetch_channel(channel_id)
+                    if not isinstance(channel, (discord.VoiceChannel, discord.StageChannel)):
+                        log.error("Saved 24/7 channel is unavailable or not a voice channel guild=%s channel=%s", guild_id, channel_id)
+                        return False
+
+                    player = self.get_player(guild)
+                    me = guild.me or await guild.fetch_member(self.bot.user.id)
+                    voice_channel = me.voice.channel if me.voice else None
+                    player_ok = bool(player and player.connected and player.channel and player.channel.id == channel_id)
+                    voice_ok = bool(voice_channel and voice_channel.id == channel_id)
+
+                    if player_ok and voice_ok:
+                        if isinstance(channel, discord.StageChannel) and me.voice and me.voice.suppress:
+                            try:
+                                await me.edit(suppress=False)
+                                log.info("Requested Stage speaker status guild=%s channel=%s", guild_id, channel_id)
+                            except discord.Forbidden:
+                                log.warning("Connected to Stage Channel as audience; Mute Members / Stage moderator permission is needed to unsuppress guild=%s", guild_id)
+                        log.info("Verified 24/7 voice connection guild=%s channel=%s reason=%s", guild_id, channel_id, reason)
+                        return True
+
+                    if player is not None:
+                        log.warning(
+                            "Discarding stale 24/7 voice player guild=%s expected_channel=%s player_connected=%s player_channel=%s discord_channel=%s",
+                            guild_id, channel_id, bool(player.connected),
+                            getattr(getattr(player, "channel", None), "id", None),
+                            getattr(voice_channel, "id", None),
+                        )
+                        try:
+                            await player.disconnect(force=True)
+                        except TypeError:
+                            await player.disconnect()
+                        except Exception:
+                            log.exception("Could not clear stale voice player guild=%s", guild_id)
+
+                    log.info("24/7 voice reconnect attempt %s/5 guild=%s channel=%s reason=%s", attempt, guild_id, channel_id, reason)
+                    player = await channel.connect(cls=wavelink.Player, self_deaf=True, timeout=60)
+
+                    # Discord's voice-state cache can update shortly after connect() returns.
+                    me = guild.me or await guild.fetch_member(self.bot.user.id)
+                    for _ in range(8):
+                        voice_channel = me.voice.channel if me.voice else None
+                        if player.connected and player.channel and player.channel.id == channel_id and voice_channel and voice_channel.id == channel_id:
+                            break
+                        await asyncio.sleep(1)
+                        me = guild.me or await guild.fetch_member(self.bot.user.id)
+
+                    voice_channel = me.voice.channel if me.voice else None
+                    verified = bool(
+                        self.get_player(guild) is player and player.connected
+                        and player.channel and player.channel.id == channel_id
+                        and voice_channel and voice_channel.id == channel_id
+                    )
+                    if not verified:
+                        raise RuntimeError("Discord voice state did not confirm the expected channel after connect()")
+
+                    if isinstance(channel, discord.StageChannel) and me.voice and me.voice.suppress:
+                        try:
+                            await me.edit(suppress=False)
+                            await asyncio.sleep(1)
+                            me = guild.me or await guild.fetch_member(self.bot.user.id)
+                            if me.voice and me.voice.suppress:
+                                log.warning("Joined Stage Channel but remains suppressed as audience guild=%s channel=%s", guild_id, channel_id)
+                            else:
+                                log.info("Unsuppressed WoodsClub as a Stage speaker guild=%s channel=%s", guild_id, channel_id)
+                        except discord.Forbidden:
+                            log.warning("Joined Stage Channel as audience; grant Mute Members / Stage moderator permission guild=%s", guild_id)
+
+                    log.info("Verified 24/7 voice connection guild=%s channel=%s", guild_id, channel_id)
+                    return True
+                except asyncio.CancelledError:
+                    raise
+                except Exception:
+                    log.exception("24/7 reconnect attempt %s/5 failed guild=%s channel=%s", attempt, guild_id, channel_id)
+                    if attempt < 5:
+                        await asyncio.sleep(min(5 * (2 ** (attempt - 1)), 30))
+
+            log.error("24/7 voice connection could not be restored after 5 attempts guild=%s channel=%s; periodic monitor will retry", guild_id, channel_id)
+            return False
+
+    async def _monitor_247_connections(self) -> None:
+        await self.bot.wait_until_ready()
+        while not self.bot.is_closed():
+            for guild_id, channel_id in list(self.twenty_four_seven.items()):
+                current = self._247_reconnect_tasks.get(guild_id)
+                if current and not current.done():
+                    continue
+                guild = self.bot.get_guild(guild_id)
+                player = self.get_player(guild) if guild else None
+                me = guild.me if guild else None
+                voice_channel = me.voice.channel if me and me.voice else None
+                if not (
+                    player and player.connected and player.channel
+                    and player.channel.id == channel_id
+                    and voice_channel and voice_channel.id == channel_id
+                ):
+                    self._schedule_247_reconnect(guild_id, "periodic voice-state check")
+            await asyncio.sleep(30)
+
     async def _restore_247_connections(self) -> None:
         await self.bot.wait_until_ready()
-
-        # WoodsClub's always-on Stage Channel. Resolve its guild from the channel
-        # itself so this works without hard-coding a server ID.
         fixed_stage_channel_id = 1571004588545544192
         try:
             fixed_channel = self.bot.get_channel(fixed_stage_channel_id)
@@ -373,38 +515,40 @@ class MusicCog(commands.Cog):
         except Exception:
             log.exception("Could not resolve configured always-on Stage Channel %s", fixed_stage_channel_id)
 
-        for guild_id, channel_id in list(self.twenty_four_seven.items()):
-            guild = self.bot.get_guild(guild_id)
-            if not guild:
-                log.warning("Cannot restore 24/7 voice connection: guild is not cached guild=%s", guild_id)
-                continue
-            for attempt in range(1, 4):
-                if self.get_player(guild):
-                    break
-                try:
-                    channel = guild.get_channel(channel_id)
-                    if channel is None:
-                        channel = await self.bot.fetch_channel(channel_id)
-                    if not isinstance(channel, (discord.VoiceChannel, discord.StageChannel)):
-                        log.warning("Saved 24/7 channel is unavailable guild=%s channel=%s", guild_id, channel_id)
-                        break
-                    player = await channel.connect(cls=wavelink.Player, self_deaf=True, timeout=60)
-                    if isinstance(channel, discord.StageChannel):
-                        try:
-                            me = guild.me or await guild.fetch_member(self.bot.user.id)
-                            if me.voice and me.voice.suppress:
-                                await me.edit(suppress=False)
-                                log.info("Unsuppressed WoodsClub as a Stage speaker guild=%s channel=%s", guild_id, channel_id)
-                        except discord.Forbidden:
-                            log.warning("Connected to Stage Channel but could not become a speaker; grant Mute Members / Stage moderator permission guild=%s", guild_id)
-                        except Exception:
-                            log.exception("Could not update Stage speaker state guild=%s channel=%s", guild_id, channel_id)
-                    log.info("Restored 24/7 voice connection guild=%s channel=%s", guild_id, channel_id)
-                    break
-                except Exception:
-                    log.exception("24/7 reconnect attempt %s/3 failed guild=%s", attempt, guild_id)
-                    if attempt < 3:
-                        await asyncio.sleep(5 * attempt)
+        for guild_id in list(self.twenty_four_seven):
+            self._schedule_247_reconnect(guild_id, "startup/Lavalink node ready")
+
+        if not self._247_monitor_task or self._247_monitor_task.done():
+            self._247_monitor_task = asyncio.create_task(
+                self._monitor_247_connections(), name="woodsclub-247-voice-monitor"
+            )
+
+    @commands.Cog.listener()
+    async def on_voice_state_update(
+        self,
+        member: discord.Member,
+        before: discord.VoiceState,
+        after: discord.VoiceState,
+    ) -> None:
+        if not self.bot.user or member.id != self.bot.user.id:
+            return
+        guild_id = member.guild.id
+        expected_channel_id = self.twenty_four_seven.get(guild_id)
+        if not expected_channel_id:
+            return
+
+        after_channel_id = after.channel.id if after.channel else None
+        before_channel_id = before.channel.id if before.channel else None
+        if after_channel_id == expected_channel_id:
+            if isinstance(after.channel, discord.StageChannel) and after.suppress:
+                self._schedule_247_reconnect(guild_id, "Stage speaker state changed to suppressed")
+            return
+
+        log.warning(
+            "Discord voice-state change detected for 24/7 bot connection guild=%s expected_channel=%s before=%s after=%s",
+            guild_id, expected_channel_id, before_channel_id, after_channel_id
+        )
+        self._schedule_247_reconnect(guild_id, "Discord voice-state disconnect/move event")
 
     @commands.Cog.listener()
     async def on_wavelink_node_disconnected(self, payload: wavelink.NodeDisconnectedEventPayload):
@@ -476,6 +620,10 @@ class MusicCog(commands.Cog):
         if not self._restore_task or self._restore_task.done():
             self._restore_task = asyncio.create_task(
                 self._restore_247_connections(), name="woodsclub-restore-247"
+            )
+        if not self._247_monitor_task or self._247_monitor_task.done():
+            self._247_monitor_task = asyncio.create_task(
+                self._monitor_247_connections(), name="woodsclub-247-voice-monitor"
             )
 
     @commands.Cog.listener()
