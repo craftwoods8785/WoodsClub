@@ -1,4 +1,4 @@
-import asyncio, io, logging, random, re, os, math, secrets
+import asyncio, io, logging, random, re, os, secrets
 from collections import defaultdict, deque
 from datetime import datetime, timezone, timedelta
 import discord
@@ -22,7 +22,6 @@ WOODSCLUB_DOCS = WOODSCLUB_WEB + "/docs"
 WOODSCLUB_SUPPORT = WOODSCLUB_WEB + "/support"
 WOODSCLUB_STATUS = WOODSCLUB_WEB + "/status"
 WOODSCLUB_SETUP = WOODSCLUB_WEB + "/setup"
-WOODSCLUB_VERSION = os.getenv("WOODSCLUB_VERSION", "Release")
 
 
 def setup_embed(guild):
@@ -834,7 +833,6 @@ class WoodsBot(commands.Bot):
         ticket_call_loop.start()
         giveaway_loop.start()
         poll_loop.start()
-        self.heartbeat_loop.start()
         self.leaderboard_identity_loop.start()
 
         # Re-register active giveaway buttons after a bot restart.
@@ -1307,37 +1305,6 @@ class WoodsBot(commands.Bot):
     async def before_custom_command_premium_loop(self):
         await self.wait_until_ready()
 
-
-    @tasks.loop(seconds=30)
-    async def heartbeat_loop(self):
-        try:
-            guild_count = len(self.guilds)
-            member_count = sum(int(g.member_count or 0) for g in self.guilds)
-            latency = self.latency
-            latency_ms = max(0, int(round(latency * 1000))) if self.ws and math.isfinite(latency) else 0
-
-            def _write_heartbeat():
-                with SessionLocal() as db:
-                    row = db.get(BotStatus, 1)
-                    if not row:
-                        row = BotStatus(id=1)
-                        db.add(row)
-                    row.status = "online"
-                    row.guild_count = guild_count
-                    row.member_count = member_count
-                    row.latency_ms = latency_ms
-                    row.version = WOODSCLUB_VERSION
-                    row.friday_configured = bool(GROQ_API_KEY)
-                    row.last_heartbeat = datetime.now(timezone.utc)
-                    db.commit()
-
-            await asyncio.to_thread(_write_heartbeat)
-        except Exception:
-            log.exception("WoodsClub heartbeat update failed")
-
-    @heartbeat_loop.before_loop
-    async def before_heartbeat_loop(self):
-        await self.wait_until_ready()
 
     @tasks.loop(seconds=30)
     async def reminder_loop(self):
