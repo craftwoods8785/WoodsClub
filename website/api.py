@@ -152,6 +152,6 @@ def leaderboard():
 def status():
     return jsonify(
         status="online",
-        website="https://woodsclub.onrender.com",
+        website="https://woodsclub-ugtl.onrender.com",
         discord="https://discord.gg/mXhtdxzkJ8",
     )
