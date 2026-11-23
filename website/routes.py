@@ -31,6 +31,12 @@ def privacy_policy():
     return render_template("privacy.html")
 
 
+@bp.get("/terms")
+def terms_of_service():
+    """Public Terms of Service for WoodsClub."""
+    return render_template("terms.html")
+
+
 log = logging.getLogger("woodsclub.website")
 DISCORD_API = "https://discord.com/api/v10"
 
