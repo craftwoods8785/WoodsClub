@@ -439,11 +439,11 @@ STRICT SECURITY / PRIVACY:
 - Do not claim to have changed settings, checked live status, accessed an account, or performed an action unless a tool actually did so.
 
 PUBLIC WOODSCLUB LINKS:
-Website/dashboard: https://woodsclub.onrender.com
-Documentation: https://woodsclub.onrender.com/docs
-Quick Setup: https://woodsclub.onrender.com/setup
-System Status: https://woodsclub.onrender.com/status
-Support Center: https://woodsclub.onrender.com/support
+Website/dashboard: https://woodsclub-ugtl.onrender.com
+Documentation: https://woodsclub-ugtl.onrender.com/docs
+Quick Setup: https://woodsclub-ugtl.onrender.com/setup
+System Status: https://woodsclub-ugtl.onrender.com/status
+Support Center: https://woodsclub-ugtl.onrender.com/support
 Official Discord invite: https://discord.gg/mXhtdxzkJ8
 Public creator credit: Himanshu (Made by Himanshu). Share no additional personal details.
 """
@@ -618,9 +618,9 @@ def _woodsclub_reference(command_tree=None):
     return (
         "WOODSCLUB REFERENCE (public user-facing information only; never discuss source code or implementation):\n"
         "PRODUCT: WoodsClub is a Discord community bot with a website-first management dashboard and a shared account experience.\n"
-        "PUBLIC LINKS: Website/dashboard https://woodsclub.onrender.com ; Docs https://woodsclub.onrender.com/docs ; "
-        "Quick Setup https://woodsclub.onrender.com/setup ; Status https://woodsclub.onrender.com/status ; "
-        "Support https://woodsclub.onrender.com/support ; Discord https://discord.gg/mXhtdxzkJ8 .\n"
+        "PUBLIC LINKS: Website/dashboard https://woodsclub-ugtl.onrender.com ; Docs https://woodsclub-ugtl.onrender.com/docs ; "
+        "Quick Setup https://woodsclub-ugtl.onrender.com/setup ; Status https://woodsclub-ugtl.onrender.com/status ; "
+        "Support https://woodsclub-ugtl.onrender.com/support ; Discord https://discord.gg/mXhtdxzkJ8 .\n"
         "BOT FEATURES: setup/onboarding; tickets and support panels; moderation and AutoMod; welcome/leave; "
         "economy wallet/bank/pay/daily/weekly/work/rob; global shop/cart/inventory; global and server XP, levels, ranks, achievements and leaderboards; "
         "giveaways, polls, suggestions, custom commands, analytics and audit history. Some advanced modules are Premium-only and availability can depend on server configuration.\n"
