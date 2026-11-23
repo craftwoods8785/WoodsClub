@@ -23,11 +23,11 @@ WoodsClub is a luxury Discord community platform combining a powerful Discord bo
 
 ## 🔗 Public pages
 
-- Website: https://woodsclub.onrender.com
-- Documentation: https://woodsclub.onrender.com/docs
-- Quick Setup: https://woodsclub.onrender.com/setup
-- System Status: https://woodsclub.onrender.com/status
-- Support Center: https://woodsclub.onrender.com/support
+- Website: https://woodsclub-ugtl.onrender.com
+- Documentation: https://woodsclub-ugtl.onrender.com/docs
+- Quick Setup: https://woodsclub-ugtl.onrender.com/setup
+- System Status: https://woodsclub-ugtl.onrender.com/status
+- Support Center: https://woodsclub-ugtl.onrender.com/support
 - Official Discord: https://discord.gg/mXhtdxzkJ8
 
 ## 🧭 First-time setup
@@ -142,7 +142,7 @@ Discord OAuth is completed in the system browser. WoodsClub uses a short-lived o
 
 Register this redirect in the Discord Developer Portal:
 
-`https://woodsclub.onrender.com/api/v1/mobile/auth/callback`
+`https://woodsclub-ugtl.onrender.com/api/v1/mobile/auth/callback`
 
 ### Mobile notifications
 The app registers its Firebase Cloud Messaging device token with the WoodsClub API. The owner panel provides separate **All**, **Premium**, and **Free** notification audiences plus an in-app Notification Center.
