@@ -17,7 +17,7 @@ logging.getLogger("httpcore").setLevel(logging.WARNING)
 logging.getLogger("woodsclub.friday").setLevel(logging.WARNING)
 log=logging.getLogger("woodsclub")
 PHASE1_XP_COOLDOWN=60
-WOODSCLUB_WEB = "https://woodsclub.onrender.com"
+WOODSCLUB_WEB = "https://woodsclub-ugtl.onrender.com"
 WOODSCLUB_DOCS = WOODSCLUB_WEB + "/docs"
 WOODSCLUB_SUPPORT = WOODSCLUB_WEB + "/support"
 WOODSCLUB_STATUS = WOODSCLUB_WEB + "/status"
@@ -2908,7 +2908,7 @@ async def giveaway_reroll(interaction, giveaway_id: int):
 
 
 DEFAULT_TICKET_FOOTER = "WoodsClub • Made by Himanshu • discord.gg/mXhtdxzkJ8"
-TICKET_PREMIUM_URL = "https://woodsclub.onrender.com/premium"
+TICKET_PREMIUM_URL = "https://woodsclub-ugtl.onrender.com/premium"
 
 
 def _ticket_is_premium(user_id):
