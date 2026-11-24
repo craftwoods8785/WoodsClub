@@ -293,6 +293,46 @@ EQUIPMENT = {
     "phoenix_sovereign":("🔥","Phoenix Sovereign","pet",175,480,330,160,"Sovereign Rebirth • +20% HP"),
     "infinity_wyrmling":("🐉","Infinity Wyrmling","pet",200,650,450,210,"Infinity Bond • +25% ATK"),
 }
+# Short lore shown in the equipment catalogue and full shop item description.
+EQUIPMENT_DESCRIPTIONS = {
+    "rust_sword":"A worn starter blade. Reliable for learning the basics of combat.",
+    "iron_blade":"A balanced iron weapon with a sturdier edge and improved striking power.",
+    "flame_katana":"A heated katana that channels fire into fast, aggressive attacks.",
+    "shadow_blade":"A lightweight blade built for swift strikes and agile hunters.",
+    "frost_reaver":"A cold-forged weapon that weakens foes and reinforces its wielder.",
+    "dragon_slayer":"A heavy dragon-forged sword made to bring down powerful beasts.",
+    "void_edge":"A weapon infused with void energy, designed for devastating endgame hunts.",
+    "astral_edge":"A star-tempered blade that focuses astral power into precise, brutal strikes.",
+    "abyssal_greatsword":"A massive abyss-forged sword that tears through heavily defended enemies.",
+    "worldsplitter":"A legendary cleaver carrying enough force to split the battlefield.",
+    "godfall_blade":"A divine weapon forged to challenge the strongest creatures.",
+    "infinity_reaver":"An ultimate blade whose boundless power makes it a pinnacle weapon.",
+    "leather_armor":"Light leather protection for new adventurers who value mobility.",
+    "iron_armor":"Solid iron plating that offers dependable protection in early hunts.",
+    "flame_armor":"Heat-resistant armor that surrounds its wearer with a protective flame.",
+    "shadow_armor":"Dark, flexible armor made for hunters who rely on speed and evasion.",
+    "frost_armor":"Frostbound plating that hardens the wearer against incoming attacks.",
+    "dragon_armor":"Dragon-scale protection with exceptional vitality for dangerous hunts.",
+    "astral_plate":"Astral-forged armor that channels stellar energy into strong defenses.",
+    "abyssal_carapace":"A dense abyssal shell built to withstand punishing monster attacks.",
+    "worldroot_armor":"Living armor grown from ancient worldroots, restoring immense vitality.",
+    "godforged_aegis":"A divine defensive suit forged to endure the blows of godlike enemies.",
+    "infinity_regalia":"The ultimate level-200 regalia, infused with an inexhaustible defensive force.",
+    "sovereign_armor":"Prestige armor for wealthy collectors, granting immense vitality and attack power.",
+    "eternity_armor":"An elite prestige set whose eternal core greatly amplifies health and damage.",
+    "transcendent_armor":"The rarest prestige armor, surpassing Infinity-tier protection and offensive power.",
+}
+
+def _equipment_description(key):
+    item=EQUIPMENT[key]
+    requirement=f"Requires RPG level {item[3]}" if item[3]>0 else "No level requirement"
+    return (
+        f"{EQUIPMENT_DESCRIPTIONS.get(key, 'A unique piece of WoodsClub RPG equipment.')} "
+        f"Requirement: {requirement}. "
+        f"Stats: +{item[4]} ATK, +{item[5]} DEF, +{item[6]} SPD. "
+        f"Ability: {item[7]}."
+    )
+
 RECIPES = {
     "rust_sword":(1,250,{"wolf_fang":4}),
     "iron_blade":(5,600,{"wolf_fang":8,"ember_shard":3}),
@@ -410,7 +450,7 @@ def _rpg_store_metadata(key):
     x=EQUIPMENT[key]
     return {
         "rpg_key":key,"slot":x[2],"required_level":0 if key in ("sovereign_armor","eternity_armor","transcendent_armor") else x[3],"attack":x[4],
-        "defense":x[5],"speed":x[6],"ability":x[7],
+        "defense":x[5],"speed":x[6],"ability":x[7],"description":_equipment_description(key),
         "rarity":("Prestige" if key in ("sovereign_armor","eternity_armor","transcendent_armor") else "Common" if x[3]<=5 else "Uncommon" if x[3]<=15 else "Rare" if x[3]<=30 else "Epic" if x[3]<=40 else "Legendary" if x[3]<=100 else "Mythic" if x[3]<=150 else "Divine"),
 
     }
@@ -421,17 +461,15 @@ def ensure_rpg_store():
         for key,x in EQUIPMENT.items():
             row=db.query(ShopItem).filter_by(name=x[1]).first()
             if not row:
-                requirement=f"Requires RPG level {x[3]}." if x[3]>0 else "No level requirement."
-                row=ShopItem(name=x[1],description=f"{x[7]} • {requirement}",price=RPG_STORE_PRICES.get(x[1],1000),stock=-1,category=x[2],metadata_json=_rpg_store_metadata(key))
+                row=ShopItem(name=x[1],description=_equipment_description(key),price=RPG_STORE_PRICES.get(x[1],1000),stock=-1,category=x[2],metadata_json=_rpg_store_metadata(key))
                 db.add(row)
             else:
                 meta=dict(row.metadata_json or {});meta.update(_rpg_store_metadata(key))
                 row.metadata_json=meta;row.category=x[2]
                 row.price=RPG_STORE_PRICES.get(x[1],row.price)
-                if key in ("sovereign_armor","eternity_armor","transcendent_armor"):
-                    row.description=f"{x[7]} • No level requirement."
-                elif not row.description:
-                    row.description=f"{x[7]} • Requires RPG level {x[3]}."
+                # Refresh descriptions for every existing RPG weapon and armor too.
+                if x[2] in ("weapon","armor"):
+                    row.description=_equipment_description(key)
         for emoji,name,description,price,restore in RPG_STORE_FOOD:
             row=db.query(ShopItem).filter_by(name=name).first()
             if not row:
@@ -1029,7 +1067,8 @@ async def rpg_equipment(i):
     for key,v in EQUIPMENT.items():
         price=RPG_STORE_PRICES.get(v[1],0)
         requirement="No level requirement" if v[3]==0 else f"Lv {v[3]} required"
-        groups.setdefault(v[2],[]).append(f"{v[0]} **{v[1]}** • {requirement} • {price:,} WC\n+{v[4]} ATK • +{v[5]} DEF • +{v[6]} SPD\n✨ {v[7]} • 🛒 /shop")
+        detail=_equipment_description(key) if v[2] in ("weapon","armor") else f"+{v[4]} ATK • +{v[5]} DEF • +{v[6]} SPD • {v[7]}"
+        groups.setdefault(v[2],[]).append(f"{v[0]} **{v[1]}** • {requirement} • {price:,} WC\n{detail} • 🛒 /shop")
     e=discord.Embed(title="⚔️ WoodsClub RPG Equipment & Pets",description="Every weapon, armor, accessory and pet must be purchased from the global store before it can be equipped.",color=0xE8C98F)
     for slot,title in (("weapon","⚔️ Weapons"),("armor","🛡️ Armor"),("accessory","💍 Accessories"),("pet","🐾 Pets")):
         items=groups.get(slot,[])
