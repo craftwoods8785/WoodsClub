@@ -1072,9 +1072,10 @@ async def rpg_equipment(i):
     e=discord.Embed(title="⚔️ WoodsClub RPG Equipment & Pets",description="Every weapon, armor, accessory and pet must be purchased from the global store before it can be equipped.",color=0xE8C98F)
     for slot,title in (("weapon","⚔️ Weapons"),("armor","🛡️ Armor"),("accessory","💍 Accessories"),("pet","🐾 Pets")):
         items=groups.get(slot,[])
-        for offset in range(0,len(items),5):
-            suffix=f" • {offset//5+1}" if len(items)>5 else ""
-            e.add_field(name=title+suffix,value="\n\n".join(items[offset:offset+5]),inline=False)
+        page_size=3 if slot in ("weapon","armor") else 5
+        for offset in range(0,len(items),page_size):
+            suffix=f" • {offset//page_size+1}" if len(items)>page_size else ""
+            e.add_field(name=title+suffix,value="\n\n".join(items[offset:offset+page_size]),inline=False)
     e.set_footer(text="WoodsClub RPG • Buy first with /shop, then use /rpg equip")
     await i.followup.send(embed=e,ephemeral=True)
 
