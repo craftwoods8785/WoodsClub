@@ -428,6 +428,48 @@ class MusicCog(commands.Cog):
 
         task.add_done_callback(_clear)
 
+    async def _clear_stale_247_voice_session(self, guild: discord.Guild, channel_id: int) -> None:
+        """Fully release an old Discord voice session before starting a new handshake.
+
+        Stage channels can deliver the old session's voice-state disconnect after a
+        reconnect has already started. Starting channel.connect() during that window
+        can leave discord.py waiting forever for the new voice-state/server handshake.
+        """
+        me = guild.me or await guild.fetch_member(self.bot.user.id)
+        voice_channel = me.voice.channel if me.voice else None
+        voice_client = guild.voice_client
+
+        if voice_client is not None:
+            try:
+                await voice_client.disconnect(force=True)
+            except TypeError:
+                await voice_client.disconnect()
+            except Exception:
+                log.warning(
+                    "Could not disconnect stale Discord voice client guild=%s channel=%s",
+                    guild.id, channel_id, exc_info=True,
+                )
+        elif voice_channel is not None:
+            # A cached Discord voice state without a usable Wavelink player is
+            # still a live gateway session. Explicitly request its release.
+            await guild.change_voice_state(channel=None)
+
+        # Do not begin a second Stage voice handshake until Discord has processed
+        # the previous session's disconnect event.
+        for _ in range(20):
+            me = guild.me or await guild.fetch_member(self.bot.user.id)
+            voice_channel = me.voice.channel if me.voice else None
+            if guild.voice_client is None and voice_channel is None:
+                break
+            await asyncio.sleep(0.5)
+        else:
+            raise RuntimeError(
+                "Discord has not released the previous voice session; refusing to overlap Stage voice handshakes."
+            )
+
+        # Let the gateway/voice-server teardown settle before channel.connect().
+        await asyncio.sleep(1.0)
+
     async def _ensure_247_connection(self, guild_id: int, reason: str = "verification") -> bool:
         async with self._voice_connection_locks[guild_id]:
             channel_id = self.twenty_four_seven.get(guild_id)
@@ -439,6 +481,7 @@ class MusicCog(commands.Cog):
                 return False
 
             for attempt in range(1, 6):
+                player = None
                 try:
                     channel = guild.get_channel(channel_id)
                     if channel is None:
@@ -463,30 +506,35 @@ class MusicCog(commands.Cog):
                         log.info("Verified 24/7 voice connection guild=%s channel=%s reason=%s", guild_id, channel_id, reason)
                         return True
 
-                    if player is not None:
-                        log.warning(
-                            "Discarding stale 24/7 voice player guild=%s expected_channel=%s player_connected=%s player_channel=%s discord_channel=%s",
-                            guild_id, channel_id, bool(player.connected),
-                            getattr(getattr(player, "channel", None), "id", None),
-                            getattr(voice_channel, "id", None),
-                        )
-                        try:
-                            await player.disconnect(force=True)
-                        except TypeError:
-                            await player.disconnect()
-                        except Exception:
-                            log.exception("Could not clear stale voice player guild=%s", guild_id)
+                    log.warning(
+                        "Preparing clean 24/7 voice reconnect guild=%s channel=%s attempt=%s "
+                        "player_exists=%s player_connected=%s player_channel=%s discord_channel=%s",
+                        guild_id, channel_id, attempt, player is not None,
+                        bool(player and player.connected),
+                        getattr(getattr(player, "channel", None), "id", None),
+                        getattr(voice_channel, "id", None),
+                    )
+                    await self._clear_stale_247_voice_session(guild, channel_id)
 
-                    log.info("24/7 voice reconnect attempt %s/5 guild=%s channel=%s reason=%s", attempt, guild_id, channel_id, reason)
-                    player = await channel.connect(cls=wavelink.Player, self_deaf=True, timeout=60)
+                    log.info(
+                        "24/7 voice reconnect attempt %s/5 guild=%s channel=%s reason=%s",
+                        attempt, guild_id, channel_id, reason,
+                    )
+                    player = await channel.connect(
+                        cls=wavelink.Player, self_deaf=True, self_mute=False, timeout=60
+                    )
 
-                    # Discord's voice-state cache can update shortly after connect() returns.
+                    # Discord's voice-state cache can update shortly after connect().
                     me = guild.me or await guild.fetch_member(self.bot.user.id)
-                    for _ in range(8):
+                    for _ in range(20):
                         voice_channel = me.voice.channel if me.voice else None
-                        if player.connected and player.channel and player.channel.id == channel_id and voice_channel and voice_channel.id == channel_id:
+                        if (
+                            self.get_player(guild) is player and player.connected
+                            and player.channel and player.channel.id == channel_id
+                            and voice_channel and voice_channel.id == channel_id
+                        ):
                             break
-                        await asyncio.sleep(1)
+                        await asyncio.sleep(0.5)
                         me = guild.me or await guild.fetch_member(self.bot.user.id)
 
                     voice_channel = me.voice.channel if me.voice else None
@@ -496,7 +544,9 @@ class MusicCog(commands.Cog):
                         and voice_channel and voice_channel.id == channel_id
                     )
                     if not verified:
-                        raise RuntimeError("Discord voice state did not confirm the expected channel after connect()")
+                        raise RuntimeError(
+                            "Discord did not confirm the new Stage voice session in the expected channel."
+                        )
 
                     if isinstance(channel, discord.StageChannel) and me.voice and me.voice.suppress:
                         try:
@@ -504,22 +554,43 @@ class MusicCog(commands.Cog):
                             await asyncio.sleep(1)
                             me = guild.me or await guild.fetch_member(self.bot.user.id)
                             if me.voice and me.voice.suppress:
-                                log.warning("Joined Stage Channel but remains suppressed as audience guild=%s channel=%s", guild_id, channel_id)
+                                log.warning(
+                                    "Connected to Stage Channel as audience; grant Mute Members / Stage moderator permission to become a speaker guild=%s",
+                                    guild_id,
+                                )
                             else:
                                 log.info("Unsuppressed WoodsClub as a Stage speaker guild=%s channel=%s", guild_id, channel_id)
                         except discord.Forbidden:
-                            log.warning("Joined Stage Channel as audience; grant Mute Members / Stage moderator permission guild=%s", guild_id)
+                            log.warning(
+                                "Connected to Stage Channel as audience; grant Mute Members / Stage moderator permission guild=%s",
+                                guild_id,
+                            )
 
                     log.info("Verified 24/7 voice connection guild=%s channel=%s", guild_id, channel_id)
                     return True
                 except asyncio.CancelledError:
                     raise
                 except Exception:
-                    log.exception("24/7 reconnect attempt %s/5 failed guild=%s channel=%s", attempt, guild_id, channel_id)
+                    log.exception(
+                        "24/7 reconnect attempt %s/5 failed guild=%s channel=%s",
+                        attempt, guild_id, channel_id,
+                    )
+                    # If connect() failed part-way through, release its partial
+                    # VoiceClient before the next attempt to avoid overlapping sessions.
+                    try:
+                        await self._clear_stale_247_voice_session(guild, channel_id)
+                    except Exception:
+                        log.warning(
+                            "Could not fully clear failed 24/7 voice attempt guild=%s channel=%s",
+                            guild_id, channel_id, exc_info=True,
+                        )
                     if attempt < 5:
                         await asyncio.sleep(min(5 * (2 ** (attempt - 1)), 30))
 
-            log.error("24/7 voice connection could not be restored after 5 attempts guild=%s channel=%s; periodic monitor will retry", guild_id, channel_id)
+            log.error(
+                "24/7 voice connection could not be restored after 5 attempts guild=%s channel=%s; periodic monitor will retry",
+                guild_id, channel_id,
+            )
             return False
 
     async def _monitor_247_connections(self) -> None:
@@ -596,6 +667,14 @@ class MusicCog(commands.Cog):
         if after_channel_id == expected_channel_id:
             if isinstance(after.channel, discord.StageChannel) and after.suppress:
                 self._schedule_247_reconnect(guild_id, "Stage speaker state changed to suppressed")
+            return
+
+        reconnect_task = self._247_reconnect_tasks.get(guild_id)
+        if reconnect_task and not reconnect_task.done():
+            log.debug(
+                "Voice-state update received during managed 24/7 reconnect guild=%s before=%s after=%s",
+                guild_id, before_channel_id, after_channel_id,
+            )
             return
 
         log.warning(
