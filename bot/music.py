@@ -174,6 +174,13 @@ class MusicCog(commands.Cog):
                 and voice_channel and voice_channel.id == channel.id
             )
             if player_ok:
+                if isinstance(channel, discord.StageChannel) and me.voice and me.voice.suppress:
+                    try:
+                        await me.edit(suppress=False)
+                        log.info("Requested Stage speaker status for music playback guild=%s channel=%s", guild_id, channel.id)
+                    except discord.Forbidden as exc:
+                        log.error("Cannot unsuppress WoodsClub in Stage Channel; grant Mute Members / Stage moderator permission guild=%s channel=%s", guild_id, channel.id)
+                        raise RuntimeError("I'm connected to the Stage as an audience member, so I cannot play audio. Give WoodsClub the **Mute Members** permission (or make it a Stage moderator), then try /play again.") from exc
                 return player
 
             if player is not None:
@@ -197,6 +204,21 @@ class MusicCog(commands.Cog):
                 except Exception:
                     log.debug("Cleanup after incomplete voice connection failed guild=%s", guild_id, exc_info=True)
                 raise RuntimeError("Discord did not complete the voice connection. Please try /play again in a few seconds.")
+
+            # Stage channels admit bots as suppressed audience members by default.
+            # They can join successfully and Lavalink can accept a track, but no
+            # audio is audible until the bot is an unsuppressed speaker.
+            if isinstance(channel, discord.StageChannel) and me.voice and me.voice.suppress:
+                try:
+                    await me.edit(suppress=False)
+                    log.info("Requested Stage speaker status for music playback guild=%s channel=%s", guild_id, channel.id)
+                except discord.Forbidden as exc:
+                    log.error("Cannot unsuppress WoodsClub in Stage Channel; grant Mute Members / Stage moderator permission guild=%s channel=%s", guild_id, channel.id)
+                    try:
+                        await player.disconnect(force=True)
+                    except Exception:
+                        log.debug("Could not disconnect suppressed Stage player guild=%s", guild_id, exc_info=True)
+                    raise RuntimeError("I'm connected to the Stage as an audience member, so I cannot play audio. Give WoodsClub the **Mute Members** permission (or make it a Stage moderator), then try /play again.") from exc
             return player
 
     async def _require_player(self, interaction: discord.Interaction) -> wavelink.Player:
