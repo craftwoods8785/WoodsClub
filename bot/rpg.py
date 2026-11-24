@@ -278,6 +278,10 @@ EQUIPMENT = {
     "worldroot_armor":("🌳","Worldroot Armor","armor",150,0,1180,48,"Living Armor • +22% HP"),
     "godforged_aegis":("🛡️","Godforged Aegis","armor",175,0,1450,60,"Divine Aegis • +25% DEF"),
     "infinity_regalia":("👑","Infinity Regalia","armor",200,0,1800,75,"Eternal Ward • +28% HP"),
+    # Prestige armors: no level requirement; their extreme WC prices are the gate.
+    "sovereign_armor":("🏵️","Sovereign Celestial Armor","armor",0,1800,2600,110,"Sovereign Core • +60% HP and +35% ATK"),
+    "eternity_armor":("♾️","Eternity Overlord Armor","armor",0,2800,4200,145,"Eternity Core • +90% HP and +50% ATK"),
+    "transcendent_armor":("🌌","Transcendent God Armor","armor",0,4500,6800,190,"Transcendent Core • +130% HP and +75% ATK"),
     "starheart_pendant":("💫","Starheart Pendant","accessory",101,220,180,65,"Starheart • +15% ATK"),
     "eclipse_crown":("🌘","Eclipse Crown","accessory",125,300,240,80,"Eclipse • +15% SPD"),
     "worldsoul_ring":("💍","Worldsoul Ring","accessory",150,380,320,95,"Worldsoul • +18% HP"),
@@ -387,6 +391,9 @@ RPG_STORE_PRICES = {
     "Worldroot Armor":2100000,
     "Godforged Aegis":3400000,
     "Infinity Regalia":5800000,
+    "Sovereign Celestial Armor":50000000,
+    "Eternity Overlord Armor":150000000,
+    "Transcendent God Armor":500000000,
     "Starheart Pendant":800000,
     "Eclipse Crown":1250000,
     "Worldsoul Ring":2000000,
@@ -404,7 +411,8 @@ def _rpg_store_metadata(key):
     return {
         "rpg_key":key,"slot":x[2],"required_level":x[3],"attack":x[4],
         "defense":x[5],"speed":x[6],"ability":x[7],
-        "rarity":("Common" if x[3]<=5 else "Uncommon" if x[3]<=15 else "Rare" if x[3]<=30 else "Epic" if x[3]<=40 else "Legendary" if x[3]<=100 else "Mythic" if x[3]<=150 else "Divine"),
+        "rarity":("Prestige" if key in ("sovereign_armor","eternity_armor","transcendent_armor") else "Common" if x[3]<=5 else "Uncommon" if x[3]<=15 else "Rare" if x[3]<=30 else "Epic" if x[3]<=40 else "Legendary" if x[3]<=100 else "Mythic" if x[3]<=150 else "Divine"),
+        "required_level":0 if key in ("sovereign_armor","eternity_armor","transcendent_armor") else x[3],
     }
 
 def ensure_rpg_store():
@@ -413,13 +421,16 @@ def ensure_rpg_store():
         for key,x in EQUIPMENT.items():
             row=db.query(ShopItem).filter_by(name=x[1]).first()
             if not row:
-                row=ShopItem(name=x[1],description=f"{x[7]} • Requires RPG level {x[3]}.",price=RPG_STORE_PRICES.get(x[1],1000),stock=-1,category=x[2],metadata_json=_rpg_store_metadata(key))
+                requirement=f"Requires RPG level {x[3]}." if x[3]>0 else "No level requirement."
+                row=ShopItem(name=x[1],description=f"{x[7]} • {requirement}",price=RPG_STORE_PRICES.get(x[1],1000),stock=-1,category=x[2],metadata_json=_rpg_store_metadata(key))
                 db.add(row)
             else:
                 meta=dict(row.metadata_json or {});meta.update(_rpg_store_metadata(key))
                 row.metadata_json=meta;row.category=x[2]
                 row.price=RPG_STORE_PRICES.get(x[1],row.price)
-                if not row.description:row.description=f"{x[7]} • Requires RPG level {x[3]}."
+                if not row.description:
+                    requirement=f"Requires RPG level {x[3]}." if x[3]>0 else "No level requirement."
+                    row.description=f"{x[7]} • {requirement}"
         for emoji,name,description,price,restore in RPG_STORE_FOOD:
             row=db.query(ShopItem).filter_by(name=name).first()
             if not row:
@@ -479,7 +490,8 @@ def stats(db,p):
     # Keep the original progression through level 100. Endgame levels add
     # smaller, steady bonuses so level-100 characters are not left behind.
     hp=500+level*80+(post_100_levels*25)
-    atk=60+level*12+(post_100_levels*5)
+    post_150_levels=max(0,level-150)
+    atk=60+level*12+(post_100_levels*5)+(post_150_levels*30)
     defense=35+level*8
     speed=50+level*3
 
@@ -528,17 +540,20 @@ def stats(db,p):
     }
     for key in equipped:
         effect=passive.get(key)
-        if not effect:continue
-        stat,mult=effect
-        if stat=="atk":atk=int(atk*mult)
-        elif stat=="def":defense=int(defense*mult)
-        elif stat=="speed":speed=int(speed*mult)
-        elif stat=="hp":
-            # Armor HP passives improve gently in the endgame, without
-            # changing the passive bonuses for levels 1–100.
-            if key in ("flame_armor","dragon_armor","worldroot_armor","infinity_regalia") and post_100_levels:
-                mult += post_100_levels*0.002
-            hp=int(hp*mult)
+        if effect:
+            stat,mult=effect
+            if stat=="atk":atk=int(atk*mult)
+            elif stat=="def":defense=int(defense*mult)
+            elif stat=="speed":speed=int(speed*mult)
+            elif stat=="hp":
+                if key in ("flame_armor","dragon_armor","worldroot_armor","infinity_regalia") and post_100_levels:
+                    mult += post_100_levels*0.002
+                hp=int(hp*mult)
+    prestige_bonuses={"sovereign_armor":(1.60,1.35),"eternity_armor":(1.90,1.50),"transcendent_armor":(2.30,1.75)}
+    for key in equipped:
+        bonus=prestige_bonuses.get(key)
+        if bonus:
+            hp=int(hp*bonus[0]);atk=int(atk*bonus[1])
     return hp,max(1,atk),max(1,defense),max(1,speed)
 
 def level_up(p):
@@ -996,7 +1011,7 @@ def _inventory_rows(uid):
 
 async def equipment_autocomplete(interaction,current):
     current=(current or "").lower()
-    return [app_commands.Choice(name=f"{v[1]} • Lv {v[3]}"[:100],value=k)
+    return [app_commands.Choice(name=(f"{v[1]} • No level requirement" if v[3]==0 else f"{v[1]} • Lv {v[3]}")[:100],value=k)
             for k,v in EQUIPMENT.items() if current in k.lower() or current in v[1].lower()][:25]
 
 async def loot_autocomplete(interaction,current):
@@ -1012,7 +1027,8 @@ async def rpg_equipment(i):
     groups={"weapon":[],"armor":[],"accessory":[],"pet":[]}
     for key,v in EQUIPMENT.items():
         price=RPG_STORE_PRICES.get(v[1],0)
-        groups.setdefault(v[2],[]).append(f"{v[0]} **{v[1]}** • Lv {v[3]} • {price:,} WC\n+{v[4]} ATK • +{v[5]} DEF • +{v[6]} SPD\n✨ {v[7]} • 🛒 /shop")
+        requirement="No level requirement" if v[3]==0 else f"Lv {v[3]} required"
+        groups.setdefault(v[2],[]).append(f"{v[0]} **{v[1]}** • {requirement} • {price:,} WC\n+{v[4]} ATK • +{v[5]} DEF • +{v[6]} SPD\n✨ {v[7]} • 🛒 /shop")
     e=discord.Embed(title="⚔️ WoodsClub RPG Equipment & Pets",description="Every weapon, armor, accessory and pet must be purchased from the global store before it can be equipped.",color=0xE8C98F)
     for slot,title in (("weapon","⚔️ Weapons"),("armor","🛡️ Armor"),("accessory","💍 Accessories"),("pet","🐾 Pets")):
         items=groups.get(slot,[])
@@ -1029,7 +1045,7 @@ async def equip(i,key):
     def save():
         with SessionLocal() as db:
             p=profile(db,i.user.id)
-            if p.level<x[3]:return f"🔒 Requires RPG level **{x[3]}**."
+            if x[3]>0 and p.level<x[3]:return f"🔒 Requires RPG level **{x[3]}**."
             shop_item=None
             for candidate in db.query(ShopItem).all():
                 if (candidate.metadata_json or {}).get("rpg_key")==key:
