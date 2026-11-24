@@ -98,7 +98,7 @@ class MusicCog(commands.Cog):
         self.twenty_four_seven: dict[int, int] = self._load_247_settings()
         self._restore_task: asyncio.Task | None = None
         self._247_reconnect_tasks: dict[int, asyncio.Task] = {}
-        self._247_reconnect_locks: dict[int, asyncio.Lock] = defaultdict(asyncio.Lock)
+        self._voice_connection_locks: dict[int, asyncio.Lock] = defaultdict(asyncio.Lock)
         self._247_monitor_task: asyncio.Task | None = None
         self.track_watchdogs: dict[int, asyncio.Task] = {}
         self._node_recovery: dict[int, dict] = {}
@@ -148,11 +148,13 @@ class MusicCog(commands.Cog):
         voice = getattr(interaction.user, "voice", None)
         if not voice or not voice.channel:
             raise RuntimeError("Join a voice channel first.")
-        guild_id = interaction.guild.id
+
+        guild = interaction.guild
+        guild_id = guild.id
         member_channel = voice.channel
         fixed_channel_id = self.twenty_four_seven.get(guild_id)
         if fixed_channel_id:
-            channel = interaction.guild.get_channel(fixed_channel_id)
+            channel = guild.get_channel(fixed_channel_id)
             if channel is None:
                 channel = await self.bot.fetch_channel(fixed_channel_id)
             if member_channel.id != fixed_channel_id:
@@ -160,12 +162,42 @@ class MusicCog(commands.Cog):
         else:
             channel = member_channel
 
-        player = self.get_player(interaction.guild)
-        if player is None:
+        # /play and the 24/7 watchdog must never create or tear down Discord
+        # voice sessions at the same time. They share one per-guild lock.
+        async with self._voice_connection_locks[guild_id]:
+            player = self.get_player(guild)
+            me = guild.me
+            voice_channel = me.voice.channel if me and me.voice else None
+            player_ok = bool(
+                player and player.connected and player.channel
+                and player.channel.id == channel.id
+                and voice_channel and voice_channel.id == channel.id
+            )
+            if player_ok:
+                return player
+
+            if player is not None:
+                try:
+                    await player.disconnect(force=True)
+                except TypeError:
+                    await player.disconnect()
+                except Exception:
+                    log.warning("Could not clean up stale voice player before reconnect guild=%s", guild_id, exc_info=True)
+
+            log.info("Connecting music voice session guild=%s channel=%s", guild_id, channel.id)
             player = await channel.connect(cls=wavelink.Player, self_deaf=True, timeout=60)
-        elif player.channel and player.channel.id != channel.id:
-            await player.move_to(channel)
-        return player
+
+            # Do not return a half-created Wavelink player if Discord did not
+            # retain the bot's voice state in the requested channel.
+            me = guild.me
+            voice_channel = me.voice.channel if me and me.voice else None
+            if not player.connected or not player.channel or player.channel.id != channel.id or not voice_channel or voice_channel.id != channel.id:
+                try:
+                    await player.disconnect(force=True)
+                except Exception:
+                    log.debug("Cleanup after incomplete voice connection failed guild=%s", guild_id, exc_info=True)
+                raise RuntimeError("Discord did not complete the voice connection. Please try /play again in a few seconds.")
+            return player
 
     async def _require_player(self, interaction: discord.Interaction) -> wavelink.Player:
         if not interaction.guild:
@@ -375,7 +407,7 @@ class MusicCog(commands.Cog):
         task.add_done_callback(_clear)
 
     async def _ensure_247_connection(self, guild_id: int, reason: str = "verification") -> bool:
-        async with self._247_reconnect_locks[guild_id]:
+        async with self._voice_connection_locks[guild_id]:
             channel_id = self.twenty_four_seven.get(guild_id)
             if not channel_id:
                 return False
