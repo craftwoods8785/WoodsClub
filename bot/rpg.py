@@ -526,9 +526,10 @@ def stats(db,p):
     level=max(1,min(MAX_LEVEL,int(p.level)))
     post_100_levels=max(0,level-100)
 
-    # Keep the original progression through level 100. Endgame levels add
-    # smaller, steady bonuses so level-100 characters are not left behind.
-    hp=500+level*80+(post_100_levels*25)
+    # Keep the original progression through level 100. From level 101 onward,
+    # grant +200 HP per level so players can survive high-tier bosses and mobs.
+    # This replaces the old +25 post-100 HP bonus; levels 1-100 are unchanged.
+    hp=500+level*80+(post_100_levels*200)
     post_150_levels=max(0,level-150)
     atk=60+level*12+(post_100_levels*5)+(post_150_levels*30)
     defense=35+level*8
