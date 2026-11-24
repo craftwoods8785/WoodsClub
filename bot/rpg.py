@@ -409,10 +409,10 @@ RPG_STORE_PRICES = {
 def _rpg_store_metadata(key):
     x=EQUIPMENT[key]
     return {
-        "rpg_key":key,"slot":x[2],"required_level":x[3],"attack":x[4],
+        "rpg_key":key,"slot":x[2],"required_level":0 if key in ("sovereign_armor","eternity_armor","transcendent_armor") else x[3],"attack":x[4],
         "defense":x[5],"speed":x[6],"ability":x[7],
         "rarity":("Prestige" if key in ("sovereign_armor","eternity_armor","transcendent_armor") else "Common" if x[3]<=5 else "Uncommon" if x[3]<=15 else "Rare" if x[3]<=30 else "Epic" if x[3]<=40 else "Legendary" if x[3]<=100 else "Mythic" if x[3]<=150 else "Divine"),
-        "required_level":0 if key in ("sovereign_armor","eternity_armor","transcendent_armor") else x[3],
+
     }
 
 def ensure_rpg_store():
@@ -428,9 +428,10 @@ def ensure_rpg_store():
                 meta=dict(row.metadata_json or {});meta.update(_rpg_store_metadata(key))
                 row.metadata_json=meta;row.category=x[2]
                 row.price=RPG_STORE_PRICES.get(x[1],row.price)
-                if not row.description:
-                    requirement=f"Requires RPG level {x[3]}." if x[3]>0 else "No level requirement."
-                    row.description=f"{x[7]} • {requirement}"
+                if key in ("sovereign_armor","eternity_armor","transcendent_armor"):
+                    row.description=f"{x[7]} • No level requirement."
+                elif not row.description:
+                    row.description=f"{x[7]} • Requires RPG level {x[3]}."
         for emoji,name,description,price,restore in RPG_STORE_FOOD:
             row=db.query(ShopItem).filter_by(name=name).first()
             if not row:
