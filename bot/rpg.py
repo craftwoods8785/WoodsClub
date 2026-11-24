@@ -473,16 +473,29 @@ def profile(db, uid):
     return p
 
 def stats(db,p):
-    hp=500+p.level*80
-    atk=60+p.level*12
-    defense=35+p.level*8
-    speed=50+p.level*3
+    level=max(1,min(MAX_LEVEL,int(p.level)))
+    post_100_levels=max(0,level-100)
+
+    # Keep the original progression through level 100. Endgame levels add
+    # smaller, steady bonuses so level-100 characters are not left behind.
+    hp=500+level*80+(post_100_levels*25)
+    atk=60+level*12+(post_100_levels*5)
+    defense=35+level*8
+    speed=50+level*3
+
     load=db.get(RPGLoadout,p.user_id)
     equipped=((load.weapon if load else None),(load.armor if load else None),(load.accessory if load else None),(load.pet if load else None))
     for key in equipped:
         item=EQUIPMENT.get(key or "")
         if item:
-            atk+=item[4];defense+=item[5];speed+=item[6]
+            atk+=item[4]
+            item_defense=item[5]
+            # Equipped endgame armor gains a modest defense bonus at every
+            # level above 100; non-armor equipment keeps its listed defense.
+            if item[2]=="armor" and post_100_levels:
+                item_defense=int(item_defense*(1+post_100_levels*0.0075))
+            defense+=item_defense
+            speed+=item[6]
     passive={
         "rust_sword":("atk",1.08),"iron_blade":("atk",1.10),"flame_katana":("atk",1.12),
         "shadow_blade":("speed",1.08),"frost_reaver":("def",1.12),"dragon_slayer":("atk",1.15),
@@ -520,7 +533,12 @@ def stats(db,p):
         if stat=="atk":atk=int(atk*mult)
         elif stat=="def":defense=int(defense*mult)
         elif stat=="speed":speed=int(speed*mult)
-        elif stat=="hp":hp=int(hp*mult)
+        elif stat=="hp":
+            # Armor HP passives improve gently in the endgame, without
+            # changing the passive bonuses for levels 1–100.
+            if key in ("flame_armor","dragon_armor","worldroot_armor","infinity_regalia") and post_100_levels:
+                mult += post_100_levels*0.002
+            hp=int(hp*mult)
     return hp,max(1,atk),max(1,defense),max(1,speed)
 
 def level_up(p):
