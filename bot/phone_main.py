@@ -1,0 +1,332 @@
+"""Database-free WoodsClub entry point for running on Android/Termux.
+
+Run with: python -m bot.phone_main
+Only Discord and a small local JSON file for giveaway recovery are required.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import os
+import random
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import discord
+from discord import app_commands
+from discord.ext import commands, tasks
+from shared.config import DISCORD_TOKEN, LOG_LEVEL
+
+logging.basicConfig(
+    level=getattr(logging, LOG_LEVEL.upper(), logging.INFO),
+    format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
+)
+log = logging.getLogger("woodsclub.phone")
+
+ROOT = Path(__file__).resolve().parents[1]
+DATA_DIR = ROOT / "data"
+GIVEAWAY_FILE = DATA_DIR / "phone_giveaways.json"
+DATA_DIR.mkdir(parents=True, exist_ok=True)
+
+
+def load_giveaways() -> dict:
+    try:
+        data = json.loads(GIVEAWAY_FILE.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (FileNotFoundError, json.JSONDecodeError, OSError):
+        return {}
+
+
+def save_giveaways(data: dict) -> None:
+    temp = GIVEAWAY_FILE.with_suffix(".tmp")
+    temp.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    temp.replace(GIVEAWAY_FILE)
+
+
+giveaways = load_giveaways()
+
+
+class WoodsClubBot(commands.Bot):
+    async def setup_hook(self) -> None:
+        self.add_view(GiveawayJoinView())
+        if not giveaway_loop.is_running():
+            giveaway_loop.start()
+        synced = await self.tree.sync()
+        log.info("Synced %s global application commands", len(synced))
+
+
+intents = discord.Intents.default()
+bot = WoodsClubBot(command_prefix="!", intents=intents)
+
+
+class GiveawayJoinView(discord.ui.View):
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    @discord.ui.button(
+        label="Join Giveaway",
+        style=discord.ButtonStyle.success,
+        emoji="🎉",
+        custom_id="woodsclub_phone:giveaway_join",
+    )
+    async def join(self, interaction: discord.Interaction, button: discord.ui.Button):
+        message_id = str(interaction.message.id if interaction.message else "")
+        record = giveaways.get(message_id)
+        if not record or record.get("ended"):
+            await interaction.response.send_message("This giveaway has ended.", ephemeral=True)
+            return
+        entries = record.setdefault("entries", [])
+        user_id = interaction.user.id
+        if user_id in entries:
+            await interaction.response.send_message("You are already entered.", ephemeral=True)
+            return
+        entries.append(user_id)
+        save_giveaways(giveaways)
+        await interaction.response.send_message("🎉 You have entered the giveaway!", ephemeral=True)
+        try:
+            embed = interaction.message.embeds[0]
+            embed.set_field_at(0, name="Entries", value=str(len(entries)), inline=True)
+            await interaction.message.edit(embed=embed, view=self)
+        except (discord.HTTPException, IndexError):
+            pass
+
+
+@tasks.loop(seconds=15)
+async def giveaway_loop():
+    now = datetime.now(timezone.utc)
+    for message_id, record in list(giveaways.items()):
+        if record.get("ended"):
+            continue
+        try:
+            end_at = datetime.fromisoformat(record["end_at"])
+            if end_at.tzinfo is None:
+                end_at = end_at.replace(tzinfo=timezone.utc)
+        except (KeyError, ValueError, TypeError):
+            continue
+        if now < end_at:
+            continue
+        channel = bot.get_channel(int(record["channel_id"]))
+        if channel is None:
+            try:
+                channel = await bot.fetch_channel(int(record["channel_id"]))
+            except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+                record["ended"] = True
+                save_giveaways(giveaways)
+                continue
+        entries = list(dict.fromkeys(record.get("entries", [])))
+        winners_count = max(1, int(record.get("winners", 1)))
+        winners = random.sample(entries, min(winners_count, len(entries))) if entries else []
+        record["ended"] = True
+        record["winner_ids"] = winners
+        save_giveaways(giveaways)
+        try:
+            message = await channel.fetch_message(int(message_id))
+            embed = discord.Embed(
+                title="🏆 Giveaway Ended",
+                description=(
+                    f"**Prize:** {record['prize']}\n"
+                    + (f"**Winner(s):** {', '.join(f'<@{uid}>' for uid in winners)}" if winners else "No valid entries.")
+                ),
+                color=0xE8C98F,
+            )
+            embed.add_field(name="Entries", value=str(len(entries)), inline=True)
+            await message.edit(embed=embed, view=None)
+            if winners:
+                await channel.send(f"🎉 Congratulations {' '.join(f'<@{uid}>' for uid in winners)}! You won **{record['prize']}**.")
+        except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+            log.exception("Could not publish results for giveaway message %s", message_id)
+
+
+@giveaway_loop.before_loop
+async def before_giveaway_loop():
+    await bot.wait_until_ready()
+
+
+@bot.event
+async def on_ready():
+    log.info("WoodsClub online as %s in %s servers", bot.user, len(bot.guilds))
+
+
+@bot.tree.command(name="ping", description="Check WoodsClub response latency")
+async def ping(interaction: discord.Interaction):
+    await interaction.response.send_message(f"🏓 Pong! {round(bot.latency * 1000)} ms")
+
+
+@bot.tree.command(name="coinflip", description="Flip a coin")
+@app_commands.choices(choice=[
+    app_commands.Choice(name="Heads", value="Heads"),
+    app_commands.Choice(name="Tails", value="Tails"),
+])
+async def coinflip(interaction: discord.Interaction, choice: app_commands.Choice[str] | None = None):
+    result = random.choice(["Heads", "Tails"])
+    suffix = f" You {'won' if choice.value == result else 'lost'}!" if choice else ""
+    await interaction.response.send_message(f"🪙 **{result}**.{suffix}")
+
+
+@bot.tree.command(name="rps", description="Play Rock Paper Scissors")
+@app_commands.choices(choice=[
+    app_commands.Choice(name="Rock", value="rock"),
+    app_commands.Choice(name="Paper", value="paper"),
+    app_commands.Choice(name="Scissors", value="scissors"),
+])
+async def rps(interaction: discord.Interaction, choice: app_commands.Choice[str]):
+    cpu = random.choice(["rock", "paper", "scissors"])
+    outcomes = {"rock": "scissors", "paper": "rock", "scissors": "paper"}
+    result = "It's a draw!" if choice.value == cpu else ("You win!" if outcomes[choice.value] == cpu else "I win!")
+    await interaction.response.send_message(f"**You:** {choice.value.title()}\n**WoodsClub:** {cpu.title()}\n{result}")
+
+
+@bot.tree.command(name="roll", description="Roll a dice")
+@app_commands.describe(sides="Number of sides (2–1000)")
+async def roll(interaction: discord.Interaction, sides: app_commands.Range[int, 2, 1000] = 6):
+    await interaction.response.send_message(f"🎲 You rolled **{random.randint(1, sides)}** (d{sides}).")
+
+
+@bot.tree.command(name="8ball", description="Ask the magic 8-ball")
+@app_commands.describe(question="Your question")
+async def eight_ball(interaction: discord.Interaction, question: str):
+    answers = ["Absolutely.", "Certainly not.", "It is likely.", "Ask again later.", "The signs point to yes.", "Very doubtful.", "Cannot predict that now."]
+    await interaction.response.send_message(f"🎱 **{question}**\n{random.choice(answers)}")
+
+
+@bot.tree.command(name="guess", description="Guess a number from 1 to 10")
+async def guess(interaction: discord.Interaction, number: app_commands.Range[int, 1, 10]):
+    target = random.randint(1, 10)
+    if number == target:
+        result = "🎉 Correct! You guessed it."
+    else:
+        result = f"Not quite — it was **{target}**."
+    await interaction.response.send_message(result, ephemeral=True)
+
+
+@bot.tree.command(name="ban", description="Ban a member")
+@app_commands.default_permissions(ban_members=True)
+@app_commands.checks.has_permissions(ban_members=True)
+async def ban(interaction: discord.Interaction, member: discord.Member, reason: str = "No reason provided"):
+    if member.id == interaction.user.id:
+        await interaction.response.send_message("You cannot ban yourself.", ephemeral=True)
+        return
+    await member.ban(reason=f"{reason} | Moderator: {interaction.user}")
+    await interaction.response.send_message(f"🔨 Banned **{member}**. Reason: {reason}")
+
+
+@bot.tree.command(name="kick", description="Kick a member")
+@app_commands.default_permissions(kick_members=True)
+@app_commands.checks.has_permissions(kick_members=True)
+async def kick(interaction: discord.Interaction, member: discord.Member, reason: str = "No reason provided"):
+    if member.id == interaction.user.id:
+        await interaction.response.send_message("You cannot kick yourself.", ephemeral=True)
+        return
+    await member.kick(reason=f"{reason} | Moderator: {interaction.user}")
+    await interaction.response.send_message(f"👢 Kicked **{member}**. Reason: {reason}")
+
+
+@bot.tree.command(name="timeout", description="Timeout a member")
+@app_commands.default_permissions(moderate_members=True)
+@app_commands.checks.has_permissions(moderate_members=True)
+async def timeout(
+    interaction: discord.Interaction,
+    member: discord.Member,
+    minutes: app_commands.Range[int, 1, 40320],
+    reason: str = "No reason provided",
+):
+    if member.id == interaction.user.id:
+        await interaction.response.send_message("You cannot timeout yourself.", ephemeral=True)
+        return
+    await member.timeout(timedelta(minutes=minutes), reason=f"{reason} | Moderator: {interaction.user}")
+    await interaction.response.send_message(f"🔇 Timed out **{member}** for {minutes} minutes. Reason: {reason}")
+
+
+@bot.tree.command(name="purge", description="Delete recent messages")
+@app_commands.default_permissions(manage_messages=True)
+@app_commands.checks.has_permissions(manage_messages=True)
+async def purge(interaction: discord.Interaction, amount: app_commands.Range[int, 1, 100]):
+    if not isinstance(interaction.channel, (discord.TextChannel, discord.Thread)):
+        await interaction.response.send_message("This command only works in text channels.", ephemeral=True)
+        return
+    await interaction.response.defer(ephemeral=True)
+    deleted = await interaction.channel.purge(limit=amount)
+    await interaction.followup.send(f"🧹 Deleted {len(deleted)} messages.", ephemeral=True)
+
+
+@bot.tree.command(name="lock", description="Lock this text channel")
+@app_commands.default_permissions(manage_channels=True)
+@app_commands.checks.has_permissions(manage_channels=True)
+async def lock(interaction: discord.Interaction):
+    channel = interaction.channel
+    if not isinstance(channel, discord.TextChannel):
+        await interaction.response.send_message("Use this in a text channel.", ephemeral=True)
+        return
+    overwrite = channel.overwrites_for(interaction.guild.default_role)
+    overwrite.send_messages = False
+    await channel.set_permissions(interaction.guild.default_role, overwrite=overwrite, reason=f"Locked by {interaction.user}")
+    await interaction.response.send_message("🔒 Channel locked.")
+
+
+@bot.tree.command(name="unlock", description="Unlock this text channel")
+@app_commands.default_permissions(manage_channels=True)
+@app_commands.checks.has_permissions(manage_channels=True)
+async def unlock(interaction: discord.Interaction):
+    channel = interaction.channel
+    if not isinstance(channel, discord.TextChannel):
+        await interaction.response.send_message("Use this in a text channel.", ephemeral=True)
+        return
+    overwrite = channel.overwrites_for(interaction.guild.default_role)
+    overwrite.send_messages = None
+    await channel.set_permissions(interaction.guild.default_role, overwrite=overwrite, reason=f"Unlocked by {interaction.user}")
+    await interaction.response.send_message("🔓 Channel unlocked.")
+
+
+@bot.tree.command(name="giveaway", description="Start a database-free local giveaway")
+@app_commands.default_permissions(manage_guild=True)
+@app_commands.checks.has_permissions(manage_guild=True)
+@app_commands.describe(minutes="Giveaway duration in minutes", winners="Number of winners")
+async def giveaway(
+    interaction: discord.Interaction,
+    prize: app_commands.Range[str, 1, 150],
+    minutes: app_commands.Range[int, 1, 10080],
+    winners: app_commands.Range[int, 1, 20] = 1,
+):
+    end_at = datetime.now(timezone.utc) + timedelta(minutes=minutes)
+    embed = discord.Embed(
+        title="🎉 WoodsClub Giveaway",
+        description=f"**Prize:** {prize}\n\nClick below to enter.\nEnds <t:{int(end_at.timestamp())}:R>",
+        color=0xE8C98F,
+    )
+    embed.add_field(name="Entries", value="0", inline=True)
+    embed.add_field(name="Winners", value=str(winners), inline=True)
+    embed.set_footer(text="WoodsClub • Giveaway")
+    await interaction.response.send_message(embed=embed, view=GiveawayJoinView())
+    message = await interaction.original_response()
+    giveaways[str(message.id)] = {
+        "guild_id": interaction.guild_id,
+        "channel_id": interaction.channel_id,
+        "prize": prize,
+        "winners": winners,
+        "end_at": end_at.isoformat(),
+        "entries": [],
+        "ended": False,
+    }
+    save_giveaways(giveaways)
+
+
+@bot.tree.error
+async def on_app_command_error(interaction: discord.Interaction, error: app_commands.AppCommandError):
+    if isinstance(error, app_commands.MissingPermissions):
+        message = "You do not have permission to use this command."
+    elif isinstance(error, app_commands.BotMissingPermissions):
+        message = "WoodsClub is missing a required permission."
+    else:
+        log.exception("Application command failed", exc_info=error)
+        message = "The command failed. Please check the bot log."
+    if interaction.response.is_done():
+        await interaction.followup.send(message, ephemeral=True)
+    else:
+        await interaction.response.send_message(message, ephemeral=True)
+
+
+if not DISCORD_TOKEN:
+    raise RuntimeError("DISCORD_TOKEN is missing from the project .env file")
+
+bot.run(DISCORD_TOKEN)
