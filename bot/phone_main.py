@@ -353,17 +353,23 @@ async def withdraw(interaction: discord.Interaction, amount: app_commands.Range[
 
 @bot.tree.command(name="leaderboard", description="View the global WoodsClub WC leaderboard")
 async def leaderboard(interaction: discord.Interaction):
-    ranked = sorted(
-        ((int(uid), int(data.get("balance", 0)) + int(data.get("bank", 0))) for uid, data in economy.items()),
-        key=lambda item: item[1],
-        reverse=True,
-    )[:10]
+    # Use the same SQLite source as /balance, RPG rewards and shop purchases.
+    # Never rank the legacy phone_economy.json cache.
+    with SessionLocal() as db:
+        rows = (
+            db.query(EconomyAccount.user_id, EconomyAccount.balance, EconomyAccount.bank)
+            .order_by((EconomyAccount.balance + EconomyAccount.bank).desc(), EconomyAccount.user_id.asc())
+            .limit(10)
+            .all()
+        )
+    ranked = [(int(user_id), int(balance or 0) + int(bank or 0)) for user_id, balance, bank in rows]
     if not ranked:
         await interaction.response.send_message("No WoodsClub wallets have been created yet.")
         return
-    lines = []
-    for index, (user_id, amount) in enumerate(ranked, start=1):
-        lines.append(f"**{index}.** <@{user_id}> — **{amount:,} WC**")
+    lines = [
+        f"**{index}.** <@{user_id}> — **{amount:,} WC**"
+        for index, (user_id, amount) in enumerate(ranked, start=1)
+    ]
     embed = discord.Embed(
         title="🏆 Global WoodsClub Richest Members",
         description="\n".join(lines),
