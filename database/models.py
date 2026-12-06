@@ -219,6 +219,15 @@ class LevelProfile(Base):
     level: Mapped[int]=mapped_column(Integer,default=0)
     messages: Mapped[int]=mapped_column(Integer,default=0)
 
+class GlobalLevelProfile(Base):
+    """One chat-level profile per Discord user, shared across every guild."""
+    __tablename__="global_level_profiles"
+    user_id: Mapped[int]=mapped_column(BigInteger,primary_key=True)
+    xp: Mapped[int]=mapped_column(Integer,default=0)
+    level: Mapped[int]=mapped_column(Integer,default=1)
+    messages: Mapped[int]=mapped_column(Integer,default=0)
+    last_xp_at: Mapped[datetime|None]=mapped_column(DateTime(timezone=True),nullable=True)
+
 class CustomCommand(Base):
     __tablename__="custom_commands"
     id: Mapped[int]=mapped_column(Integer,primary_key=True,autoincrement=True)
