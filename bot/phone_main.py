@@ -397,10 +397,12 @@ async def unlock(interaction: discord.Interaction):
 @app_commands.describe(minutes="Giveaway duration in minutes", winners="Number of winners")
 async def giveaway(
     interaction: discord.Interaction,
-    prize: app_commands.Range[str, 1, 150],
+    prize: str,
     minutes: app_commands.Range[int, 1, 10080],
     winners: app_commands.Range[int, 1, 20] = 1,
 ):
+    if not prize.strip() or len(prize) > 150:
+        return await interaction.response.send_message("Prize must be 1–150 characters.", ephemeral=True)
     end_at = datetime.now(timezone.utc) + timedelta(minutes=minutes)
     embed = discord.Embed(
         title="🎉 WoodsClub Giveaway",
