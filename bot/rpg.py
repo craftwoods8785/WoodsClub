@@ -627,11 +627,17 @@ def add_item(db,uid,key,qty=1,kind="material"):
     db.execute(stmt)
 
 def hit(attack,defense,crit=0,mult=1):
-    # Stronger player damage scaling for high-tier RPG progression.
-    # Normal attacks deal 2x the previous base; critical attacks deal 2.5x.
-    raw=max(1,int(attack*random.uniform(.88,1.12)*mult*2.0-defense*random.uniform(.35,.55)))
+    # High-tier player damage: scale from attack power multiplicatively so
+    # endgame monster/boss defense cannot flatten upgraded equipment.
+    attack=max(1,int(attack))
+    defense=max(0,int(defense))
     critical=random.random()<crit
-    return max(1,int(raw*(2.5 if critical else 1))),critical
+    mitigation=min(0.45, defense/(attack+defense+1)*0.45)
+    base=attack*random.uniform(.92,1.08)*max(0.1,float(mult))*4.0
+    damage=base*(1-mitigation)
+    if critical:
+        damage*=2.5
+    return max(1,int(damage)),critical
 
 
 def monster_hit(attack,defense,mult=1):
