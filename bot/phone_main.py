@@ -256,7 +256,7 @@ async def leaderboard(interaction: discord.Interaction):
         lines.append(f"**{index}.** <@{user_id}> — **{amount:,} WC**")
     embed = discord.Embed(
         title="🏆 Global WoodsClub Richest Members",
-        description="\\n".join(lines),
+        description="\n".join(lines),
         color=0xE8C98F,
     )
     embed.set_footer(text="WoodsClub • Global Economy")
