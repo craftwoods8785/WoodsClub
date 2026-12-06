@@ -64,8 +64,9 @@ def save_economy(data: dict) -> None:
 economy = load_economy()
 
 def wallet_for(user_id: int) -> dict:
-    record = economy.setdefault(str(user_id), {"balance": 0, "last_daily": None})
+    record = economy.setdefault(str(user_id), {"balance": 0, "bank": 0, "last_daily": None})
     record.setdefault("balance", 0)
+    record.setdefault("bank", 0)
     record.setdefault("last_daily", None)
     return record
 
@@ -185,8 +186,20 @@ async def balance(interaction: discord.Interaction, user: discord.User | None = 
     target = user or interaction.user
     record = wallet_for(target.id)
     save_economy(economy)
+    wallet = int(record.get("balance", 0))
+    bank = int(record.get("bank", 0))
+    total = wallet + bank
+    embed = discord.Embed(
+        title=f"💰 {target.display_name}'s WoodsClub Balance",
+        color=0xE8C98F,
+        timestamp=datetime.now(timezone.utc),
+    )
+    embed.add_field(name="👛 Wallet", value=f"**{wallet:,} WC**", inline=True)
+    embed.add_field(name="🏦 Bank", value=f"**{bank:,} WC**", inline=True)
+    embed.add_field(name="💎 Total Wealth", value=f"**{total:,} WC**", inline=False)
+    embed.set_footer(text="WoodsClub • Global Economy")
     await interaction.response.send_message(
-        f"💰 **{target.display_name}** has **{int(record['balance']):,} WC**.",
+        embed=embed,
         ephemeral=(user is not None and target.id != interaction.user.id),
     )
 
@@ -244,10 +257,35 @@ async def pay(interaction: discord.Interaction, user: discord.User, amount: app_
     )
 
 
+
+@bot.tree.command(name="deposit", description="Move WC from your wallet into your bank")
+@app_commands.describe(amount="Amount to deposit")
+async def deposit(interaction: discord.Interaction, amount: app_commands.Range[int, 1, 1000000000]):
+    record = wallet_for(interaction.user.id)
+    wallet = int(record["balance"])
+    if wallet < amount:
+        return await interaction.response.send_message("❌ You do not have enough WC in your wallet.", ephemeral=True)
+    record["balance"] = wallet - amount
+    record["bank"] = int(record.get("bank", 0)) + amount
+    save_economy(economy)
+    await interaction.response.send_message(f"🏦 Deposited **{amount:,} WC**. Wallet: **{record['balance']:,}** • Bank: **{record['bank']:,} WC**.")
+
+@bot.tree.command(name="withdraw", description="Move WC from your bank into your wallet")
+@app_commands.describe(amount="Amount to withdraw")
+async def withdraw(interaction: discord.Interaction, amount: app_commands.Range[int, 1, 1000000000]):
+    record = wallet_for(interaction.user.id)
+    bank = int(record.get("bank", 0))
+    if bank < amount:
+        return await interaction.response.send_message("❌ You do not have enough WC in your bank.", ephemeral=True)
+    record["bank"] = bank - amount
+    record["balance"] = int(record.get("balance", 0)) + amount
+    save_economy(economy)
+    await interaction.response.send_message(f"🏦 Withdrew **{amount:,} WC**. Wallet: **{record['balance']:,}** • Bank: **{record['bank']:,} WC**.")
+
 @bot.tree.command(name="leaderboard", description="View the global WoodsClub WC leaderboard")
 async def leaderboard(interaction: discord.Interaction):
     ranked = sorted(
-        ((int(uid), int(data.get("balance", 0))) for uid, data in economy.items()),
+        ((int(uid), int(data.get("balance", 0)) + int(data.get("bank", 0))) for uid, data in economy.items()),
         key=lambda item: item[1],
         reverse=True,
     )[:10]
@@ -447,7 +485,7 @@ rpg_data = load_rpg()
 @bot.tree.command(name="help", description="Show WoodsClub commands and help")
 async def help_command(interaction: discord.Interaction):
     embed = discord.Embed(title="🌲 WoodsClub Help", description="Available commands on this phone-only build.", color=0xE8C98F)
-    embed.add_field(name="Economy", value="`/balance` • `/daily` • `/pay` • `/leaderboard`", inline=False)
+    embed.add_field(name="Economy", value="`/balance` • `/daily` • `/pay` • `/deposit` • `/withdraw` • `/leaderboard`", inline=False)
     embed.add_field(name="Games", value="`/coinflip` • `/rps` • `/roll` • `/8ball` • `/guess`", inline=False)
     embed.add_field(name="Moderation", value="`/ban` • `/kick` • `/timeout` • `/purge` • `/lock` • `/unlock`", inline=False)
     embed.add_field(name="Giveaways & Admin", value="`/giveaway` • `/announce`", inline=False)
