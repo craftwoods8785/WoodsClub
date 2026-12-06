@@ -627,9 +627,11 @@ def add_item(db,uid,key,qty=1,kind="material"):
     db.execute(stmt)
 
 def hit(attack,defense,crit=0,mult=1):
-    raw=max(1,int(attack*random.uniform(.88,1.12)*mult-defense*random.uniform(.65,.9)))
+    # Stronger player damage scaling for high-tier RPG progression.
+    # Normal attacks deal 2x the previous base; critical attacks deal 2.5x.
+    raw=max(1,int(attack*random.uniform(.88,1.12)*mult*2.0-defense*random.uniform(.35,.55)))
     critical=random.random()<crit
-    return max(1,int(raw*(1.8 if critical else 1))),critical
+    return max(1,int(raw*(2.5 if critical else 1))),critical
 
 
 def monster_hit(attack,defense,mult=1):
