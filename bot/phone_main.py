@@ -46,6 +46,28 @@ def save_giveaways(data: dict) -> None:
 
 giveaways = load_giveaways()
 
+ECONOMY_FILE = DATA_DIR / "phone_economy.json"
+
+def load_economy() -> dict:
+    try:
+        data = json.loads(ECONOMY_FILE.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (FileNotFoundError, json.JSONDecodeError, OSError):
+        return {}
+
+def save_economy(data: dict) -> None:
+    temp = ECONOMY_FILE.with_suffix(".tmp")
+    temp.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    temp.replace(ECONOMY_FILE)
+
+economy = load_economy()
+
+def wallet_for(user_id: int) -> dict:
+    record = economy.setdefault(str(user_id), {"balance": 0, "last_daily": None})
+    record.setdefault("balance", 0)
+    record.setdefault("last_daily", None)
+    return record
+
 
 class WoodsClubBot(commands.Bot):
     async def setup_hook(self) -> None:
@@ -151,6 +173,94 @@ async def on_ready():
 @bot.tree.command(name="ping", description="Check WoodsClub response latency")
 async def ping(interaction: discord.Interaction):
     await interaction.response.send_message(f"🏓 Pong! {round(bot.latency * 1000)} ms")
+
+
+
+@bot.tree.command(name="balance", description="Check your global WoodsClub wallet")
+@app_commands.describe(user="Check another user's wallet")
+async def balance(interaction: discord.Interaction, user: discord.User | None = None):
+    target = user or interaction.user
+    record = wallet_for(target.id)
+    save_economy(economy)
+    await interaction.response.send_message(
+        f"💰 **{target.display_name}** has **{int(record['balance']):,} WC**.",
+        ephemeral=(user is not None and target.id != interaction.user.id),
+    )
+
+
+@bot.tree.command(name="daily", description="Claim your global daily WC reward")
+async def daily(interaction: discord.Interaction):
+    record = wallet_for(interaction.user.id)
+    now = datetime.now(timezone.utc)
+    last = record.get("last_daily")
+    if last:
+        try:
+            last_at = datetime.fromisoformat(last)
+            if last_at.tzinfo is None:
+                last_at = last_at.replace(tzinfo=timezone.utc)
+            next_at = last_at + timedelta(hours=24)
+            if now < next_at:
+                remaining = int((next_at - now).total_seconds())
+                hours, rem = divmod(remaining, 3600)
+                minutes = rem // 60
+                await interaction.response.send_message(
+                    f"⏳ Your next daily reward is available in **{hours}h {minutes}m**.",
+                    ephemeral=True,
+                )
+                return
+        except (TypeError, ValueError):
+            pass
+    reward = 1000
+    record["balance"] = int(record.get("balance", 0)) + reward
+    record["last_daily"] = now.isoformat()
+    save_economy(economy)
+    await interaction.response.send_message(
+        f"🎁 You claimed **{reward:,} WC**! Wallet balance: **{record['balance']:,} WC**."
+    )
+
+
+@bot.tree.command(name="pay", description="Send WC to another user across WoodsClub")
+@app_commands.describe(user="Who should receive the WC", amount="Amount to transfer")
+async def pay(interaction: discord.Interaction, user: discord.User, amount: app_commands.Range[int, 1, 1000000000]):
+    if user.bot:
+        await interaction.response.send_message("You cannot send WC to bots.", ephemeral=True)
+        return
+    if user.id == interaction.user.id:
+        await interaction.response.send_message("You cannot pay yourself.", ephemeral=True)
+        return
+    sender = wallet_for(interaction.user.id)
+    if int(sender["balance"]) < amount:
+        await interaction.response.send_message("❌ You do not have enough WC.", ephemeral=True)
+        return
+    recipient = wallet_for(user.id)
+    sender["balance"] = int(sender["balance"]) - amount
+    recipient["balance"] = int(recipient["balance"]) + amount
+    save_economy(economy)
+    await interaction.response.send_message(
+        f"💸 {interaction.user.mention} sent **{amount:,} WC** to {user.mention}."
+    )
+
+
+@bot.tree.command(name="leaderboard", description="View the global WoodsClub WC leaderboard")
+async def leaderboard(interaction: discord.Interaction):
+    ranked = sorted(
+        ((int(uid), int(data.get("balance", 0))) for uid, data in economy.items()),
+        key=lambda item: item[1],
+        reverse=True,
+    )[:10]
+    if not ranked:
+        await interaction.response.send_message("No WoodsClub wallets have been created yet.")
+        return
+    lines = []
+    for index, (user_id, amount) in enumerate(ranked, start=1):
+        lines.append(f"**{index}.** <@{user_id}> — **{amount:,} WC**")
+    embed = discord.Embed(
+        title="🏆 Global WoodsClub Richest Members",
+        description="\\n".join(lines),
+        color=0xE8C98F,
+    )
+    embed.set_footer(text="WoodsClub • Global Economy")
+    await interaction.response.send_message(embed=embed)
 
 
 @bot.tree.command(name="coinflip", description="Flip a coin")
