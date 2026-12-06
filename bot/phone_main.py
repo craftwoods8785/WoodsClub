@@ -19,7 +19,7 @@ from discord import app_commands
 from discord.ext import commands, tasks
 from shared.config import DISCORD_TOKEN, LOG_LEVEL, OWNER_ID
 from database.core import init_db, SessionLocal
-from database.models import EconomyAccount, EconomyCooldown, RPGProfile, ShopItem, InventoryItem
+from database.models import EconomyAccount, EconomyCooldown, RPGProfile, ShopItem, InventoryItem, ShopCartItem
 from bot.rpg import register_rpg
 
 logging.basicConfig(
@@ -692,76 +692,209 @@ async def owner_rpg_level_set(ctx: commands.Context, member: discord.User, level
     await ctx.reply(f"✅ Set {member.mention}'s RPG level: **{old} → {level}**. XP reset to 0. The change is saved to the live RPG database.")
 
 
-# Global WoodsClub shop and inventory. RPG equipment and recovery items share
-# these tables, so purchases are immediately usable by the RPG commands.
-async def _shop_item_choices(interaction: discord.Interaction, current: str):
-    with SessionLocal() as db:
-        rows = db.query(ShopItem).filter(ShopItem.name.ilike(f"%{current}%")).order_by(ShopItem.price).limit(25).all()
-        return [app_commands.Choice(name=f"{row.name} • {row.price:,} WC"[:100], value=row.name) for row in rows]
+# Interactive global WoodsClub shop: category dropdown, item dropdown and purchase buttons.
+class PhoneShopItemSelect(discord.ui.Select):
+    def __init__(self, items):
+        options = [
+            discord.SelectOption(
+                label=item.name[:100],
+                description=f"{int(item.price):,} WC • {(item.category or 'other').title()}"[:100],
+                value=str(item.id),
+            )
+            for item in items[:25]
+        ]
+        super().__init__(placeholder="Choose an item to view / buy…", options=options, min_values=1, max_values=1)
 
-@bot.tree.command(name="shop", description="Browse the global WoodsClub shop")
-async def global_shop(interaction: discord.Interaction):
-    await interaction.response.defer()
-    with SessionLocal() as db:
-        rows = db.query(ShopItem).order_by(ShopItem.category, ShopItem.price, ShopItem.name).limit(100).all()
-        if not rows:
-            return await interaction.followup.send("🛒 The global shop is empty right now.")
-        embed = discord.Embed(title="🛒 WoodsClub Global Shop", description="Buy items with WC. RPG gear and recovery items purchased here can be used in your RPG.", color=0x8B5CF6)
-        grouped = {}
-        for item in rows:
-            grouped.setdefault((item.category or "other").title(), []).append(item)
-        for category, items in grouped.items():
-            lines = []
-            for item in items[:12]:
-                stock = "Unlimited" if item.stock < 0 else str(item.stock)
-                lines.append(f"**{item.name}** — {item.price:,} WC\n{item.description or 'WoodsClub item'} • Stock: {stock}")
-            embed.add_field(name=f"📦 {category}", value="\n".join(lines)[:1024], inline=False)
-        embed.set_footer(text="Use /buy item:<item name> to purchase • WoodsClub")
-    await interaction.followup.send(embed=embed)
+    async def callback(self, interaction: discord.Interaction):
+        self.view.selected_item_id = int(self.values[0])
+        item = next((x for x in self.view.items if x.id == self.view.selected_item_id), None)
+        if item:
+            stock = "Unlimited" if item.stock < 0 else str(item.stock)
+            await interaction.response.send_message(
+                f"**{item.name}** — **{int(item.price):,} WC**\n{item.description or 'WoodsClub item'}\nStock: **{stock}**",
+                ephemeral=True,
+            )
 
-@bot.tree.command(name="buy", description="Purchase an item from the global WoodsClub shop")
-@app_commands.describe(item="Choose the item you want to purchase")
-@app_commands.autocomplete(item=_shop_item_choices)
-async def global_buy(interaction: discord.Interaction, item: str):
+class PhoneShopCategorySelect(discord.ui.Select):
+    def __init__(self, categories, selected="all"):
+        options = [discord.SelectOption(label="All Items", value="all", default=selected == "all")]
+        options += [discord.SelectOption(label=x.title(), value=x, default=x == selected) for x in categories if x != "all"]
+        super().__init__(placeholder="Filter by category…", options=options[:25], min_values=1, max_values=1)
+
+    async def callback(self, interaction: discord.Interaction):
+        await interaction.response.defer()
+        await show_phone_shop(interaction, self.values[0])
+
+class PhoneShopView(discord.ui.View):
+    def __init__(self, items, category="all", all_items=None):
+        super().__init__(timeout=180)
+        self.all_items = all_items if all_items is not None else items
+        self.items = items
+        self.selected_item_id = items[0].id if items else None
+        categories = sorted({(x.category or "other") for x in self.all_items})
+        if categories:
+            self.add_item(PhoneShopCategorySelect(categories, category))
+        if items:
+            self.add_item(PhoneShopItemSelect(items))
+        buy = discord.ui.Button(label="Buy Now", style=discord.ButtonStyle.success, emoji="🛒")
+        cart = discord.ui.Button(label="Add to Cart", style=discord.ButtonStyle.primary, emoji="➕")
+        buy_cart = discord.ui.Button(label="Buy All Cart", style=discord.ButtonStyle.secondary, emoji="🧺")
+        buy.callback = self.buy_now
+        cart.callback = self.add_cart
+        buy_cart.callback = self.buy_cart
+        self.add_item(buy)
+        self.add_item(cart)
+        self.add_item(buy_cart)
+
+    async def buy_now(self, interaction):
+        await phone_purchase_item(interaction, self.selected_item_id)
+
+    async def add_cart(self, interaction):
+        if not self.selected_item_id:
+            return await interaction.response.send_message("Select an item first.", ephemeral=True)
+        with SessionLocal() as db:
+            item = db.get(ShopItem, self.selected_item_id)
+            if not item or item.stock == 0:
+                return await interaction.response.send_message("That item is unavailable.", ephemeral=True)
+            row = db.query(ShopCartItem).filter_by(user_id=interaction.user.id, item_id=item.id).first()
+            if row:
+                row.quantity += 1
+                qty = row.quantity
+            else:
+                db.add(ShopCartItem(user_id=interaction.user.id, item_id=item.id, quantity=1))
+                qty = 1
+            db.commit()
+        await interaction.response.send_message(f"🧺 Added **{item.name}** to your cart. Quantity: **{qty}**.", ephemeral=True)
+
+    async def buy_cart(self, interaction):
+        await phone_purchase_cart(interaction)
+
+async def show_phone_shop(interaction, category="all"):
+    with SessionLocal() as db:
+        all_items = db.query(ShopItem).order_by(ShopItem.price, ShopItem.id).limit(100).all()
+    items = [x for x in all_items if category == "all" or (x.category or "other") == category]
+    if not items:
+        return await interaction.followup.send("No items in this category.")
+    embed = discord.Embed(
+        title="🛒 WoodsClub Global Shop",
+        description="Select a category, choose an item from the dropdown, then press **Buy Now**. You can also use the cart.",
+        color=0x8B5CF6,
+    )
+    for item in items[:6]:
+        stock = "Unlimited" if item.stock < 0 else str(item.stock)
+        embed.add_field(
+            name=f"{item.name} • {int(item.price):,} WC",
+            value=f"{item.description or 'WoodsClub item'}\nStock: **{stock}**",
+            inline=False,
+        )
+    if len(items) > 6:
+        embed.set_footer(text=f"Showing 6 of {len(items)} items • Use the dropdown to select any item")
+    else:
+        embed.set_footer(text="WoodsClub Global Shop • Select an item below to purchase")
+    await interaction.followup.send(embed=embed, view=PhoneShopView(items, category, all_items))
+
+async def phone_purchase_item(interaction, item_id):
+    if not item_id:
+        return await interaction.response.send_message("Select an item first.", ephemeral=True)
     await interaction.response.defer(ephemeral=True)
     with SessionLocal() as db:
-        row = db.query(ShopItem).filter(ShopItem.name == item).with_for_update().first()
-        if row is None:
-            return await interaction.followup.send("That item is not available in the shop.", ephemeral=True)
-        if row.stock == 0:
+        item = db.query(ShopItem).filter(ShopItem.id == int(item_id)).with_for_update().first()
+        if not item:
+            return await interaction.followup.send("That item no longer exists.", ephemeral=True)
+        if item.stock == 0:
             return await interaction.followup.send("That item is out of stock.", ephemeral=True)
         account = db.get(EconomyAccount, interaction.user.id)
         if account is None:
             account = EconomyAccount(user_id=interaction.user.id, balance=0, bank=0)
             db.add(account)
             db.flush()
-        price = int(row.price)
-        meta = row.metadata_json or {}
-        rpg_key = meta.get("rpg_key")
+        price = int(item.price)
         voucher = None
+        rpg_key = (item.metadata_json or {}).get("rpg_key")
         if rpg_key:
             from database.models import RPGInventory
             voucher = db.query(RPGInventory).filter_by(user_id=interaction.user.id, item_key=f"forge_discount:{rpg_key}").with_for_update().first()
             if voucher and voucher.quantity > 0:
                 price = max(1, int(price * 0.75))
         if account.balance < price:
-            return await interaction.followup.send(f"You need **{price-account.balance:,} WC** more. Your wallet has **{account.balance:,} WC**.", ephemeral=True)
-        inv = db.query(InventoryItem).filter_by(user_id=interaction.user.id, item_id=row.id).with_for_update().first()
+            return await interaction.followup.send(f"You need **{price-account.balance:,} WC** more. Wallet: **{account.balance:,} WC**.", ephemeral=True)
+        inv = db.query(InventoryItem).filter_by(user_id=interaction.user.id, item_id=item.id).with_for_update().first()
         if inv:
             inv.quantity += 1
         else:
-            db.add(InventoryItem(user_id=interaction.user.id, item_id=row.id, quantity=1))
+            db.add(InventoryItem(user_id=interaction.user.id, item_id=item.id, quantity=1))
         account.balance -= price
-        if row.stock > 0:
-            row.stock -= 1
+        if item.stock > 0:
+            item.stock -= 1
         if voucher and voucher.quantity > 0:
             voucher.quantity -= 1
             if voucher.quantity <= 0:
                 db.delete(voucher)
-        name = row.name
+        name, balance = item.name, account.balance
+        db.commit()
+    await interaction.followup.send(f"✅ Purchased **{name}** for **{price:,} WC**. Wallet: **{balance:,} WC**.", ephemeral=True)
+
+async def phone_purchase_cart(interaction):
+    await interaction.response.defer(ephemeral=True)
+    with SessionLocal() as db:
+        cart = db.query(ShopCartItem).filter_by(user_id=interaction.user.id).all()
+        if not cart:
+            return await interaction.followup.send("🧺 Your cart is empty.", ephemeral=True)
+        account = db.get(EconomyAccount, interaction.user.id)
+        if account is None:
+            account = EconomyAccount(user_id=interaction.user.id, balance=0, bank=0)
+            db.add(account)
+            db.flush()
+        purchases = []
+        total = 0
+        for row in cart:
+            item = db.query(ShopItem).filter(ShopItem.id == row.item_id).with_for_update().first()
+            if not item or item.stock == 0:
+                continue
+            qty = row.quantity if item.stock < 0 else min(row.quantity, item.stock)
+            if qty > 0:
+                total += int(item.price) * qty
+                purchases.append((row, item, qty))
+        if not purchases:
+            return await interaction.followup.send("None of your cart items are currently available.", ephemeral=True)
+        if account.balance < total:
+            return await interaction.followup.send(f"Your cart costs **{total:,} WC**, but your wallet has **{account.balance:,} WC**.", ephemeral=True)
+        names = []
+        for row, item, qty in purchases:
+            inv = db.query(InventoryItem).filter_by(user_id=interaction.user.id, item_id=item.id).with_for_update().first()
+            if inv:
+                inv.quantity += qty
+            else:
+                db.add(InventoryItem(user_id=interaction.user.id, item_id=item.id, quantity=qty))
+            account.balance -= int(item.price) * qty
+            if item.stock > 0:
+                item.stock -= qty
+            names.append(f"{item.name} ×{qty}")
+            if qty >= row.quantity:
+                db.delete(row)
+            else:
+                row.quantity -= qty
         balance = account.balance
         db.commit()
-    await interaction.followup.send(f"✅ Purchased **{name}** for **{price:,} WC**. Wallet balance: **{balance:,} WC**.", ephemeral=True)
+    await interaction.followup.send(f"🧺 **Cart purchased**\n" + "\n".join(names) + f"\nTotal: **{total:,} WC**\nWallet: **{balance:,} WC**", ephemeral=True)
+
+@bot.tree.command(name="shop", description="Browse the global WoodsClub shop")
+async def global_shop(interaction: discord.Interaction):
+    await interaction.response.defer()
+    await show_phone_shop(interaction)
+
+@bot.tree.command(name="buy", description="Purchase an item from the global WoodsClub shop")
+@app_commands.describe(item="Exact shop item name")
+async def global_buy(interaction: discord.Interaction, item: str):
+    await phone_purchase_item_by_name(interaction, item)
+
+async def phone_purchase_item_by_name(interaction, item_name):
+    with SessionLocal() as db:
+        row = db.query(ShopItem).filter(ShopItem.name == item_name).first()
+        item_id = row.id if row else None
+    if not item_id:
+        return await interaction.response.send_message("That item is not available in the shop.", ephemeral=True)
+    await phone_purchase_item(interaction, item_id)
 
 @bot.tree.command(name="inventory", description="View your WoodsClub global and RPG shop inventory")
 async def global_inventory(interaction: discord.Interaction):
