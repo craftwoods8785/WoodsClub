@@ -587,7 +587,7 @@ rpg_data = load_rpg()
 @bot.tree.command(name="help", description="Show WoodsClub commands and help")
 async def help_command(interaction: discord.Interaction):
     embed = discord.Embed(title="🌲 WoodsClub Help", description="Available commands on this phone-only build.", color=0xE8C98F)
-    embed.add_field(name="Economy", value="`/balance` • `/daily` • `/pay` • `/deposit` • `/withdraw` • `/leaderboard`", inline=False)
+    embed.add_field(name="Economy & Shop", value="`/balance` • `/daily` • `/pay` • `/deposit` • `/withdraw` • `/leaderboard` • `/shop` • `/buy` • `/inventory`", inline=False)
     embed.add_field(name="Games", value="`/coinflip` • `/rps` • `/roll` • `/8ball` • `/guess`", inline=False)
     embed.add_field(name="RPG", value="`/rpg profile` • `/rpg hunt` • `/rpg rest` • `/rpg use` • `/rpg battle` • `/rpg equipment` • `/rpg equip` • `/rpg forge` • `/rpg sell` • `/rpg skills` • `/rpg quests` • `/rpg boss` • `/hunt`", inline=False)
     embed.add_field(name="Moderation", value="`/ban` • `/kick` • `/timeout` • `/purge` • `/lock` • `/unlock`", inline=False)
