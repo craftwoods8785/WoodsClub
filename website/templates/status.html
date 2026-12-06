@@ -1,8 +1,0 @@
-{% extends 'base.html' %}
-{% block title %}System Status — WoodsClub{% endblock %}
-{% block content %}
-<script>setTimeout(function(){ window.location.reload(); }, 30000);</script>
-<section class="status-hero"><div class="eyebrow">WOODSCLUB SYSTEM STATUS</div><h1>Service health, <em>clearly reported.</em></h1><div class="status-overall {{overall}}"><i></i>{{overall|upper}}</div><p>Live checks for the WoodsClub website and database. This page refreshes every 30 seconds. Discord bot runtime telemetry is not collected here.</p><small>Last checked: {{checked_at.strftime('%d %b %Y · %H:%M:%S UTC')}}</small></section>
-<section class="section compact"><div class="status-grid">{% for s in services %}<article class="status-card {{'up' if s.ok else 'down'}}"><div><span class="status-light"></span><h3>{{s.name}}</h3></div><strong>{{'Operational' if s.ok else 'Attention'}}</strong><p>{{s.detail}}</p></article>{% endfor %}</div></section>
-<section class="section compact"><div class="showcase-card"><div><div class="eyebrow">NEED HELP?</div><h2>Experiencing a problem?</h2><p>A status check is a point-in-time signal, not a guarantee that every command or feature is working. Check the docs or send a detailed support request.</p></div><div class="hero-actions"><a class="btn glass" href="{{url_for('main.status')}}">Refresh Now</a><a class="btn primary" href="{{url_for('main.support')}}">Contact Support</a></div></div></section>
-{% endblock %}
