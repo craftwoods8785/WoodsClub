@@ -16,7 +16,7 @@ from pathlib import Path
 import discord
 from discord import app_commands
 from discord.ext import commands, tasks
-from shared.config import DISCORD_TOKEN, LOG_LEVEL
+from shared.config import DISCORD_TOKEN, LOG_LEVEL, OWNER_ID
 
 logging.basicConfig(
     level=getattr(logging, LOG_LEVEL.upper(), logging.INFO),
@@ -47,6 +47,7 @@ def save_giveaways(data: dict) -> None:
 giveaways = load_giveaways()
 
 ECONOMY_FILE = DATA_DIR / "phone_economy.json"
+RPG_FILE = DATA_DIR / "phone_rpg.json"
 
 def load_economy() -> dict:
     try:
@@ -79,6 +80,8 @@ class WoodsClubBot(commands.Bot):
 
 
 intents = discord.Intents.default()
+intents.message_content = True
+intents.members = True
 bot = WoodsClubBot(command_prefix="!", intents=intents)
 
 
@@ -419,6 +422,142 @@ async def giveaway(
         "ended": False,
     }
     save_giveaways(giveaways)
+
+
+# Help and original-style administration commands.
+def owner_check(ctx: commands.Context) -> bool:
+    return bool(OWNER_ID and ctx.author.id == OWNER_ID)
+
+def load_rpg() -> dict:
+    try:
+        value = json.loads(RPG_FILE.read_text(encoding="utf-8"))
+        return value if isinstance(value, dict) else {}
+    except (FileNotFoundError, json.JSONDecodeError, OSError):
+        return {}
+
+def save_rpg(value: dict) -> None:
+    temp = RPG_FILE.with_suffix(".tmp")
+    temp.write_text(json.dumps(value, indent=2), encoding="utf-8")
+    temp.replace(RPG_FILE)
+
+rpg_data = load_rpg()
+
+@bot.tree.command(name="help", description="Show WoodsClub commands and help")
+async def help_command(interaction: discord.Interaction):
+    embed = discord.Embed(title="🌲 WoodsClub Help", description="Available commands on this phone-only build.", color=0xE8C98F)
+    embed.add_field(name="Economy", value="`/balance` • `/daily` • `/pay` • `/leaderboard`", inline=False)
+    embed.add_field(name="Games", value="`/coinflip` • `/rps` • `/roll` • `/8ball` • `/guess`", inline=False)
+    embed.add_field(name="Moderation", value="`/ban` • `/kick` • `/timeout` • `/purge` • `/lock` • `/unlock`", inline=False)
+    embed.add_field(name="Giveaways & Admin", value="`/giveaway` • `/announce`", inline=False)
+    embed.add_field(name="Owner prefix commands", value="`!Status <activity/status>` • `!rpg xp add @user <amount>` • `!rpg level set @user <level>` • `!money add/remove/set @user <amount>`", inline=False)
+    embed.set_footer(text="Owner commands require OWNER_ID in .env; prefix commands require Message Content Intent.")
+    await interaction.response.send_message(embed=embed, ephemeral=True)
+
+@bot.tree.command(name="announce", description="Send an announcement to a server channel")
+@app_commands.describe(title="Announcement title", message="Announcement text", role="Optional role to mention", channel="Target channel")
+@app_commands.default_permissions(manage_guild=True)
+@app_commands.checks.has_permissions(manage_guild=True)
+async def announce(interaction: discord.Interaction, title: app_commands.Range[str, 1, 256], message: app_commands.Range[str, 1, 4000], role: discord.Role | None = None, channel: discord.TextChannel | None = None):
+    target = channel or interaction.channel
+    if not isinstance(target, discord.TextChannel):
+        return await interaction.response.send_message("Choose a text channel.", ephemeral=True)
+    if role and role.guild.id != interaction.guild_id:
+        return await interaction.response.send_message("That role belongs to another server.", ephemeral=True)
+    embed = discord.Embed(title=title, description=message, color=0xE8C98F, timestamp=datetime.now(timezone.utc))
+    embed.set_footer(text="WoodsClub • Made by Himanshu")
+    await target.send(content=role.mention if role else None, embed=embed, allowed_mentions=discord.AllowedMentions(roles=True))
+    await interaction.response.send_message(f"📢 Announcement sent to {target.mention}.", ephemeral=True)
+
+@bot.command(name="Status", aliases=["status"], hidden=True)
+async def owner_status(ctx: commands.Context, *, value: str = ""):
+    if not owner_check(ctx):
+        return
+    raw = value.strip()
+    if not raw:
+        return await ctx.reply("Usage: `!Status <Playing|Listening|Watching|Competing|Online|Idle|DND> [text]`")
+    parts = raw.split(maxsplit=1)
+    mode = parts[0].casefold()
+    text_value = parts[1] if len(parts) > 1 else ""
+    statuses = {"online": discord.Status.online, "idle": discord.Status.idle, "dnd": discord.Status.dnd, "invisible": discord.Status.invisible}
+    if mode in statuses and not text_value:
+        await bot.change_presence(status=statuses[mode], activity=None)
+        return await ctx.reply(f"✅ Presence set to {mode}.")
+    kinds = {"playing": discord.ActivityType.playing, "listening": discord.ActivityType.listening, "watching": discord.ActivityType.watching, "competing": discord.ActivityType.competing}
+    if mode not in kinds or not text_value:
+        return await ctx.reply("Invalid status. Example: `!Status Playing WoodsClub`")
+    await bot.change_presence(status=discord.Status.online, activity=discord.Activity(type=kinds[mode], name=text_value[:128]))
+    await ctx.reply(f"✅ Bot activity updated: **{mode.title()} {text_value[:128]}**")
+
+@bot.group(name="rpg", invoke_without_command=True, hidden=True)
+async def owner_rpg(ctx: commands.Context):
+    if owner_check(ctx):
+        await ctx.reply("Use `!rpg xp add @user <amount>` or `!rpg level set @user <level>`.")
+
+@owner_rpg.group(name="xp", invoke_without_command=True, hidden=True)
+async def owner_rpg_xp(ctx: commands.Context):
+    if owner_check(ctx):
+        await ctx.reply("Usage: `!rpg xp add @user <amount>`")
+
+@owner_rpg_xp.command(name="add", hidden=True)
+async def owner_rpg_xp_add(ctx: commands.Context, member: discord.User, amount: int):
+    if not owner_check(ctx): return
+    if not 1 <= amount <= 100_000_000:
+        return await ctx.reply("XP must be between 1 and 100,000,000.")
+    rec = rpg_data.setdefault(str(member.id), {"level": 1, "xp": 0})
+    rec["xp"] = int(rec.get("xp", 0)) + amount
+    # Apply the original WoodsClub progression thresholds: 1,500 XP per level.
+    gained = 0
+    while rec["level"] < 200 and rec["xp"] >= rec["level"] * 1500:
+        rec["xp"] -= rec["level"] * 1500
+        rec["level"] += 1
+        gained += 1
+    save_rpg(rpg_data)
+    await ctx.reply(f"✅ Added **{amount:,} RPG XP** to {member.mention}. Level: **{rec['level']}** • XP: **{rec['xp']:,}** • Levels gained: **{gained}**")
+
+@owner_rpg.group(name="level", invoke_without_command=True, hidden=True)
+async def owner_rpg_level(ctx: commands.Context):
+    if owner_check(ctx):
+        await ctx.reply("Usage: `!rpg level set @user <level>`")
+
+@owner_rpg_level.command(name="set", hidden=True)
+async def owner_rpg_level_set(ctx: commands.Context, member: discord.User, level: int):
+    if not owner_check(ctx): return
+    if not 1 <= level <= 200:
+        return await ctx.reply("RPG level must be between 1 and 200.")
+    rec = rpg_data.setdefault(str(member.id), {"level": 1, "xp": 0})
+    old = int(rec.get("level", 1))
+    rec.update({"level": level, "xp": 0})
+    save_rpg(rpg_data)
+    await ctx.reply(f"✅ Set {member.mention}'s RPG level: **{old} → {level}**. XP reset to 0.")
+
+@bot.group(name="money", invoke_without_command=True, hidden=True)
+async def owner_money(ctx: commands.Context):
+    if owner_check(ctx):
+        await ctx.reply("Use `!money add @user <amount>`, `!money remove @user <amount>`, or `!money set @user <amount>`.")
+
+async def owner_money_change(ctx: commands.Context, member: discord.User, amount: int, mode: str):
+    if not owner_check(ctx): return
+    if amount < 0 or amount > 1_000_000_000_000:
+        return await ctx.reply("Amount must be between 0 and 1,000,000,000,000.")
+    rec = wallet_for(member.id)
+    old = int(rec["balance"])
+    if mode == "remove" and amount > old:
+        return await ctx.reply(f"{member.mention} only has **{old:,} WC**.")
+    rec["balance"] = amount if mode == "set" else old + amount if mode == "add" else old - amount
+    save_economy(economy)
+    await ctx.reply(f"✅ {mode.title()} successful for {member.mention}. Wallet: **{old:,} → {rec['balance']:,} WC**.")
+
+@owner_money.command(name="add", hidden=True)
+async def owner_money_add(ctx: commands.Context, member: discord.User, amount: int):
+    await owner_money_change(ctx, member, amount, "add")
+
+@owner_money.command(name="remove", hidden=True)
+async def owner_money_remove(ctx: commands.Context, member: discord.User, amount: int):
+    await owner_money_change(ctx, member, amount, "remove")
+
+@owner_money.command(name="set", hidden=True)
+async def owner_money_set(ctx: commands.Context, member: discord.User, amount: int):
+    await owner_money_change(ctx, member, amount, "set")
 
 
 @bot.tree.error
