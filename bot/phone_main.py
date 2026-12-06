@@ -491,7 +491,7 @@ async def help_command(interaction: discord.Interaction):
     embed.add_field(name="Giveaways & Admin", value="`/giveaway` • `/announce`", inline=False)
     embed.add_field(name="Owner prefix commands", value="`!Status <activity/status>` • `!rpg xp add @user <amount>` • `!rpg level set @user <level>` • `!money add/remove/set @user <amount>`", inline=False)
     embed.set_footer(text="Owner commands require OWNER_ID in .env; prefix commands require Message Content Intent.")
-    await interaction.response.send_message(embed=embed, ephemeral=True)
+    await interaction.response.send_message(embed=embed)
 
 @bot.tree.command(name="announce", description="Send an announcement to a server channel")
 @app_commands.describe(title="Announcement title", message="Announcement text", role="Optional role to mention", channel="Target channel")
