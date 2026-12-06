@@ -112,9 +112,36 @@ def wallet_for(user_id: int) -> dict:
     return record
 
 
+def migrate_phone_economy_to_sqlite() -> None:
+    """Import balances from the previous JSON-only phone build without overwriting SQLite data."""
+    from datetime import datetime
+    with SessionLocal() as db:
+        for uid, record in economy.items():
+            try:
+                user_id = int(uid)
+                if db.get(EconomyAccount, user_id) is not None:
+                    continue
+                last_daily = None
+                if record.get("last_daily"):
+                    try:
+                        last_daily = datetime.fromisoformat(record["last_daily"])
+                    except (TypeError, ValueError):
+                        pass
+                db.add(EconomyAccount(
+                    user_id=user_id,
+                    balance=max(0, int(record.get("balance", 0))),
+                    bank=max(0, int(record.get("bank", 0))),
+                    last_daily=last_daily,
+                ))
+            except (TypeError, ValueError):
+                log.warning("Skipping invalid legacy wallet record %r", uid)
+        db.commit()
+
+
 class WoodsClubBot(commands.Bot):
     async def setup_hook(self) -> None:
         init_db()
+        migrate_phone_economy_to_sqlite()
         register_rpg(self)
         self.add_view(GiveawayJoinView())
         if not giveaway_loop.is_running():
@@ -547,6 +574,7 @@ async def help_command(interaction: discord.Interaction):
     embed = discord.Embed(title="🌲 WoodsClub Help", description="Available commands on this phone-only build.", color=0xE8C98F)
     embed.add_field(name="Economy", value="`/balance` • `/daily` • `/pay` • `/deposit` • `/withdraw` • `/leaderboard`", inline=False)
     embed.add_field(name="Games", value="`/coinflip` • `/rps` • `/roll` • `/8ball` • `/guess`", inline=False)
+    embed.add_field(name="RPG", value="`/rpg profile` • `/rpg hunt` • `/rpg rest` • `/rpg use` • `/rpg battle` • `/rpg equipment` • `/rpg equip` • `/rpg forge` • `/rpg sell` • `/rpg skills` • `/rpg quests` • `/rpg boss` • `/hunt`", inline=False)
     embed.add_field(name="Moderation", value="`/ban` • `/kick` • `/timeout` • `/purge` • `/lock` • `/unlock`", inline=False)
     embed.add_field(name="Giveaways & Admin", value="`/giveaway` • `/announce`", inline=False)
     embed.add_field(name="Owner prefix commands", value="`!Status <activity/status>` • `!rpg xp add @user <amount>` • `!rpg level set @user <level>` • `!money add/remove/set @user <amount>`", inline=False)
