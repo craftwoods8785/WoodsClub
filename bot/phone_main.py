@@ -59,18 +59,56 @@ def load_economy() -> dict:
     except (FileNotFoundError, json.JSONDecodeError, OSError):
         return {}
 
+_dirty_wallet_ids: set[str] = set()
+
 def save_economy(data: dict) -> None:
+    """Persist changed wallet records to the same local SQLite economy used by RPG."""
+    if not _dirty_wallet_ids:
+        return
+    from datetime import datetime
+    with SessionLocal() as db:
+        for uid in list(_dirty_wallet_ids):
+            record = data.get(uid)
+            if not isinstance(record, dict):
+                continue
+            account = db.get(EconomyAccount, int(uid))
+            if account is None:
+                account = EconomyAccount(user_id=int(uid), balance=0, bank=0)
+                db.add(account)
+            account.balance = int(record.get("balance", 0))
+            account.bank = int(record.get("bank", 0))
+            last_daily = record.get("last_daily")
+            if last_daily:
+                try:
+                    account.last_daily = datetime.fromisoformat(last_daily)
+                except (TypeError, ValueError):
+                    account.last_daily = None
+            else:
+                account.last_daily = None
+        db.commit()
+    _dirty_wallet_ids.clear()
+    # Keep a local JSON backup for portability; SQLite remains authoritative.
     temp = ECONOMY_FILE.with_suffix(".tmp")
     temp.write_text(json.dumps(data, indent=2), encoding="utf-8")
     temp.replace(ECONOMY_FILE)
 
+
 economy = load_economy()
 
 def wallet_for(user_id: int) -> dict:
-    record = economy.setdefault(str(user_id), {"balance": 0, "bank": 0, "last_daily": None})
+    uid = str(int(user_id))
+    with SessionLocal() as db:
+        account = db.get(EconomyAccount, int(user_id))
+        if account is not None:
+            last_daily = account.last_daily.isoformat() if account.last_daily else None
+            record = {"balance": int(account.balance or 0), "bank": int(account.bank or 0), "last_daily": last_daily}
+        else:
+            record = economy.get(uid, {"balance": 0, "bank": 0, "last_daily": None})
     record.setdefault("balance", 0)
     record.setdefault("bank", 0)
     record.setdefault("last_daily", None)
+    economy[uid] = record
+    _dirty_wallet_ids.add(uid)
     return record
 
 
