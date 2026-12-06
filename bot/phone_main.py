@@ -19,7 +19,7 @@ from discord import app_commands
 from discord.ext import commands, tasks
 from shared.config import DISCORD_TOKEN, LOG_LEVEL, OWNER_ID
 from database.core import init_db, SessionLocal
-from database.models import EconomyAccount, EconomyCooldown
+from database.models import EconomyAccount, EconomyCooldown, RPGProfile, ShopItem, InventoryItem
 from bot.rpg import register_rpg
 
 logging.basicConfig(
@@ -648,16 +648,20 @@ async def owner_rpg_xp_add(ctx: commands.Context, member: discord.User, amount: 
     if not owner_check(ctx): return
     if not 1 <= amount <= 100_000_000:
         return await ctx.reply("XP must be between 1 and 100,000,000.")
-    rec = rpg_data.setdefault(str(member.id), {"level": 1, "xp": 0})
-    rec["xp"] = int(rec.get("xp", 0)) + amount
-    # Apply the original WoodsClub progression thresholds: 1,500 XP per level.
-    gained = 0
-    while rec["level"] < 200 and rec["xp"] >= rec["level"] * 1500:
-        rec["xp"] -= rec["level"] * 1500
-        rec["level"] += 1
-        gained += 1
-    save_rpg(rpg_data)
-    await ctx.reply(f"✅ Added **{amount:,} RPG XP** to {member.mention}. Level: **{rec['level']}** • XP: **{rec['xp']:,}** • Levels gained: **{gained}**")
+    with SessionLocal() as db:
+        rec = db.get(RPGProfile, member.id)
+        if rec is None:
+            rec = RPGProfile(user_id=member.id, level=1, xp=0, energy=100)
+            db.add(rec)
+        rec.xp += amount
+        gained = 0
+        while rec.level < 200 and rec.xp >= rec.level * 1500:
+            rec.xp -= rec.level * 1500
+            rec.level += 1
+            gained += 1
+        level_now, xp_now = rec.level, rec.xp
+        db.commit()
+    await ctx.reply(f"✅ Added **{amount:,} RPG XP** to {member.mention}. Level: **{level_now}** • XP: **{xp_now:,}** • Levels gained: **{gained}**")
 
 @owner_rpg.group(name="level", invoke_without_command=True, hidden=True)
 async def owner_rpg_level(ctx: commands.Context):
@@ -669,11 +673,99 @@ async def owner_rpg_level_set(ctx: commands.Context, member: discord.User, level
     if not owner_check(ctx): return
     if not 1 <= level <= 200:
         return await ctx.reply("RPG level must be between 1 and 200.")
-    rec = rpg_data.setdefault(str(member.id), {"level": 1, "xp": 0})
-    old = int(rec.get("level", 1))
-    rec.update({"level": level, "xp": 0})
-    save_rpg(rpg_data)
-    await ctx.reply(f"✅ Set {member.mention}'s RPG level: **{old} → {level}**. XP reset to 0.")
+    with SessionLocal() as db:
+        rec = db.get(RPGProfile, member.id)
+        if rec is None:
+            rec = RPGProfile(user_id=member.id, level=1, xp=0, energy=100)
+            db.add(rec)
+        old = int(rec.level or 1)
+        rec.level = level
+        rec.xp = 0
+        rec.boss_hp = None
+        db.commit()
+    await ctx.reply(f"✅ Set {member.mention}'s RPG level: **{old} → {level}**. XP reset to 0. The change is saved to the live RPG database.")
+
+
+# Global WoodsClub shop and inventory. RPG equipment and recovery items share
+# these tables, so purchases are immediately usable by the RPG commands.
+async def _shop_item_choices(interaction: discord.Interaction, current: str):
+    with SessionLocal() as db:
+        rows = db.query(ShopItem).filter(ShopItem.name.ilike(f"%{current}%")).order_by(ShopItem.price).limit(25).all()
+        return [app_commands.Choice(name=f"{row.name} • {row.price:,} WC"[:100], value=row.name) for row in rows]
+
+@bot.tree.command(name="shop", description="Browse the global WoodsClub shop")
+async def global_shop(interaction: discord.Interaction):
+    await interaction.response.defer()
+    with SessionLocal() as db:
+        rows = db.query(ShopItem).order_by(ShopItem.category, ShopItem.price, ShopItem.name).limit(100).all()
+        if not rows:
+            return await interaction.followup.send("🛒 The global shop is empty right now.")
+        embed = discord.Embed(title="🛒 WoodsClub Global Shop", description="Buy items with WC. RPG gear and recovery items purchased here can be used in your RPG.", color=0x8B5CF6)
+        grouped = {}
+        for item in rows:
+            grouped.setdefault((item.category or "other").title(), []).append(item)
+        for category, items in grouped.items():
+            lines = []
+            for item in items[:12]:
+                stock = "Unlimited" if item.stock < 0 else str(item.stock)
+                lines.append(f"**{item.name}** — {item.price:,} WC\n{item.description or 'WoodsClub item'} • Stock: {stock}")
+            embed.add_field(name=f"📦 {category}", value="\n".join(lines)[:1024], inline=False)
+        embed.set_footer(text="Use /buy item:<item name> to purchase • WoodsClub")
+    await interaction.followup.send(embed=embed)
+
+@bot.tree.command(name="buy", description="Purchase an item from the global WoodsClub shop")
+@app_commands.describe(item="Choose the item you want to purchase")
+@app_commands.autocomplete(item=_shop_item_choices)
+async def global_buy(interaction: discord.Interaction, item: str):
+    await interaction.response.defer(ephemeral=True)
+    with SessionLocal() as db:
+        row = db.query(ShopItem).filter(ShopItem.name == item).with_for_update().first()
+        if row is None:
+            return await interaction.followup.send("That item is not available in the shop.", ephemeral=True)
+        if row.stock == 0:
+            return await interaction.followup.send("That item is out of stock.", ephemeral=True)
+        account = db.get(EconomyAccount, interaction.user.id)
+        if account is None:
+            account = EconomyAccount(user_id=interaction.user.id, balance=0, bank=0)
+            db.add(account)
+            db.flush()
+        price = int(row.price)
+        meta = row.metadata_json or {}
+        rpg_key = meta.get("rpg_key")
+        voucher = None
+        if rpg_key:
+            from database.models import RPGInventory
+            voucher = db.query(RPGInventory).filter_by(user_id=interaction.user.id, item_key=f"forge_discount:{rpg_key}").with_for_update().first()
+            if voucher and voucher.quantity > 0:
+                price = max(1, int(price * 0.75))
+        if account.balance < price:
+            return await interaction.followup.send(f"You need **{price-account.balance:,} WC** more. Your wallet has **{account.balance:,} WC**.", ephemeral=True)
+        inv = db.query(InventoryItem).filter_by(user_id=interaction.user.id, item_id=row.id).with_for_update().first()
+        if inv:
+            inv.quantity += 1
+        else:
+            db.add(InventoryItem(user_id=interaction.user.id, item_id=row.id, quantity=1))
+        account.balance -= price
+        if row.stock > 0:
+            row.stock -= 1
+        if voucher and voucher.quantity > 0:
+            voucher.quantity -= 1
+            if voucher.quantity <= 0:
+                db.delete(voucher)
+        name = row.name
+        balance = account.balance
+        db.commit()
+    await interaction.followup.send(f"✅ Purchased **{name}** for **{price:,} WC**. Wallet balance: **{balance:,} WC**.", ephemeral=True)
+
+@bot.tree.command(name="inventory", description="View your WoodsClub global and RPG shop inventory")
+async def global_inventory(interaction: discord.Interaction):
+    await interaction.response.defer(ephemeral=True)
+    with SessionLocal() as db:
+        rows = db.query(InventoryItem).filter_by(user_id=interaction.user.id).all()
+        catalog = {x.id: x for x in db.query(ShopItem).all()}
+        lines = [f"• **{catalog[x.item_id].name}** ×{x.quantity}" for x in rows if x.item_id in catalog and x.quantity > 0]
+    embed = discord.Embed(title="🎒 WoodsClub Inventory", description="\n".join(lines[:40]) if lines else "Your inventory is empty. Use /shop to browse items.", color=0x8B5CF6)
+    await interaction.followup.send(embed=embed, ephemeral=True)
 
 @bot.group(name="money", invoke_without_command=True, hidden=True)
 async def owner_money(ctx: commands.Context):
