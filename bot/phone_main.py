@@ -10,6 +10,7 @@ import json
 import logging
 import os
 import random
+import secrets
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -374,32 +375,46 @@ async def leaderboard(interaction: discord.Interaction):
 
 @bot.tree.command(name="coinflip", description="Bet WC on heads or tails")
 @app_commands.describe(bet="WC to bet", choice="heads or tails")
-async def coinflip(interaction: discord.Interaction, bet: app_commands.Range[int, 1, 1000000000], choice: str):
+async def coinflip(interaction: discord.Interaction, bet: app_commands.Range[int, 1, 1000000], choice: str):
     await interaction.response.defer()
     choice = choice.lower().strip()
     if choice not in ("heads", "tails"):
         return await interaction.followup.send("Choice must be heads or tails.", ephemeral=True)
+    if bet < 1:
+        return await interaction.followup.send("Bet must be between 1 and 1,000,000 WC.", ephemeral=True)
     with SessionLocal() as db:
+        cooldown = db.get(EconomyCooldown, (interaction.user.id, "coinflip"))
+        now = datetime.now(timezone.utc)
+        if cooldown and cooldown.last_used:
+            last = cooldown.last_used
+            if last.tzinfo is None:
+                last = last.replace(tzinfo=timezone.utc)
+            remaining = 30 - (now - last).total_seconds()
+            if remaining > 0:
+                return await interaction.followup.send(f"⏳ Try again in **{int(remaining) + 1}s**.", ephemeral=True)
         account = db.get(EconomyAccount, interaction.user.id)
         if account is None or int(account.balance or 0) < bet:
-            return await interaction.followup.send("❌ You do not have enough wallet WC for that bet.", ephemeral=True)
+            available = int(account.balance or 0) if account else 0
+            return await interaction.followup.send(f"You only have **{available:,} WC** available.", ephemeral=True)
         account.balance = int(account.balance or 0) - bet
-        won = random.randrange(100) < 40
+        if cooldown is None:
+            cooldown = EconomyCooldown(user_id=interaction.user.id, action="coinflip", last_used=now)
+            db.add(cooldown)
+        else:
+            cooldown.last_used = now
+        won = secrets.randbelow(100) < 40
         result = choice if won else ("tails" if choice == "heads" else "heads")
         if won:
             account.balance += bet * 2
-            outcome = f"🎉 You won **{bet:,} WC profit**!"
+            outcome = f"🎉 You won {bet:,} WC profit!"
         else:
-            outcome = f"💸 You lost **{bet:,} WC**."
+            outcome = f"💸 You lost {bet:,} WC."
         balance_now = int(account.balance or 0)
         db.commit()
-    embed = discord.Embed(
-        title="🪙 WoodsClub Coin Flip",
-        description=f"You chose **{choice.title()}**.\nResult: **{result.title()}**\n\n{outcome}\nBalance: **{balance_now:,} WC**",
-        color=0x2ECC71 if won else 0xE74C3C,
+    await interaction.followup.send(
+        f"🪙 **Coin Flip**\nYou chose **{choice.title()}**.\nResult: **{result.title()}**\n"
+        f"{outcome}\nBalance: **{balance_now:,} WC**"
     )
-    embed.set_footer(text="WoodsClub Economy • 40% win / 60% loss")
-    await interaction.followup.send(embed=embed)
 
 
 @bot.tree.command(name="rps", description="Play Rock Paper Scissors")
