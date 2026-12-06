@@ -17,6 +17,9 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 from shared.config import DISCORD_TOKEN, LOG_LEVEL, OWNER_ID
+from database.core import init_db, SessionLocal
+from database.models import EconomyAccount, EconomyCooldown
+from bot.rpg import register_rpg
 
 logging.basicConfig(
     level=getattr(logging, LOG_LEVEL.upper(), logging.INFO),
@@ -73,6 +76,8 @@ def wallet_for(user_id: int) -> dict:
 
 class WoodsClubBot(commands.Bot):
     async def setup_hook(self) -> None:
+        init_db()
+        register_rpg(self)
         self.add_view(GiveawayJoinView())
         if not giveaway_loop.is_running():
             giveaway_loop.start()
@@ -180,28 +185,26 @@ async def ping(interaction: discord.Interaction):
 
 
 
-@bot.tree.command(name="balance", description="Check your global WoodsClub wallet")
-@app_commands.describe(user="Check another user's wallet")
-async def balance(interaction: discord.Interaction, user: discord.User | None = None):
-    target = user or interaction.user
-    record = wallet_for(target.id)
-    save_economy(economy)
-    wallet = int(record.get("balance", 0))
-    bank = int(record.get("bank", 0))
-    total = wallet + bank
+@bot.tree.command(name="balance", description="View your global WoodsClub wallet")
+async def balance(interaction: discord.Interaction):
+    await interaction.response.defer()
+    with SessionLocal() as db:
+        account = db.get(EconomyAccount, interaction.user.id)
+        if account is None:
+            account = EconomyAccount(user_id=interaction.user.id, balance=0, bank=0)
+            db.add(account)
+            db.commit()
+        wallet, bank = int(account.balance or 0), int(account.bank or 0)
     embed = discord.Embed(
-        title=f"💰 {target.display_name}'s WoodsClub Balance",
-        color=0xE8C98F,
-        timestamp=datetime.now(timezone.utc),
+        title="💰 WoodsClub Wallet",
+        description="Your global WoodsClub currency balance.",
+        color=0x8B5CF6,
     )
-    embed.add_field(name="👛 Wallet", value=f"**{wallet:,} WC**", inline=True)
+    embed.add_field(name="💵 Wallet", value=f"**{wallet:,} WC**", inline=True)
     embed.add_field(name="🏦 Bank", value=f"**{bank:,} WC**", inline=True)
-    embed.add_field(name="💎 Total Wealth", value=f"**{total:,} WC**", inline=False)
-    embed.set_footer(text="WoodsClub • Global Economy")
-    await interaction.response.send_message(
-        embed=embed,
-        ephemeral=(user is not None and target.id != interaction.user.id),
-    )
+    embed.add_field(name="💎 Total", value=f"**{wallet + bank:,} WC**", inline=False)
+    embed.set_footer(text="WoodsClub Economy • Made by Himanshu")
+    await interaction.followup.send(embed=embed)
 
 
 @bot.tree.command(name="daily", description="Claim your global daily WC reward")
@@ -304,15 +307,34 @@ async def leaderboard(interaction: discord.Interaction):
     await interaction.response.send_message(embed=embed)
 
 
-@bot.tree.command(name="coinflip", description="Flip a coin")
-@app_commands.choices(choice=[
-    app_commands.Choice(name="Heads", value="Heads"),
-    app_commands.Choice(name="Tails", value="Tails"),
-])
-async def coinflip(interaction: discord.Interaction, choice: app_commands.Choice[str] | None = None):
-    result = random.choice(["Heads", "Tails"])
-    suffix = f" You {'won' if choice.value == result else 'lost'}!" if choice else ""
-    await interaction.response.send_message(f"🪙 **{result}**.{suffix}")
+@bot.tree.command(name="coinflip", description="Bet WC on heads or tails")
+@app_commands.describe(bet="WC to bet", choice="heads or tails")
+async def coinflip(interaction: discord.Interaction, bet: app_commands.Range[int, 1, 1000000000], choice: str):
+    await interaction.response.defer()
+    choice = choice.lower().strip()
+    if choice not in ("heads", "tails"):
+        return await interaction.followup.send("Choice must be heads or tails.", ephemeral=True)
+    with SessionLocal() as db:
+        account = db.get(EconomyAccount, interaction.user.id)
+        if account is None or int(account.balance or 0) < bet:
+            return await interaction.followup.send("❌ You do not have enough wallet WC for that bet.", ephemeral=True)
+        account.balance = int(account.balance or 0) - bet
+        won = random.randrange(100) < 40
+        result = choice if won else ("tails" if choice == "heads" else "heads")
+        if won:
+            account.balance += bet * 2
+            outcome = f"🎉 You won **{bet:,} WC profit**!"
+        else:
+            outcome = f"💸 You lost **{bet:,} WC**."
+        balance_now = int(account.balance or 0)
+        db.commit()
+    embed = discord.Embed(
+        title="🪙 WoodsClub Coin Flip",
+        description=f"You chose **{choice.title()}**.\nResult: **{result.title()}**\n\n{outcome}\nBalance: **{balance_now:,} WC**",
+        color=0x2ECC71 if won else 0xE74C3C,
+    )
+    embed.set_footer(text="WoodsClub Economy • 40% win / 60% loss")
+    await interaction.followup.send(embed=embed)
 
 
 @bot.tree.command(name="rps", description="Play Rock Paper Scissors")
