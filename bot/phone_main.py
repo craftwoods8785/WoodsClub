@@ -19,7 +19,7 @@ from discord import app_commands
 from discord.ext import commands, tasks
 from shared.config import DISCORD_TOKEN, LOG_LEVEL, OWNER_ID
 from database.core import init_db, SessionLocal
-from database.models import EconomyAccount, EconomyCooldown, RPGProfile, ShopItem, InventoryItem, ShopCartItem
+from database.models import EconomyAccount, EconomyCooldown, RPGProfile, ShopItem, InventoryItem, ShopCartItem, GlobalLevelProfile
 from bot.rpg import register_rpg
 
 logging.basicConfig(
@@ -243,6 +243,114 @@ async def before_giveaway_loop():
 @bot.event
 async def on_ready():
     log.info("WoodsClub online as %s in %s servers", bot.user, len(bot.guilds))
+
+
+# Global chat leveling: one profile per Discord user, never keyed by guild.
+GLOBAL_LEVEL_COOLDOWN = 60
+GLOBAL_LEVEL_XP_MIN = 15
+GLOBAL_LEVEL_XP_MAX = 25
+
+
+def global_xp_needed(level: int) -> int:
+    return max(1, int(level)) * 100
+
+
+@bot.listen("on_message")
+async def award_global_chat_xp(message: discord.Message):
+    # A listener is used so discord.py's normal on_message still processes !prefix commands.
+    if message.author.bot or message.guild is None:
+        return
+    try:
+        with SessionLocal() as db:
+            row = db.get(GlobalLevelProfile, message.author.id)
+            if row is None:
+                row = GlobalLevelProfile(user_id=message.author.id, xp=0, level=1, messages=0)
+                db.add(row)
+                db.flush()
+            row.messages = int(row.messages or 0) + 1
+            now = datetime.now(timezone.utc)
+            last = row.last_xp_at
+            if last is not None and last.tzinfo is None:
+                last = last.replace(tzinfo=timezone.utc)
+            if last is not None and (now - last).total_seconds() < GLOBAL_LEVEL_COOLDOWN:
+                db.commit()
+                return
+            row.last_xp_at = now
+            row.xp = int(row.xp or 0) + random.randint(GLOBAL_LEVEL_XP_MIN, GLOBAL_LEVEL_XP_MAX)
+            gained_levels = []
+            while int(row.xp) >= global_xp_needed(row.level):
+                row.xp -= global_xp_needed(row.level)
+                row.level += 1
+                gained_levels.append(row.level)
+            db.commit()
+        if gained_levels:
+            try:
+                await message.channel.send(
+                    f"🎉 {message.author.mention} reached **Global Level {gained_levels[-1]}**!"
+                )
+            except discord.HTTPException:
+                log.warning("Could not send global level-up message in channel %s", message.channel.id)
+    except Exception:
+        log.exception("Global chat XP award failed for user %s", message.author.id)
+
+
+@bot.tree.command(name="rank", description="View your global WoodsClub chat level and XP")
+@app_commands.describe(member="View another user's global chat rank")
+async def global_rank(interaction: discord.Interaction, member: discord.User | None = None):
+    target = member or interaction.user
+    with SessionLocal() as db:
+        row = db.get(GlobalLevelProfile, target.id)
+        if row is None:
+            level, xp, messages = 1, 0, 0
+        else:
+            level, xp, messages = int(row.level or 1), int(row.xp or 0), int(row.messages or 0)
+        needed = global_xp_needed(level)
+        position = (
+            db.query(GlobalLevelProfile)
+            .filter(
+                (GlobalLevelProfile.level > level)
+                | ((GlobalLevelProfile.level == level) & (GlobalLevelProfile.xp > xp))
+            )
+            .count()
+        ) + 1
+    embed = discord.Embed(
+        title=f"🌍 Global Chat Rank — {target.display_name}",
+        color=0xE8C98F,
+    )
+    embed.set_thumbnail(url=target.display_avatar.url)
+    embed.add_field(name="Level", value=f"**{level:,}**", inline=True)
+    embed.add_field(name="Global Rank", value=f"**#{position:,}**", inline=True)
+    embed.add_field(name="Messages", value=f"**{messages:,}**", inline=True)
+    embed.add_field(name="XP Progress", value=f"**{xp:,} / {needed:,} XP**", inline=False)
+    filled = min(12, int((xp / needed) * 12)) if needed else 0
+    embed.add_field(name="Progress", value=f"`{'█' * filled}{'░' * (12 - filled)}` **{int(xp / needed * 100)}%**", inline=False)
+    embed.set_footer(text="Global Chat Level • Shared across all WoodsClub servers")
+    await interaction.response.send_message(embed=embed)
+
+
+@bot.tree.command(name="level-leaderboard", description="View the global WoodsClub chat-level leaderboard")
+async def global_level_leaderboard(interaction: discord.Interaction):
+    with SessionLocal() as db:
+        rows = (
+            db.query(GlobalLevelProfile)
+            .order_by(GlobalLevelProfile.level.desc(), GlobalLevelProfile.xp.desc(), GlobalLevelProfile.messages.desc())
+            .limit(10)
+            .all()
+        )
+        entries = [(int(row.user_id), int(row.level or 1), int(row.xp or 0)) for row in rows]
+    if not entries:
+        return await interaction.response.send_message("No global chat levels yet. Start chatting to earn XP!")
+    lines = [
+        f"**{index}.** <@{uid}> — **Level {level:,}** · {xp:,} XP"
+        for index, (uid, level, xp) in enumerate(entries, start=1)
+    ]
+    embed = discord.Embed(
+        title="🏆 Global Chat Level Leaderboard",
+        description="\\n".join(lines),
+        color=0xE8C98F,
+    )
+    embed.set_footer(text="One global ranking across every WoodsClub server")
+    await interaction.response.send_message(embed=embed)
 
 
 @bot.tree.command(name="ping", description="Check WoodsClub response latency")
@@ -593,6 +701,7 @@ rpg_data = load_rpg()
 @bot.tree.command(name="help", description="Show WoodsClub commands and help")
 async def help_command(interaction: discord.Interaction):
     embed = discord.Embed(title="🌲 WoodsClub Help", description="Available commands on this phone-only build.", color=0xE8C98F)
+    embed.add_field(name="Global Levels", value="`/rank` • `/level-leaderboard`", inline=False)
     embed.add_field(name="Economy & Shop", value="`/balance` • `/daily` • `/pay` • `/deposit` • `/withdraw` • `/leaderboard` • `/shop` • `/buy` • `/inventory`", inline=False)
     embed.add_field(name="Games", value="`/coinflip` • `/rps` • `/roll` • `/8ball` • `/guess`", inline=False)
     embed.add_field(name="RPG", value="`/rpg profile` • `/rpg hunt` • `/rpg rest` • `/rpg use` • `/rpg battle` • `/rpg equipment` • `/rpg equip` • `/rpg forge` • `/rpg sell` • `/rpg skills` • `/rpg quests` • `/rpg boss` • `/hunt`", inline=False)
