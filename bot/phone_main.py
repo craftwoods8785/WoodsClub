@@ -457,7 +457,9 @@ async def help_command(interaction: discord.Interaction):
 @app_commands.describe(title="Announcement title", message="Announcement text", role="Optional role to mention", channel="Target channel")
 @app_commands.default_permissions(manage_guild=True)
 @app_commands.checks.has_permissions(manage_guild=True)
-async def announce(interaction: discord.Interaction, title: app_commands.Range[str, 1, 256], message: app_commands.Range[str, 1, 4000], role: discord.Role | None = None, channel: discord.TextChannel | None = None):
+async def announce(interaction: discord.Interaction, title: str, message: str, role: discord.Role | None = None, channel: discord.TextChannel | None = None):
+    if not title.strip() or len(title) > 256 or not message.strip() or len(message) > 4000:
+        return await interaction.response.send_message("Title must be 1–256 characters and message 1–4000 characters.", ephemeral=True)
     target = channel or interaction.channel
     if not isinstance(target, discord.TextChannel):
         return await interaction.response.send_message("Choose a text channel.", ephemeral=True)
