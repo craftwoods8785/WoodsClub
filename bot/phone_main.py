@@ -282,17 +282,33 @@ async def woodsclub_ai_chat(message: discord.Message):
             await message.reply(
                 "⚠️ AI chat is temporarily unavailable. Please try again in a moment.",
                 mention_author=False,
+                allowed_mentions=discord.AllowedMentions.none(),
             )
             return
+        # Prevent AI-generated user, role, @everyone, and @here pings.
+        safe_answer = (
+            str(answer)
+            .replace("<@", "<@\\u200b")
+            .replace("@everyone", "@\\u200beveryone")
+            .replace("@here", "@\\u200bhere")
+        )
         ai_chat_histories[message.author.id].append({"role": "user", "content": prompt[:1200]})
-        ai_chat_histories[message.author.id].append({"role": "assistant", "content": answer[:1800]})
-        await message.reply(answer[:1800], mention_author=False)
+        ai_chat_histories[message.author.id].append({"role": "assistant", "content": safe_answer[:1800]})
+        await message.reply(
+            safe_answer[:1800],
+            mention_author=False,
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
     except discord.HTTPException:
         log.exception("Could not send WoodsClub AI response in channel %s", message.channel.id)
     except Exception:
         log.exception("WoodsClub AI chat failed for user %s", message.author.id)
         try:
-            await message.reply("⚠️ I couldn't generate a reply just now. Please try again.", mention_author=False)
+            await message.reply(
+                "⚠️ I couldn't generate a reply just now. Please try again.",
+                mention_author=False,
+                allowed_mentions=discord.AllowedMentions.none(),
+            )
         except discord.HTTPException:
             pass
 
