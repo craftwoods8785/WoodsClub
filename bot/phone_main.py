@@ -1107,6 +1107,93 @@ async def owner_money_set(ctx: commands.Context, member: discord.User, amount: i
     await owner_money_change(ctx, member, amount, "set")
 
 
+
+class WoodsClubPollView(discord.ui.View):
+    def __init__(self, question: str, options: list[str], duration_minutes: int):
+        super().__init__(timeout=duration_minutes * 60)
+        self.question = question
+        self.options = options
+        self.votes: dict[int, int] = {}
+        self.message: discord.Message | None = None
+        self.closed = False
+        for index, option in enumerate(options):
+            button = discord.ui.Button(
+                label=option[:80],
+                style=discord.ButtonStyle.primary,
+                custom_id=f"woodsclub_poll_{secrets.token_hex(4)}_{index}",
+            )
+            button.callback = self._make_vote_callback(index)
+            self.add_item(button)
+
+    def make_embed(self, final: bool = False) -> discord.Embed:
+        counts = [sum(1 for choice in self.votes.values() if choice == i) for i in range(len(self.options))]
+        total = len(self.votes)
+        lines = []
+        for i, option in enumerate(self.options):
+            percent = (counts[i] / total * 100) if total else 0
+            filled = round(percent / 10)
+            bars = "▰" * filled + "▱" * (10 - filled)
+            lines.append(f"**{i + 1}. {option}**\n{bars} [{counts[i]} votes · {percent:.1f}%]")
+        embed = discord.Embed(
+            title="📊 " + self.question[:240],
+            description="\n\n".join(lines),
+            color=0xD4AF37,
+        )
+        embed.add_field(name="Total votes", value=str(total), inline=True)
+        embed.add_field(name="Status", value="🔒 Closed" if final else "🟢 Open", inline=True)
+        embed.set_footer(text="WoodsClub Poll • You can change your vote anytime" if not final else "WoodsClub Poll • Voting has ended")
+        return embed
+
+    def _make_vote_callback(self, option_index: int):
+        async def callback(interaction: discord.Interaction):
+            if self.closed:
+                return await interaction.response.send_message("This poll is already closed.", ephemeral=True)
+            self.votes[interaction.user.id] = option_index
+            await interaction.response.edit_message(embed=self.make_embed(), view=self)
+        return callback
+
+    async def on_timeout(self):
+        self.closed = True
+        for child in self.children:
+            child.disabled = True
+        if self.message:
+            try:
+                await self.message.edit(embed=self.make_embed(final=True), view=self)
+            except discord.HTTPException:
+                pass
+
+
+@bot.tree.command(name="poll", description="Create a poll with up to 5 voting options")
+@app_commands.describe(
+    question="What do you want to ask?",
+    options="Options separated with | (example: Yes | No | Maybe)",
+    duration_minutes="How long voting stays open (1–10080 minutes)",
+)
+async def create_poll(
+    interaction: discord.Interaction,
+    question: str,
+    options: str,
+    duration_minutes: app_commands.Range[int, 1, 10080] = 1440,
+):
+    choices = [item.strip() for item in options.split("|") if item.strip()]
+    if len(question.strip()) < 3:
+        return await interaction.response.send_message("Please enter a longer poll question.", ephemeral=True)
+    if len(choices) < 2 or len(choices) > 5:
+        return await interaction.response.send_message("Provide 2 to 5 options separated by |.", ephemeral=True)
+    if any(len(item) > 80 for item in choices):
+        return await interaction.response.send_message("Each option must be 80 characters or fewer.", ephemeral=True)
+    if len({item.casefold() for item in choices}) != len(choices):
+        return await interaction.response.send_message("Poll options must be unique.", ephemeral=True)
+    view = WoodsClubPollView(question.strip(), choices, int(duration_minutes))
+    await interaction.response.send_message(
+        content=f"📊 Poll created by {interaction.user.display_name}",
+        embed=view.make_embed(),
+        view=view,
+        allowed_mentions=discord.AllowedMentions.none(),
+    )
+    view.message = await interaction.original_response()
+
+
 @bot.tree.error
 async def on_app_command_error(interaction: discord.Interaction, error: app_commands.AppCommandError):
     if isinstance(error, app_commands.MissingPermissions):
