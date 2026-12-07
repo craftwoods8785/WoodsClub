@@ -247,6 +247,66 @@ async def on_ready():
     log.info("WoodsClub online as %s in %s servers", bot.user, len(bot.guilds))
 
 
+# Welcome messages are restricted to this exact channel in the user's server.
+WELCOME_CHANNEL_ID = 1520004865814822982
+
+
+@bot.event
+async def on_member_join(member: discord.Member):
+    if member.guild is None:
+        return
+    channel = member.guild.get_channel(WELCOME_CHANNEL_ID)
+    if channel is None:
+        try:
+            channel = await member.guild.fetch_channel(WELCOME_CHANNEL_ID)
+        except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+            log.warning("Welcome channel %s unavailable in guild %s", WELCOME_CHANNEL_ID, member.guild.id)
+            return
+    if not isinstance(channel, discord.TextChannel):
+        log.warning("Configured welcome channel %s is not a text channel", WELCOME_CHANNEL_ID)
+        return
+
+    avatar = member.display_avatar.url
+    embed = discord.Embed(
+        title="✨ Welcome to WoodsClub!",
+        description=(
+            f"Hey {member.mention}, welcome to **{member.guild.name}**! 🎉\\n"
+            "We're glad you're here. Take a moment to read the rules below and enjoy your stay!"
+        ),
+        color=0xD4AF37,
+        timestamp=datetime.now(timezone.utc),
+    )
+    embed.set_thumbnail(url=avatar)
+    embed.add_field(
+        name="📜 Server Rules",
+        value=(
+            " **1.** Be respectful — no harassment, hate speech, or personal attacks.\\n"
+            " **2.** Keep chats appropriate and use the correct channels.\\n"
+            " **3.** No spam, flooding, or unsolicited advertising.\\n"
+            " **4.** No scams, malicious links, or suspicious files.\\n"
+            " **5.** Respect staff decisions and do not abuse bots or exploits.\\n"
+            " **6.** Protect privacy — never share anyone's personal information.\\n"
+            " **7.** Follow Discord's Terms of Service and Community Guidelines."
+        ),
+        inline=False,
+    )
+    embed.add_field(
+        name="🚀 Get Started",
+        value="Read the server channels, introduce yourself, and have fun with the community!",
+        inline=False,
+    )
+    embed.set_image(url=avatar)
+    embed.set_footer(text=f"Member #{member.guild.member_count or '—'} • WoodsClub Community")
+    try:
+        await channel.send(
+            content=f"👋 Welcome {member.mention}!",
+            embed=embed,
+            allowed_mentions=discord.AllowedMentions(users=True, roles=False, everyone=False),
+        )
+    except discord.HTTPException:
+        log.exception("Failed to send welcome message for member %s", member.id)
+
+
 # Global chat leveling: one profile per Discord user, never keyed by guild.
 GLOBAL_LEVEL_COOLDOWN = 60
 GLOBAL_LEVEL_XP_MIN = 15
