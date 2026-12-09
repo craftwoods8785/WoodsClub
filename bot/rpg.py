@@ -2,6 +2,7 @@ import asyncio
 import random
 import logging
 from datetime import datetime, timezone, timedelta
+from zoneinfo import ZoneInfo
 
 import discord
 from discord import app_commands
@@ -1273,7 +1274,7 @@ async def boss(i):
  ok=(member.id==i.guild.owner_id or member.guild_permissions.administrator or member.guild_permissions.manage_guild or member.guild_permissions.manage_messages or bool(names&staff))
  if not ok:return await i.response.send_message("🔒 Only the server owner, admins, moderators, and helpers can start this event.",ephemeral=True)
  await i.response.defer()
- day=now().date().isoformat();gid=i.guild.id;cid=i.channel_id
+ day=datetime.now(ZoneInfo("Asia/Kolkata")).date().isoformat();gid=i.guild.id;cid=i.channel_id
  def create():
   with SessionLocal() as db:
    prefix=f"{day}:{gid}:"
@@ -1289,6 +1290,47 @@ async def boss(i):
   msg=f"⚠️ Today's event already started (round {d['round']}/5)." if d["status"]=="active" else "🏁 Today's five-round event is already complete."
   return await i.followup.send(msg,ephemeral=True)
  await i.followup.send(embed=_boss_embed(d,i.guild),view=BossView(d["id"]))
+
+async def _daily_boss_reset_loop(bot):
+    """Create a fresh round-one event at midnight India time for servers that configured one."""
+    await bot.wait_until_ready()
+    while not bot.is_closed():
+        today=datetime.now(ZoneInfo("Asia/Kolkata")).date().isoformat()
+        def create_daily():
+            created=[]
+            with SessionLocal() as db:
+                previous=db.query(RPGBoss).filter(RPGBoss.channel_id.isnot(None)).order_by(RPGBoss.id.desc()).all()
+                seen=set()
+                for old in previous:
+                    gid=old.guild_id
+                    if not gid or gid in seen:continue
+                    seen.add(gid)
+                    key=f"{today}:{gid}:1"
+                    if db.query(RPGBoss).filter_by(day_key=key).first():continue
+                    cfg=BOSS_ROUNDS[0]
+                    row=RPGBoss(day_key=key,guild_id=gid,channel_id=old.channel_id,round_number=1,
+                        name=cfg["name"],emoji=cfg["emoji"],max_hp=cfg["hp"],hp=cfg["hp"],
+                        attack=cfg["attack"],defense=cfg["defense"],status="active",
+                        ends_at=now()+timedelta(days=1))
+                    db.add(row);db.flush()
+                    created.append({"id":row.id,"channel_id":row.channel_id,"round":1,
+                        "name":row.name,"emoji":row.emoji,"hp":row.hp,"max_hp":row.max_hp,
+                        "board":[],"prizes":cfg["prizes"],"guild_id":gid})
+                db.commit()
+            return created
+        try:
+            for event in await db_run(create_daily):
+                channel=bot.get_channel(event["channel_id"])
+                if channel is None:
+                    try:channel=await bot.fetch_channel(event["channel_id"])
+                    except Exception:channel=None
+                if channel:
+                    guild=bot.get_guild(event["guild_id"])
+                    await channel.send(embed=_boss_embed(event,guild),view=BossView(event["id"]))
+        except Exception:
+            logger.exception("Daily RPG boss reset failed")
+        await asyncio.sleep(60)
+
 
 async def leaderboard(i):
     await i.response.defer()
@@ -1311,6 +1353,8 @@ def register_rpg(bot):
     with SessionLocal() as db:
         for active_boss in db.query(RPGBoss).filter_by(status="active").all():
             bot.add_view(BossView(active_boss.id))
+    if not getattr(bot,"_wc_boss_daily_task",None):
+        bot._wc_boss_daily_task=bot.loop.create_task(_daily_boss_reset_loop(bot))
     group=app_commands.Group(name="rpg",description="WoodsClub RPG: hunt, battle, equipment, skills and bosses")
     @group.command(name="profile",description="View your RPG character")
     async def _profile(i):await rpg_profile(i)
