@@ -1236,15 +1236,24 @@ class BossView(discord.ui.View):
     if p.boss_hp<=0:return {"error":"Your RPG HP is depleted. Use /rpg rest."}
     if p.energy<=0:return {"error":"You are exhausted. Use /rpg rest or an energy item."}
     hp_before=int(b.hp)
-    dmg,_=hit(atk,b.defense,min(.35,.05+spd/5000));dmg=min(int(dmg),hp_before)
-    # SQLite already holds BEGIN IMMEDIATE and PostgreSQL holds FOR UPDATE,
-    # so this ORM assignment is serialized and is the single source of truth.
-    hp_after=max(0,hp_before-int(dmg))
+    raw_damage=max(1,int(hit(atk,b.defense,min(.35,.05+spd/5000))[0]))
+    # Database-level compare-and-swap is the final guard against lost updates.
+    # Even if two workers read the same HP, only one can update that exact value.
+    dmg=min(raw_damage,hp_before)
+    hp_after=max(0,hp_before-dmg)
+    changed=db.execute(text(
+     "UPDATE rpg_bosses SET hp=:hp_after "
+     "WHERE id=:boss_id AND status='active' AND hp=:hp_before"
+    ),{"hp_after":hp_after,"boss_id":int(b.id),"hp_before":hp_before}).rowcount
+    if changed!=1:
+     db.rollback()
+     logger.warning("RPG boss attack conflict rejected | boss_id=%s expected_hp=%s",self.bid,hp_before)
+     return {"error":"Another attack updated this boss at the same time. Please press Attack Boss again."}
+    # Keep the ORM identity map synchronized with the successful atomic update.
     b.hp=hp_after
-    db.flush()
     dmg=int(dmg);p.boss_damage+=dmg
-    logger.info("RPG boss hit committed candidate | boss_id=%s damage=%s hp_before=%s hp_after=%s",
-     b.id,dmg,int(hp_after)+dmg,int(hp_after))
+    logger.info("RPG boss atomic HP update | boss_id=%s damage=%s hp_before=%s hp_after=%s db=%s",
+     b.id,dmg,hp_before,hp_after,engine.url.database)
     # Atomic upsert guarantees the contribution row exists and accumulates damage.
     if db.bind.dialect.name=="sqlite":
      from sqlalchemy.dialects.sqlite import insert as boss_insert
