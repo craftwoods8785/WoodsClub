@@ -2,7 +2,7 @@ import asyncio
 import random
 import logging
 from datetime import datetime, timezone, timedelta
-from sqlalchemy import update, case
+from sqlalchemy import text
 
 
 import discord
@@ -1237,22 +1237,20 @@ class BossView(discord.ui.View):
     if p.energy<=0:return {"error":"You are exhausted. Use /rpg rest or an energy item."}
     hp_before=int(b.hp)
     dmg,_=hit(atk,b.defense,min(.35,.05+spd/5000));dmg=min(int(dmg),hp_before)
-    # Apply HP subtraction in SQL itself so ORM identity-map state or stale
-    # loaded values can never restore a previous HP value on commit.
-    # Use UPDATE ... RETURNING so the exact HP written by the database is
-    # the value used for the response and embed. Do not rely on a possibly stale
-    # ORM identity-map object after a bulk update.
-    hp_result=db.execute(
-     update(RPGBoss)
-     .where(RPGBoss.id==b.id,RPGBoss.status=="active")
-     .values(hp=case((RPGBoss.hp<=dmg,0),else_=RPGBoss.hp-dmg))
-     .returning(RPGBoss.hp)
-    )
-    hp_after=hp_result.scalar_one_or_none()
-    if hp_after is None:
+    # Apply HP using literal SQL, then expire the ORM attribute so stale
+    # identity-map state cannot overwrite the persisted result.
+    changed=db.execute(text(
+     "UPDATE rpg_bosses SET hp = CASE WHEN hp <= :damage THEN 0 ELSE hp - :damage END "
+     "WHERE id = :boss_id AND status = 'active'"
+    ),{"damage":dmg,"boss_id":int(b.id)})
+    if changed.rowcount!=1:
      db.rollback()
      return {"error":"Boss HP could not be updated. Please try again."}
-    b.hp=int(hp_after)
+    db.expire(b,["hp"])
+    hp_after=int(db.execute(
+     text("SELECT hp FROM rpg_bosses WHERE id = :boss_id"),{"boss_id":int(b.id)}
+    ).scalar_one())
+    db.expire(b,["hp"])
     dmg=int(dmg);p.boss_damage+=dmg
     logger.info("RPG boss hit committed candidate | boss_id=%s damage=%s hp_before=%s hp_after=%s",
      b.id,dmg,int(hp_after)+dmg,int(hp_after))
@@ -1305,7 +1303,19 @@ class BossView(discord.ui.View):
    out={"damage":dmg,"hp_before":hp_before,"boss_id":int(b.id),"incoming":incoming,"lost":lost,"player_hp":p.boss_hp,"maxhp":maxhp,"energy":p.energy,
     "hp":b.hp,"max_boss_hp":b.max_hp,"done":done,"round":rnd,"name":b.name,"emoji":b.emoji,"prizes":prizes,
     "board":[(x.user_id,x.damage) for x in rows],"winners":winners,"bonuses":bonuses,"next":nextboss,"channel_id":b.channel_id}
-   db.commit();return out
+   db.commit()
+   # Verify committed HP from a fresh connection before reporting success.
+   with SessionLocal() as verify_db:
+    persisted=verify_db.execute(
+     text("SELECT hp FROM rpg_bosses WHERE id = :boss_id"),{"boss_id":int(out["boss_id"])}
+    ).scalar_one_or_none()
+    if persisted is None or int(persisted)!=int(out["hp"]):
+     logger.error("RPG boss HP persistence mismatch | boss_id=%s expected=%s persisted=%s",
+      out["boss_id"],out["hp"],persisted)
+     return {"error":"Boss damage was not persisted. No successful hit was recorded; check the bot logs."}
+    logger.info("RPG boss HP verified after commit | boss_id=%s hp=%s/%s",
+     out["boss_id"],persisted,out["max_boss_hp"])
+   return out
   r=await db_run(work)
   if "error" in r:return await i.followup.send(r["error"],ephemeral=True)
   result=f"<@{i.user.id}> dealt **{r['damage']:,}** damage. Counterattack: **{r['incoming']:,} HP**; energy lost: **{r['lost']}**.\nYour HP: **{r['player_hp']:,}/{r['maxhp']:,}** • Energy: **{r['energy']}/100**."
