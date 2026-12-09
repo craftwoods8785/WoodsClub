@@ -1275,7 +1275,25 @@ class BossView(discord.ui.View):
    if bonus:result+="\n\n🎁 Participation bonuses\n"+bonus
    if len(r["bonuses"])>12:result+=f"\n…and {len(r['bonuses'])-12} more received bonuses."
   d={"round":r["round"],"name":r["name"],"emoji":r["emoji"],"hp":r["hp"],"max_hp":r["max_boss_hp"],"board":r["board"],"prizes":r["prizes"],"result_text":result}
-  if i.message:await i.message.edit(embed=_boss_embed(d,i.guild,r["done"]),view=None if r["done"] else self)
+  if i.message:
+   # Publish while holding the database row/write lock. This serializes the
+   # Discord embed edit with attacks from OTHER bot processes too, not only
+   # the in-process asyncio lock above. Always render the latest committed HP.
+   with SessionLocal() as publish_db:
+    if publish_db.bind.dialect.name=="sqlite":
+     publish_db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+    publish_query=publish_db.query(RPGBoss).filter_by(id=self.bid)
+    if publish_db.bind.dialect.name!="sqlite":publish_query=publish_query.with_for_update()
+    current=publish_query.first()
+    if current:
+     current_rows=publish_db.query(RPGBossContribution).filter_by(boss_id=current.id).order_by(RPGBossContribution.damage.desc(),RPGBossContribution.user_id.asc()).limit(10).all()
+     latest={"round":int(current.round_number or 1),"name":current.name,"emoji":current.emoji,
+      "hp":int(current.hp),"max_hp":int(current.max_hp),"board":[(x.user_id,x.damage) for x in current_rows],
+      "prizes":BOSS_ROUNDS[int(current.round_number or 1)-1]["prizes"],
+      "result_text":result if current.status=="defeated" else ""}
+     await i.message.edit(embed=_boss_embed(latest,i.guild,current.status!="active"),
+      view=None if current.status!="active" else self)
+    publish_db.commit()
   if r["done"] and r["next"]:
    channel=i.channel
    if channel is None and r["channel_id"]:
