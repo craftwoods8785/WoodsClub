@@ -1237,7 +1237,11 @@ class BossView(discord.ui.View):
     if p.energy<=0:return {"error":"You are exhausted. Use /rpg rest or an energy item."}
     # One authoritative HP value: never reconstruct it from the contribution
     # ledger and never write a stale ORM value back over this SQL update.
-    hp_before=int(b.hp)
+    # Read the authoritative persisted HP directly after acquiring the SQLite
+    # write reservation. Do not trust a previously loaded ORM identity value.
+    hp_before=int(db.execute(text(
+     "SELECT hp FROM rpg_bosses WHERE id=:boss_id AND status='active'"
+    ),{"boss_id":int(b.id)}).scalar_one())
     raw_damage=max(1,int(hit(atk,b.defense,min(.35,.05+spd/5000))[0]))
     updated=db.execute(text(
      "UPDATE rpg_bosses "
@@ -1250,8 +1254,8 @@ class BossView(discord.ui.View):
      return {"error":"This boss round has already ended. Please use the latest boss message."}
     hp_after=int(updated)
     dmg=hp_before-hp_after
-    # Refresh all ORM fields changed by SQL before checking defeat/progression.
-    db.refresh(b)
+    # Keep the ORM object aligned with the exact value returned by SQLite.
+    b.hp=hp_after
     if dmg<=0:
      db.rollback()
      return {"error":"This boss has no HP remaining. Please use the next round's message."}
@@ -1285,7 +1289,7 @@ class BossView(discord.ui.View):
      b.id,dmg,hp_before,hp_after,engine.url.database)
     incoming=monster_hit(b.attack,pdef,mult=.18);p.boss_hp=max(0,p.boss_hp-incoming)
     lost=min(p.energy,max(3,min(15,int(b.attack/100))));p.energy-=lost
-    rnd=int(b.round_number or 1);prizes=BOSS_ROUNDS[rnd-1]["prizes"];done=b.hp<=0
+    rnd=int(b.round_number or 1);prizes=BOSS_ROUNDS[rnd-1]["prizes"];done=hp_after<=0
     winners=[];bonuses=[];nextboss=None
     if done:
      b.status="defeated"
