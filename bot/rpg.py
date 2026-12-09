@@ -1299,7 +1299,9 @@ async def boss(i):
    stale=db.query(RPGBoss).filter(RPGBoss.guild_id==gid,RPGBoss.status=="active",~RPGBoss.day_key.like(prefix+"%")).all()
    for row in stale:row.status="expired"
    old=db.query(RPGBoss).filter(RPGBoss.guild_id==gid,RPGBoss.day_key.like(prefix+"%")).order_by(RPGBoss.round_number.desc()).first()
-   if old:return {"old":True,"status":old.status,"round":old.round_number}
+   if old:
+    db.commit()
+    return {"old":True,"status":old.status,"round":old.round_number}
    c=BOSS_ROUNDS[0]
    b=RPGBoss(day_key=f"{day}:{gid}:1",guild_id=gid,channel_id=cid,round_number=1,name=c["name"],emoji=c["emoji"],
     max_hp=c["hp"],hp=c["hp"],attack=c["attack"],defense=c["defense"],status="active",ends_at=now()+timedelta(days=1))
