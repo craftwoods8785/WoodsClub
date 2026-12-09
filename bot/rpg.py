@@ -1365,10 +1365,16 @@ async def boss(i):
   with SessionLocal() as db:
    # Reuse the latest active round for this guild. Re-running /rpg boss
    # must not create another independent event while one is already active.
-   active=(db.query(RPGBoss).filter(
+   active_rows=(db.query(RPGBoss).filter(
     RPGBoss.guild_id==gid,RPGBoss.status=="active"
-   ).order_by(RPGBoss.id.desc()).first())
+   ).order_by(RPGBoss.id.desc()).all())
+   active=active_rows[0] if active_rows else None
    if active:
+    # Retire duplicate active events left by earlier versions; keep only the
+    # newest active round as the guild's single canonical boss event.
+    for duplicate in active_rows[1:]:
+     duplicate.status="expired"
+    if len(active_rows)>1:db.commit()
     rows=db.query(RPGBossContribution).filter_by(boss_id=active.id).order_by(
      RPGBossContribution.damage.desc(),RPGBossContribution.user_id.asc()
     ).limit(10).all()
