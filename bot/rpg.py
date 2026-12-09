@@ -1296,17 +1296,32 @@ class BossView(discord.ui.View):
    if len(r["bonuses"])>12:result+=f"\n…and {len(r['bonuses'])-12} more received bonuses."
   d={"round":r["round"],"name":r["name"],"emoji":r["emoji"],"hp":r["hp"],"max_hp":r["max_boss_hp"],"board":r["board"],"prizes":r["prizes"],"result_text":result}
   if i.message:
-   # Edit the exact message whose button was clicked, using the committed
-   # attack result from this same transaction (no second-session reread).
-   try:
-    await i.message.edit(embed=_boss_embed(d,i.guild,r["done"]),
-     view=None if r["done"] else self)
-    logger.info("RPG boss attack published | boss_id=%s message_id=%s round=%s damage=%s hp=%s/%s",
-     self.bid,i.message.id,r["round"],r["damage"],r["hp"],r["max_boss_hp"])
-   except discord.NotFound:
-    logger.exception("RPG boss message missing | boss_id=%s message_id=%s",self.bid,i.message.id)
-   except discord.HTTPException:
-    logger.exception("RPG boss embed edit failed | boss_id=%s message_id=%s",self.bid,i.message.id)
+   # Serialize publication across processes and always publish the newest DB state.
+   with SessionLocal() as publish_db:
+    if publish_db.bind.dialect.name=="sqlite":
+     publish_db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+    publish_query=publish_db.query(RPGBoss).filter_by(id=self.bid)
+    if publish_db.bind.dialect.name!="sqlite":
+     publish_query=publish_query.with_for_update()
+    latest=publish_query.first()
+    if latest:
+     latest_rows=publish_db.query(RPGBossContribution).filter_by(
+      boss_id=self.bid
+     ).order_by(RPGBossContribution.damage.desc(),RPGBossContribution.user_id.asc()).limit(10).all()
+     latest_data={"round":int(latest.round_number or 1),"name":latest.name,
+      "emoji":latest.emoji,"hp":int(latest.hp),"max_hp":int(latest.max_hp),
+      "board":[(x.user_id,x.damage) for x in latest_rows],
+      "prizes":BOSS_ROUNDS[int(latest.round_number or 1)-1]["prizes"]}
+     try:
+      await i.message.edit(embed=_boss_embed(latest_data,i.guild,latest.status!="active"),
+       view=None if latest.status!="active" else self)
+      logger.info("RPG boss latest state published | boss_id=%s message_id=%s hp=%s/%s status=%s",
+       self.bid,i.message.id,latest.hp,latest.max_hp,latest.status)
+     except discord.NotFound:
+      logger.exception("RPG boss message missing | boss_id=%s message_id=%s",self.bid,i.message.id)
+     except discord.HTTPException:
+      logger.exception("RPG boss embed edit failed | boss_id=%s message_id=%s",self.bid,i.message.id)
+    publish_db.commit()
   if r["done"] and r["next"]:
    channel=i.channel
    if channel is None and r["channel_id"]:
