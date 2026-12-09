@@ -1365,6 +1365,23 @@ async def boss(i):
     RPGBoss.guild_id==gid,RPGBoss.day_key.like(prefix+"%")
    ).order_by(RPGBoss.id.desc()).all())
    active=next((row for row in todays if row.status=="active"),None)
+   if active and int(active.hp)<=0 and int(active.round_number or 1)<5:
+    # Recover events whose HP reached zero but whose old post-commit workaround
+    # failed to set status/insert the next round.
+    active.status="defeated"
+    nr=int(active.round_number or 1)+1
+    cfg=BOSS_ROUNDS[nr-1]
+    next_key=f"{day}:{gid}:{nr}"
+    nb=db.query(RPGBoss).filter_by(day_key=next_key).first()
+    if nb is None:
+     nb=RPGBoss(day_key=next_key,guild_id=gid,channel_id=active.channel_id or cid,
+      round_number=nr,name=cfg["name"],emoji=cfg["emoji"],max_hp=cfg["hp"],hp=cfg["hp"],
+      attack=cfg["attack"],defense=cfg["defense"],status="active",ends_at=active.ends_at)
+     db.add(nb)
+    db.commit()
+    db.refresh(nb)
+    return {"id":int(nb.id),"event_id":day,"round":nr,"name":nb.name,"emoji":nb.emoji,
+     "hp":int(nb.hp),"max_hp":int(nb.max_hp),"board":[],"prizes":cfg["prizes"],"reused":False}
    if active:
     for duplicate in todays:
      if duplicate.id!=active.id and duplicate.status=="active":
