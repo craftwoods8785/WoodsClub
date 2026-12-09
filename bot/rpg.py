@@ -1238,11 +1238,23 @@ class BossView(discord.ui.View):
     dmg,_=hit(atk,b.defense,min(.35,.05+spd/5000));dmg=min(int(dmg),int(b.hp))
     # Apply HP subtraction in SQL itself so ORM identity-map state or stale
     # loaded values can never restore a previous HP value on commit.
-    db.execute(update(RPGBoss).where(RPGBoss.id==b.id,RPGBoss.status=="active")
-     .values(hp=case((RPGBoss.hp<=dmg,0),else_=RPGBoss.hp-dmg)))
-    db.refresh(b)
+    # Use UPDATE ... RETURNING so the exact HP written by the database is
+    # the value used for the response and embed. Do not rely on a possibly stale
+    # ORM identity-map object after a bulk update.
+    hp_result=db.execute(
+     update(RPGBoss)
+     .where(RPGBoss.id==b.id,RPGBoss.status=="active")
+     .values(hp=case((RPGBoss.hp<=dmg,0),else_=RPGBoss.hp-dmg))
+     .returning(RPGBoss.hp)
+    )
+    hp_after=hp_result.scalar_one_or_none()
+    if hp_after is None:
+     db.rollback()
+     return {"error":"Boss HP could not be updated. Please try again."}
+    b.hp=int(hp_after)
     dmg=int(dmg);p.boss_damage+=dmg
-    logger.info("RPG boss hit applied | boss_id=%s damage=%s hp_after=%s",b.id,dmg,b.hp)
+    logger.info("RPG boss hit committed candidate | boss_id=%s damage=%s hp_before=%s hp_after=%s",
+     b.id,dmg,int(hp_after)+dmg,int(hp_after))
     c=db.query(RPGBossContribution).filter_by(boss_id=b.id,user_id=i.user.id).with_for_update().first()
     if not c:c=RPGBossContribution(boss_id=b.id,user_id=i.user.id,damage=0);db.add(c)
     c.damage+=dmg
@@ -1299,8 +1311,15 @@ class BossView(discord.ui.View):
       "hp":int(current.hp),"max_hp":int(current.max_hp),"board":[(x.user_id,x.damage) for x in current_rows],
       "prizes":BOSS_ROUNDS[int(current.round_number or 1)-1]["prizes"],
       "result_text":result if current.status=="defeated" else ""}
-     await i.message.edit(embed=_boss_embed(latest,i.guild,current.status!="active"),
-      view=None if current.status!="active" else self)
+     try:
+      await i.message.edit(embed=_boss_embed(latest,i.guild,current.status!="active"),
+       view=None if current.status!="active" else self)
+      logger.info("RPG boss embed refreshed | boss_id=%s message_id=%s hp=%s board_entries=%s",
+       self.bid,i.message.id,current.hp,len(current_rows))
+     except discord.NotFound:
+      logger.exception("RPG boss message was deleted | boss_id=%s message_id=%s",self.bid,i.message.id)
+     except discord.HTTPException:
+      logger.exception("RPG boss embed edit failed | boss_id=%s message_id=%s",self.bid,i.message.id)
     publish_db.commit()
   if r["done"] and r["next"]:
    channel=i.channel
