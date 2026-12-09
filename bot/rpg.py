@@ -2,6 +2,7 @@ import asyncio
 import random
 import logging
 from datetime import datetime, timezone, timedelta
+from sqlalchemy import update, case
 
 
 import discord
@@ -1234,7 +1235,14 @@ class BossView(discord.ui.View):
     if p.boss_hp is None:p.boss_hp=maxhp
     if p.boss_hp<=0:return {"error":"Your RPG HP is depleted. Use /rpg rest."}
     if p.energy<=0:return {"error":"You are exhausted. Use /rpg rest or an energy item."}
-    dmg,_=hit(atk,b.defense,min(.35,.05+spd/5000));dmg=min(dmg,b.hp);b.hp-=dmg;p.boss_damage+=dmg
+    dmg,_=hit(atk,b.defense,min(.35,.05+spd/5000));dmg=min(int(dmg),int(b.hp))
+    # Apply HP subtraction in SQL itself so ORM identity-map state or stale
+    # loaded values can never restore a previous HP value on commit.
+    db.execute(update(RPGBoss).where(RPGBoss.id==b.id,RPGBoss.status=="active")
+     .values(hp=case((RPGBoss.hp<=dmg,0),else_=RPGBoss.hp-dmg)))
+    db.refresh(b)
+    dmg=int(dmg);p.boss_damage+=dmg
+    logger.info("RPG boss hit applied | boss_id=%s damage=%s hp_after=%s",b.id,dmg,b.hp)
     c=db.query(RPGBossContribution).filter_by(boss_id=b.id,user_id=i.user.id).with_for_update().first()
     if not c:c=RPGBossContribution(boss_id=b.id,user_id=i.user.id,damage=0);db.add(c)
     c.damage+=dmg
