@@ -510,6 +510,14 @@ def migrate_legacy_rpg_equipment():
 
 def now(): return datetime.now(timezone.utc)
 
+def utc_aware(value):
+    """Normalize SQLite-naive and timezone-aware datetimes to UTC-aware."""
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
 def xp_needed(level):
     """XP needed for the next level: 1,500 × the player's current level."""
     level=max(1,min(MAX_LEVEL,int(level)))
@@ -863,7 +871,7 @@ async def hunt(i):
 
 def battle_active(db,uid):
     row=db.query(RPGBattle).filter(RPGBattle.status=="active",((RPGBattle.challenger_id==uid)|(RPGBattle.opponent_id==uid))).first()
-    if row and row.expires_at and row.expires_at <= now():
+    if row and row.expires_at and utc_aware(row.expires_at) <= now():
         row.status="abandoned";db.commit();return None
     return row
 
@@ -953,7 +961,7 @@ class BattleInvite(discord.ui.View):
             with SessionLocal() as db:
                 b=db.query(RPGBattle).filter_by(id=self.bid).with_for_update().first()
                 if not b or b.status!="pending":return None,"This challenge is no longer pending."
-                if b.expires_at<=now():b.status="expired";db.commit();return None,"This challenge expired."
+                if utc_aware(b.expires_at)<=now():b.status="expired";db.commit();return None,"This challenge expired."
                 if battle_active(db,b.challenger_id) or battle_active(db,b.opponent_id):return None,"One player is already in an RPG battle."
                 cp=profile(db,b.challenger_id);op=profile(db,b.opponent_id);b.status="active";b.expires_at=now()+timedelta(minutes=30);b.turn_user_id=b.challenger_id;b.challenger_hp=stats(db,cp)[0];b.opponent_hp=stats(db,op)[0];b.challenger_energy=100;b.opponent_energy=100;db.commit();return b.id,None
         bid,error=await db_run(start)
