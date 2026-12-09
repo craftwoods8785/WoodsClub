@@ -1307,6 +1307,10 @@ def _top():
 def register_rpg(bot):
     ensure_rpg_store()
     migrate_legacy_rpg_equipment()
+    # Re-register active boss buttons after a bot restart.
+    with SessionLocal() as db:
+        for active_boss in db.query(RPGBoss).filter_by(status="active").all():
+            bot.add_view(BossView(active_boss.id))
     group=app_commands.Group(name="rpg",description="WoodsClub RPG: hunt, battle, equipment, skills and bosses")
     @group.command(name="profile",description="View your RPG character")
     async def _profile(i):await rpg_profile(i)
@@ -1339,7 +1343,7 @@ def register_rpg(bot):
     async def _skills(i):await skills(i)
     @group.command(name="quests",description="View daily RPG quests")
     async def _quests(i):await quests(i)
-    @group.command(name="boss",description="View today's world boss")
+    @group.command(name="boss",description="Start today's five-round server boss event")
     async def _boss(i):await boss(i)
     bot.tree.add_command(group)
 
