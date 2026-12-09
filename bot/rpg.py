@@ -1293,24 +1293,18 @@ async def boss(i):
  if not ok:return await i.response.send_message("🔒 Only the server owner, admins, moderators, and helpers can start this event.",ephemeral=True)
  await i.response.defer()
  day=datetime.now(timezone(timedelta(hours=5, minutes=30))).date().isoformat();gid=i.guild.id;cid=i.channel_id
+ # Every manual invocation creates an independent five-round event.
+ # The timestamp segment keeps day_key unique while preserving the round suffix.
+ session=datetime.now(timezone(timedelta(hours=5, minutes=30))).strftime("%H%M%S%f")
  def create():
   with SessionLocal() as db:
-   prefix=f"{day}:{gid}:"
-   stale=db.query(RPGBoss).filter(RPGBoss.guild_id==gid,RPGBoss.status=="active",~RPGBoss.day_key.like(prefix+"%")).all()
-   for row in stale:row.status="expired"
-   old=db.query(RPGBoss).filter(RPGBoss.guild_id==gid,RPGBoss.day_key.like(prefix+"%")).order_by(RPGBoss.round_number.desc()).first()
-   if old:
-    db.commit()
-    return {"old":True,"status":old.status,"round":old.round_number}
    c=BOSS_ROUNDS[0]
-   b=RPGBoss(day_key=f"{day}:{gid}:1",guild_id=gid,channel_id=cid,round_number=1,name=c["name"],emoji=c["emoji"],
+   key=f"{day}:{gid}:manual:{session}:1"
+   b=RPGBoss(day_key=key,guild_id=gid,channel_id=cid,round_number=1,name=c["name"],emoji=c["emoji"],
     max_hp=c["hp"],hp=c["hp"],attack=c["attack"],defense=c["defense"],status="active",ends_at=now()+timedelta(days=1))
    db.add(b);db.commit()
-   return {"old":False,"id":b.id,"round":1,"name":b.name,"emoji":b.emoji,"hp":b.hp,"max_hp":b.max_hp,"board":[],"prizes":c["prizes"]}
+   return {"id":b.id,"round":1,"name":b.name,"emoji":b.emoji,"hp":b.hp,"max_hp":b.max_hp,"board":[],"prizes":c["prizes"]}
  d=await db_run(create)
- if d["old"]:
-  msg=f"⚠️ Today's event already started (round {d['round']}/5)." if d["status"]=="active" else "🏁 Today's five-round event is already complete."
-  return await i.followup.send(msg,ephemeral=True)
  await i.followup.send(embed=_boss_embed(d,i.guild),view=BossView(d["id"]))
 
 async def _daily_boss_reset_loop(bot):
