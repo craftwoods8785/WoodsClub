@@ -1235,7 +1235,8 @@ class BossView(discord.ui.View):
     if p.boss_hp is None:p.boss_hp=maxhp
     if p.boss_hp<=0:return {"error":"Your RPG HP is depleted. Use /rpg rest."}
     if p.energy<=0:return {"error":"You are exhausted. Use /rpg rest or an energy item."}
-    dmg,_=hit(atk,b.defense,min(.35,.05+spd/5000));dmg=min(int(dmg),int(b.hp))
+    hp_before=int(b.hp)
+    dmg,_=hit(atk,b.defense,min(.35,.05+spd/5000));dmg=min(int(dmg),hp_before)
     # Apply HP subtraction in SQL itself so ORM identity-map state or stale
     # loaded values can never restore a previous HP value on commit.
     # Use UPDATE ... RETURNING so the exact HP written by the database is
@@ -1301,7 +1302,7 @@ class BossView(discord.ui.View):
       db.add(nb);db.flush();db.refresh(nb)
       nextboss={"id":int(nb.id),"round":nr,"name":nb.name,"emoji":nb.emoji,"hp":nb.hp,"max_hp":nb.max_hp,"board":[],"prizes":BOSS_ROUNDS[nr-1]["prizes"],"event_id":int(nb.id)}
    rows=db.query(RPGBossContribution).filter_by(boss_id=b.id).order_by(RPGBossContribution.damage.desc(),RPGBossContribution.user_id.asc()).limit(10).all()
-   out={"damage":dmg,"incoming":incoming,"lost":lost,"player_hp":p.boss_hp,"maxhp":maxhp,"energy":p.energy,
+   out={"damage":dmg,"hp_before":hp_before,"boss_id":int(b.id),"incoming":incoming,"lost":lost,"player_hp":p.boss_hp,"maxhp":maxhp,"energy":p.energy,
     "hp":b.hp,"max_boss_hp":b.max_hp,"done":done,"round":rnd,"name":b.name,"emoji":b.emoji,"prizes":prizes,
     "board":[(x.user_id,x.damage) for x in rows],"winners":winners,"bonuses":bonuses,"next":nextboss,"channel_id":b.channel_id}
    db.commit();return out
@@ -1350,7 +1351,7 @@ class BossView(discord.ui.View):
      try:channel=await i.client.fetch_channel(r["channel_id"])
      except Exception:channel=None
    if channel:await channel.send(embed=_boss_embed(r["next"],i.guild),view=BossView(r["next"]["id"]))
-  await i.followup.send(f"⚔️ **{r['name']} — Round {r['round']}/5**\nDamage dealt: **{r['damage']:,}** • Boss HP remaining: **{r['hp']:,}/{r['max_boss_hp']:,}**\nCounterattack: **{r['incoming']:,} HP** • Energy lost: **{r['lost']}**\nYour HP: **{r['player_hp']:,}/{r['maxhp']:,}** • Energy: **{r['energy']}/100**",ephemeral=True)
+  await i.followup.send(f"⚔️ **{r['name']} — Round {r['round']}/5 • Event #{r['boss_id']}**\nDamage dealt: **{r['damage']:,}** • Boss HP transition: **{r['hp_before']:,} → {r['hp']:,}/{r['max_boss_hp']:,}**\nCounterattack: **{r['incoming']:,} HP** • Energy lost: **{r['lost']}**\nYour HP: **{r['player_hp']:,}/{r['maxhp']:,}** • Energy: **{r['energy']}/100**",ephemeral=True)
 
 async def boss(i):
  if not i.guild:return await i.response.send_message("Use this command inside a server.",ephemeral=True)
