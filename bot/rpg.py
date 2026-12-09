@@ -1222,7 +1222,9 @@ class BossView(discord.ui.View):
     # reading HP so two processes cannot calculate damage from the same value.
     if db.bind.dialect.name=="sqlite":
      db.connection().exec_driver_sql("BEGIN IMMEDIATE")
-    b=db.query(RPGBoss).filter_by(id=self.bid).first()
+    boss_query=db.query(RPGBoss).filter_by(id=self.bid)
+    if db.bind.dialect.name!="sqlite":boss_query=boss_query.with_for_update()
+    b=boss_query.first()
     if not b or b.status!="active":return {"error":"This boss round has ended."}
     p=profile(db,i.user.id);maxhp,atk,pdef,spd=stats(db,p)
     if p.boss_hp is None:p.boss_hp=maxhp
