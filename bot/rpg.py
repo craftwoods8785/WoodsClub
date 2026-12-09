@@ -1216,6 +1216,7 @@ class BossView(discord.ui.View):
   async with lock:
    await self._process_attack(i)
  async def _process_attack(self,i):
+  today_key=datetime.now(timezone(timedelta(hours=5, minutes=30))).date().isoformat()+":" 
   def work():
    with SessionLocal() as db:
     # SQLite ignores SELECT ... FOR UPDATE. Acquire a write reservation before
@@ -1226,6 +1227,9 @@ class BossView(discord.ui.View):
     if db.bind.dialect.name!="sqlite":boss_query=boss_query.with_for_update()
     b=boss_query.first()
     if not b or b.status!="active":return {"error":"This boss round has ended."}
+    if not b.day_key.startswith(today_key):
+     b.status="expired";db.commit()
+     return {"error":"This boss event has expired. Wait for today’s new event."}
     p=profile(db,i.user.id);maxhp,atk,pdef,spd=stats(db,p)
     if p.boss_hp is None:p.boss_hp=maxhp
     if p.boss_hp<=0:return {"error":"Your RPG HP is depleted. Use /rpg rest."}
@@ -1292,6 +1296,8 @@ async def boss(i):
  def create():
   with SessionLocal() as db:
    prefix=f"{day}:{gid}:"
+   stale=db.query(RPGBoss).filter(RPGBoss.guild_id==gid,RPGBoss.status=="active",~RPGBoss.day_key.like(prefix+"%")).all()
+   for row in stale:row.status="expired"
    old=db.query(RPGBoss).filter(RPGBoss.guild_id==gid,RPGBoss.day_key.like(prefix+"%")).order_by(RPGBoss.round_number.desc()).first()
    if old:return {"old":True,"status":old.status,"round":old.round_number}
    c=BOSS_ROUNDS[0]
@@ -1319,6 +1325,9 @@ async def _daily_boss_reset_loop(bot):
                     gid=old.guild_id
                     if not gid or gid in seen:continue
                     seen.add(gid)
+                    prefix=f"{today}:{gid}:"
+                    stale=db.query(RPGBoss).filter(RPGBoss.guild_id==gid,RPGBoss.status=="active",~RPGBoss.day_key.like(prefix+"%")).all()
+                    for row in stale:row.status="expired"
                     key=f"{today}:{gid}:1"
                     if db.query(RPGBoss).filter_by(day_key=key).first():continue
                     cfg=BOSS_ROUNDS[0]
