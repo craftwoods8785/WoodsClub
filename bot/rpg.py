@@ -1237,46 +1237,31 @@ class BossView(discord.ui.View):
     if p.energy<=0:return {"error":"You are exhausted. Use /rpg rest or an energy item."}
     hp_before=int(b.hp)
     raw_damage=max(1,int(hit(atk,b.defense,min(.35,.05+spd/5000))[0]))
-    # Database-level compare-and-swap is the final guard against lost updates.
-    # Even if two workers read the same HP, only one can update that exact value.
-    dmg=min(raw_damage,hp_before)
-    hp_after=max(0,hp_before-dmg)
+    # Subtract from the database's current value, not a value read earlier.
+    # BEGIN IMMEDIATE above serializes SQLite writers before the read; this
+    # SQL expression is an additional lost-update safeguard.
     changed=db.execute(text(
-     "UPDATE rpg_bosses SET hp=:hp_after "
-     "WHERE id=:boss_id AND status='active' AND hp=:hp_before"
-    ),{"hp_after":hp_after,"boss_id":int(b.id),"hp_before":hp_before}).rowcount
+     "UPDATE rpg_bosses SET hp=CASE WHEN hp>:damage THEN hp-:damage ELSE 0 END "
+     "WHERE id=:boss_id AND status='active'"
+    ),{"damage":raw_damage,"boss_id":int(b.id)}).rowcount
     if changed!=1:
      db.rollback()
-     logger.warning("RPG boss attack conflict rejected | boss_id=%s expected_hp=%s",self.bid,hp_before)
-     return {"error":"Another attack updated this boss at the same time. Please press Attack Boss again."}
-    # Keep the ORM identity map synchronized with the successful atomic update.
-    b.hp=hp_after
+     return {"error":"This boss round has already ended. Please use the latest boss message."}
+    db.refresh(b)
+    dmg=min(raw_damage,hp_before)
     dmg=int(dmg);p.boss_damage+=dmg
-    logger.info("RPG boss atomic HP update | boss_id=%s damage=%s hp_before=%s hp_after=%s db=%s",
-     b.id,dmg,hp_before,hp_after,engine.url.database)
-    # Atomic upsert guarantees the contribution row exists and accumulates damage.
-    if db.bind.dialect.name=="sqlite":
-     from sqlalchemy.dialects.sqlite import insert as boss_insert
-    elif db.bind.dialect.name=="postgresql":
-     from sqlalchemy.dialects.postgresql import insert as boss_insert
+    logger.info("RPG boss atomic decrement | boss_id=%s damage=%s hp_before=%s hp_after=%s db=%s",
+     b.id,dmg,hp_before,int(b.hp),engine.url.database)
+    # SQLite's BEGIN IMMEDIATE serializes the read-modify-write sequence, so
+    # update the contribution with ordinary ORM state in the same transaction.
+    contribution=db.query(RPGBossContribution).filter_by(
+     boss_id=b.id,user_id=i.user.id
+    ).first()
+    if contribution is None:
+     contribution=RPGBossContribution(boss_id=b.id,user_id=i.user.id,damage=dmg)
+     db.add(contribution)
     else:
-     boss_insert=None
-    if boss_insert is not None:
-     contribution_stmt=boss_insert(RPGBossContribution).values(
-      boss_id=b.id,user_id=i.user.id,damage=dmg
-     ).on_conflict_do_update(
-      index_elements=[RPGBossContribution.boss_id,RPGBossContribution.user_id],
-      set_={"damage":RPGBossContribution.damage+dmg}
-     )
-     db.execute(contribution_stmt)
-    else:
-     contribution=db.query(RPGBossContribution).filter_by(
-      boss_id=b.id,user_id=i.user.id
-     ).first()
-     if contribution is None:
-      db.add(RPGBossContribution(boss_id=b.id,user_id=i.user.id,damage=dmg))
-     else:
-      contribution.damage=int(contribution.damage or 0)+dmg
+     contribution.damage=int(contribution.damage or 0)+dmg
     db.flush()
     incoming=monster_hit(b.attack,pdef,mult=.18);p.boss_hp=max(0,p.boss_hp-incoming)
     lost=min(p.energy,max(3,min(15,int(b.attack/100))));p.energy-=lost
