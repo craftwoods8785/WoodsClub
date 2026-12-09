@@ -1203,7 +1203,7 @@ def _boss_embed(d,guild=None,done=False):
  e.add_field(name="🏆 Rewards",value=f"🥇 {p[0]:,} WC • 🥈 {p[1]:,} WC • 🥉 {p[2]:,} WC\n🎁 Each participant also gets a random 50–1,500 WC.",inline=False)
  e.add_field(name="Rules",value="Everyone can attack. Use /rpg rest to restore HP and energy.",inline=False)
  if done:e.add_field(name="Result",value=d.get("result_text","Boss defeated!")+"\n"+("Next round starts automatically." if d["round"]<5 else "All five rounds complete for today."),inline=False)
- e.set_footer(text="WoodsClub RPG • Daily server event")
+ e.set_footer(text=f"WoodsClub RPG • Event #{d['event_id']}" if d.get("event_id") else "WoodsClub RPG • Daily server event")
  return e
 
 class BossView(discord.ui.View):
@@ -1255,9 +1255,29 @@ class BossView(discord.ui.View):
     dmg=int(dmg);p.boss_damage+=dmg
     logger.info("RPG boss hit committed candidate | boss_id=%s damage=%s hp_before=%s hp_after=%s",
      b.id,dmg,int(hp_after)+dmg,int(hp_after))
-    c=db.query(RPGBossContribution).filter_by(boss_id=b.id,user_id=i.user.id).with_for_update().first()
-    if not c:c=RPGBossContribution(boss_id=b.id,user_id=i.user.id,damage=0);db.add(c)
-    c.damage+=dmg
+    # Atomic upsert guarantees the contribution row exists and accumulates damage.
+    if db.bind.dialect.name=="sqlite":
+     from sqlalchemy.dialects.sqlite import insert as boss_insert
+    elif db.bind.dialect.name=="postgresql":
+     from sqlalchemy.dialects.postgresql import insert as boss_insert
+    else:
+     boss_insert=None
+    if boss_insert is not None:
+     contribution_stmt=boss_insert(RPGBossContribution).values(
+      boss_id=b.id,user_id=i.user.id,damage=dmg
+     ).on_conflict_do_update(
+      index_elements=[RPGBossContribution.boss_id,RPGBossContribution.user_id],
+      set_={"damage":RPGBossContribution.damage+dmg}
+     )
+     db.execute(contribution_stmt)
+    else:
+     contribution=db.query(RPGBossContribution).filter_by(
+      boss_id=b.id,user_id=i.user.id
+     ).first()
+     if contribution is None:
+      db.add(RPGBossContribution(boss_id=b.id,user_id=i.user.id,damage=dmg))
+     else:
+      contribution.damage=int(contribution.damage or 0)+dmg
     db.flush()
     incoming=monster_hit(b.attack,pdef,mult=.18);p.boss_hp=max(0,p.boss_hp-incoming)
     lost=min(p.energy,max(3,min(15,int(b.attack/100))));p.energy-=lost
@@ -1279,7 +1299,7 @@ class BossView(discord.ui.View):
       nb=RPGBoss(day_key=f"{b.day_key.rsplit(':',1)[0]}:{nr}",guild_id=b.guild_id,channel_id=b.channel_id,round_number=nr,
        name=cfg["name"],emoji=cfg["emoji"],max_hp=cfg["hp"],hp=cfg["hp"],attack=cfg["attack"],defense=cfg["defense"],status="active",ends_at=b.ends_at)
       db.add(nb);db.flush();db.refresh(nb)
-      nextboss={"id":int(nb.id),"round":nr,"name":nb.name,"emoji":nb.emoji,"hp":nb.hp,"max_hp":nb.max_hp,"board":[],"prizes":BOSS_ROUNDS[nr-1]["prizes"]}
+      nextboss={"id":int(nb.id),"round":nr,"name":nb.name,"emoji":nb.emoji,"hp":nb.hp,"max_hp":nb.max_hp,"board":[],"prizes":BOSS_ROUNDS[nr-1]["prizes"],"event_id":int(nb.id)}
    rows=db.query(RPGBossContribution).filter_by(boss_id=b.id).order_by(RPGBossContribution.damage.desc(),RPGBossContribution.user_id.asc()).limit(10).all()
    out={"damage":dmg,"incoming":incoming,"lost":lost,"player_hp":p.boss_hp,"maxhp":maxhp,"energy":p.energy,
     "hp":b.hp,"max_boss_hp":b.max_hp,"done":done,"round":rnd,"name":b.name,"emoji":b.emoji,"prizes":prizes,
@@ -1294,7 +1314,7 @@ class BossView(discord.ui.View):
    result+=f"\n\n🏆 ROUND {r['round']} DEFEATED\n{podium}"
    if bonus:result+="\n\n🎁 Participation bonuses\n"+bonus
    if len(r["bonuses"])>12:result+=f"\n…and {len(r['bonuses'])-12} more received bonuses."
-  d={"round":r["round"],"name":r["name"],"emoji":r["emoji"],"hp":r["hp"],"max_hp":r["max_boss_hp"],"board":r["board"],"prizes":r["prizes"],"result_text":result}
+  d={"round":r["round"],"name":r["name"],"emoji":r["emoji"],"hp":r["hp"],"max_hp":r["max_boss_hp"],"board":r["board"],"prizes":r["prizes"],"result_text":result,"event_id":self.bid}
   if i.message:
    # Serialize publication across processes and always publish the newest DB state.
    with SessionLocal() as publish_db:
@@ -1311,7 +1331,7 @@ class BossView(discord.ui.View):
      latest_data={"round":int(latest.round_number or 1),"name":latest.name,
       "emoji":latest.emoji,"hp":int(latest.hp),"max_hp":int(latest.max_hp),
       "board":[(x.user_id,x.damage) for x in latest_rows],
-      "prizes":BOSS_ROUNDS[int(latest.round_number or 1)-1]["prizes"]}
+      "prizes":BOSS_ROUNDS[int(latest.round_number or 1)-1]["prizes"],"event_id":int(latest.id)}
      try:
       await i.message.edit(embed=_boss_embed(latest_data,i.guild,latest.status!="active"),
        view=None if latest.status!="active" else self)
@@ -1350,7 +1370,7 @@ async def boss(i):
    b=RPGBoss(day_key=key,guild_id=gid,channel_id=cid,round_number=1,name=c["name"],emoji=c["emoji"],
     max_hp=c["hp"],hp=c["hp"],attack=c["attack"],defense=c["defense"],status="active",ends_at=now()+timedelta(days=1))
    db.add(b);db.commit()
-   return {"id":b.id,"round":1,"name":b.name,"emoji":b.emoji,"hp":b.hp,"max_hp":b.max_hp,"board":[],"prizes":c["prizes"]}
+   return {"id":b.id,"event_id":b.id,"round":1,"name":b.name,"emoji":b.emoji,"hp":b.hp,"max_hp":b.max_hp,"board":[],"prizes":c["prizes"]}
  d=await db_run(create)
  await i.followup.send(embed=_boss_embed(d,i.guild),view=BossView(d["id"]))
 
