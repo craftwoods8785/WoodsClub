@@ -11,6 +11,10 @@ from database.core import SessionLocal
 
 logger = logging.getLogger("woodsclub.rpg")
 
+# Serialize attacks for each event so concurrent button clicks cannot overwrite
+# each other or publish stale, out-of-order boss HP embeds.
+_boss_attack_locks = {}
+
 async def _ack_hunt_interaction(interaction):
     """Acknowledge a hunt button quickly and safely; expired Discord tokens cannot be used."""
     try:
@@ -1208,9 +1212,17 @@ class BossView(discord.ui.View):
   b.callback=self.attack;self.add_item(b)
  async def attack(self,i):
   await i.response.defer(ephemeral=True)
+  lock=_boss_attack_locks.setdefault(self.bid,asyncio.Lock())
+  async with lock:
+   await self._process_attack(i)
+ async def _process_attack(self,i):
   def work():
    with SessionLocal() as db:
-    b=db.query(RPGBoss).filter_by(id=self.bid).with_for_update().first()
+    # SQLite ignores SELECT ... FOR UPDATE. Acquire a write reservation before
+    # reading HP so two processes cannot calculate damage from the same value.
+    if db.bind.dialect.name=="sqlite":
+     db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+    b=db.query(RPGBoss).filter_by(id=self.bid).first()
     if not b or b.status!="active":return {"error":"This boss round has ended."}
     p=profile(db,i.user.id);maxhp,atk,pdef,spd=stats(db,p)
     if p.boss_hp is None:p.boss_hp=maxhp
