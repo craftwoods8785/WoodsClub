@@ -2,7 +2,7 @@ import asyncio
 import random
 import logging
 from datetime import datetime, timezone, timedelta
-from zoneinfo import ZoneInfo
+
 
 import discord
 from discord import app_commands
@@ -1274,7 +1274,7 @@ async def boss(i):
  ok=(member.id==i.guild.owner_id or member.guild_permissions.administrator or member.guild_permissions.manage_guild or member.guild_permissions.manage_messages or bool(names&staff))
  if not ok:return await i.response.send_message("🔒 Only the server owner, admins, moderators, and helpers can start this event.",ephemeral=True)
  await i.response.defer()
- day=datetime.now(ZoneInfo("Asia/Kolkata")).date().isoformat();gid=i.guild.id;cid=i.channel_id
+ day=datetime.now(timezone(timedelta(hours=5, minutes=30))).date().isoformat();gid=i.guild.id;cid=i.channel_id
  def create():
   with SessionLocal() as db:
    prefix=f"{day}:{gid}:"
@@ -1295,7 +1295,7 @@ async def _daily_boss_reset_loop(bot):
     """Create a fresh round-one event at midnight India time for servers that configured one."""
     await bot.wait_until_ready()
     while not bot.is_closed():
-        today=datetime.now(ZoneInfo("Asia/Kolkata")).date().isoformat()
+        today=datetime.now(timezone(timedelta(hours=5, minutes=30))).date().isoformat()
         def create_daily():
             created=[]
             with SessionLocal() as db:
