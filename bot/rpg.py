@@ -1361,19 +1361,37 @@ async def boss(i):
  if not ok:return await i.response.send_message("🔒 Only the server owner, admins, moderators, and helpers can start this event.",ephemeral=True)
  await i.response.defer()
  day=datetime.now(timezone(timedelta(hours=5, minutes=30))).date().isoformat();gid=i.guild.id;cid=i.channel_id
- # Every manual invocation creates an independent five-round event.
- # The timestamp segment keeps day_key unique while preserving the round suffix.
- session=datetime.now(timezone(timedelta(hours=5, minutes=30))).strftime("%H%M%S%f")
- def create():
+ def create_or_reuse():
   with SessionLocal() as db:
+   # Reuse the latest active round for this guild. Re-running /rpg boss
+   # must not create another independent event while one is already active.
+   active=(db.query(RPGBoss).filter(
+    RPGBoss.guild_id==gid,RPGBoss.status=="active"
+   ).order_by(RPGBoss.id.desc()).first())
+   if active:
+    rows=db.query(RPGBossContribution).filter_by(boss_id=active.id).order_by(
+     RPGBossContribution.damage.desc(),RPGBossContribution.user_id.asc()
+    ).limit(10).all()
+    round_no=max(1,min(5,int(active.round_number or 1)))
+    return {"id":int(active.id),"event_id":int(active.id),"round":round_no,
+     "name":active.name,"emoji":active.emoji,"hp":int(active.hp),
+     "max_hp":int(active.max_hp),"board":[(int(x.user_id),int(x.damage)) for x in rows],
+     "prizes":BOSS_ROUNDS[round_no-1]["prizes"],"reused":True}
    c=BOSS_ROUNDS[0]
-   key=f"{day}:{gid}:manual:{session}:1"
+   key=f"{day}:{gid}:manual:1"
+   # day_key is unique; add a suffix only if a completed/expired row already used it.
+   if db.query(RPGBoss).filter_by(day_key=key).first():
+    key=f"{day}:{gid}:manual:{int(datetime.now(timezone(timedelta(hours=5, minutes=30))).timestamp())}:1"
    b=RPGBoss(day_key=key,guild_id=gid,channel_id=cid,round_number=1,name=c["name"],emoji=c["emoji"],
     max_hp=c["hp"],hp=c["hp"],attack=c["attack"],defense=c["defense"],status="active",ends_at=now()+timedelta(days=1))
    db.add(b);db.commit()
-   return {"id":b.id,"event_id":b.id,"round":1,"name":b.name,"emoji":b.emoji,"hp":b.hp,"max_hp":b.max_hp,"board":[],"prizes":c["prizes"]}
- d=await db_run(create)
- await i.followup.send(embed=_boss_embed(d,i.guild),view=BossView(d["id"]))
+   return {"id":int(b.id),"event_id":int(b.id),"round":1,"name":b.name,"emoji":b.emoji,
+    "hp":int(b.hp),"max_hp":int(b.max_hp),"board":[],"prizes":c["prizes"],"reused":False}
+ d=await db_run(create_or_reuse)
+ if d.get("reused"):
+  await i.followup.send("An active WoodsClub boss event already exists. Reusing the same event (no new boss spawned).",embed=_boss_embed(d,i.guild),view=BossView(d["id"]))
+ else:
+  await i.followup.send(embed=_boss_embed(d,i.guild),view=BossView(d["id"]))
 
 async def _daily_boss_reset_loop(bot):
     """Create a fresh round-one event at midnight India time for servers that configured one."""
