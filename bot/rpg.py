@@ -1207,7 +1207,7 @@ def _boss_embed(d,guild=None,done=False):
 
 class BossView(discord.ui.View):
  def __init__(self,bid):
-  super().__init__(timeout=None);self.bid=bid
+  super().__init__(timeout=None);self.bid=int(bid)
   b=discord.ui.Button(label="Attack Boss",style=discord.ButtonStyle.danger,emoji="⚔️",custom_id=f"wc_boss_attack:{bid}")
   b.callback=self.attack;self.add_item(b)
  async def attack(self,i):
@@ -1238,6 +1238,7 @@ class BossView(discord.ui.View):
     c=db.query(RPGBossContribution).filter_by(boss_id=b.id,user_id=i.user.id).with_for_update().first()
     if not c:c=RPGBossContribution(boss_id=b.id,user_id=i.user.id,damage=0);db.add(c)
     c.damage+=dmg
+    db.flush()
     incoming=monster_hit(b.attack,pdef,mult=.18);p.boss_hp=max(0,p.boss_hp-incoming)
     lost=min(p.energy,max(3,min(15,int(b.attack/100))));p.energy-=lost
     rnd=int(b.round_number or 1);prizes=BOSS_ROUNDS[rnd-1]["prizes"];done=b.hp<=0
@@ -1257,8 +1258,8 @@ class BossView(discord.ui.View):
       nr=rnd+1;cfg=BOSS_ROUNDS[nr-1]
       nb=RPGBoss(day_key=f"{b.day_key.rsplit(':',1)[0]}:{nr}",guild_id=b.guild_id,channel_id=b.channel_id,round_number=nr,
        name=cfg["name"],emoji=cfg["emoji"],max_hp=cfg["hp"],hp=cfg["hp"],attack=cfg["attack"],defense=cfg["defense"],status="active",ends_at=b.ends_at)
-      db.add(nb);db.flush()
-      nextboss={"id":nb.id,"round":nr,"name":nb.name,"emoji":nb.emoji,"hp":nb.hp,"max_hp":nb.max_hp,"board":[],"prizes":BOSS_ROUNDS[nr-1]["prizes"]}
+      db.add(nb);db.flush();db.refresh(nb)
+      nextboss={"id":int(nb.id),"round":nr,"name":nb.name,"emoji":nb.emoji,"hp":nb.hp,"max_hp":nb.max_hp,"board":[],"prizes":BOSS_ROUNDS[nr-1]["prizes"]}
    rows=db.query(RPGBossContribution).filter_by(boss_id=b.id).order_by(RPGBossContribution.damage.desc(),RPGBossContribution.user_id.asc()).limit(10).all()
    out={"damage":dmg,"incoming":incoming,"lost":lost,"player_hp":p.boss_hp,"maxhp":maxhp,"energy":p.energy,
     "hp":b.hp,"max_boss_hp":b.max_hp,"done":done,"round":rnd,"name":b.name,"emoji":b.emoji,"prizes":prizes,
