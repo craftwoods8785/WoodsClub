@@ -1295,35 +1295,11 @@ class BossView(discord.ui.View):
     "hp":b.hp,"max_boss_hp":b.max_hp,"done":done,"round":rnd,"name":b.name,"emoji":b.emoji,"prizes":prizes,
     "board":[(x.user_id,x.damage) for x in rows],"winners":winners,"bonuses":bonuses,"next":nextboss,"channel_id":b.channel_id}
    db.commit()
-   # Reconcile boss HP in a separate explicit engine transaction. The guarded
-   # UPDATE only applies if the row still has the exact HP read by this attack,
-   # so it cannot overwrite another attack's newer result.
-   with engine.begin() as conn:
-    persisted=conn.execute(
-     text("SELECT hp FROM rpg_bosses WHERE id = :boss_id"),
-     {"boss_id":int(out["boss_id"])}
-    ).scalar_one_or_none()
-    if persisted is None:
-     logger.error("RPG boss row missing after commit | boss_id=%s",out["boss_id"])
-     return {"error":"Boss record is missing from the configured database. No hit was confirmed."}
-    if int(persisted)==int(out["hp_before"]):
-     changed=conn.execute(
-      text("UPDATE rpg_bosses SET hp=:hp_after WHERE id=:boss_id AND hp=:hp_before AND status='active'"),
-      {"hp_after":int(out["hp"]),"boss_id":int(out["boss_id"]),"hp_before":int(out["hp_before"])}
-     )
-     if changed.rowcount!=1:
-      persisted=conn.execute(
-       text("SELECT hp FROM rpg_bosses WHERE id=:boss_id"),
-       {"boss_id":int(out["boss_id"])}
-      ).scalar_one_or_none()
-     else:
-      persisted=int(out["hp"])
-    if persisted is None or int(persisted)!=int(out["hp"]):
-     logger.error("RPG boss HP persistence mismatch after guarded engine update | boss_id=%s expected=%s persisted=%s before=%s",
-      out["boss_id"],out["hp"],persisted,out["hp_before"])
-     return {"error":"Boss HP could not be saved. No successful hit was confirmed; check the database path and logs."}
-   logger.info("RPG boss HP verified in engine transaction | boss_id=%s hp=%s/%s",
-    out["boss_id"],out["hp"],out["max_boss_hp"])
+   # HP, defeat status, rewards and next-round creation are committed
+   # together above. Never modify boss HP in a separate post-commit transaction.
+   logger.info("RPG boss state committed | boss_id=%s hp=%s/%s defeated=%s next_boss_id=%s",
+    out["boss_id"],out["hp"],out["max_boss_hp"],out["done"],
+    out["next"]["id"] if out["next"] else None)
    return out
   r=await db_run(work)
   if "error" in r:return await i.followup.send(r["error"],ephemeral=True)
