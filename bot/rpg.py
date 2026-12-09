@@ -1363,41 +1363,48 @@ async def boss(i):
  day=datetime.now(timezone(timedelta(hours=5, minutes=30))).date().isoformat();gid=i.guild.id;cid=i.channel_id
  def create_or_reuse():
   with SessionLocal() as db:
-   # Reuse the latest active round for this guild. Re-running /rpg boss
-   # must not create another independent event while one is already active.
-   active_rows=(db.query(RPGBoss).filter(
-    RPGBoss.guild_id==gid,RPGBoss.status=="active"
+   # Original WoodsClub behaviour: one shared world boss per server per day.
+   # Five rounds are stages of the same daily event.
+   prefix=f"{day}:{gid}:"
+   todays=(db.query(RPGBoss).filter(
+    RPGBoss.guild_id==gid,RPGBoss.day_key.like(prefix+"%")
    ).order_by(RPGBoss.id.desc()).all())
-   active=active_rows[0] if active_rows else None
+   active=next((row for row in todays if row.status=="active"),None)
    if active:
-    # Retire duplicate active events left by earlier versions; keep only the
-    # newest active round as the guild's single canonical boss event.
-    for duplicate in active_rows[1:]:
-     duplicate.status="expired"
-    if len(active_rows)>1:db.commit()
+    for duplicate in todays:
+     if duplicate.id!=active.id and duplicate.status=="active":
+      duplicate.status="expired"
+    db.commit()
     rows=db.query(RPGBossContribution).filter_by(boss_id=active.id).order_by(
      RPGBossContribution.damage.desc(),RPGBossContribution.user_id.asc()
     ).limit(10).all()
     round_no=max(1,min(5,int(active.round_number or 1)))
-    return {"id":int(active.id),"event_id":int(active.id),"round":round_no,
+    return {"id":int(active.id),"event_id":day,"round":round_no,
      "name":active.name,"emoji":active.emoji,"hp":int(active.hp),
      "max_hp":int(active.max_hp),"board":[(int(x.user_id),int(x.damage)) for x in rows],
      "prizes":BOSS_ROUNDS[round_no-1]["prizes"],"reused":True}
-   c=BOSS_ROUNDS[0]
-   key=f"{day}:{gid}:manual:1"
-   # day_key is unique; add a suffix only if a completed/expired row already used it.
-   if db.query(RPGBoss).filter_by(day_key=key).first():
-    key=f"{day}:{gid}:manual:{int(datetime.now(timezone(timedelta(hours=5, minutes=30))).timestamp())}:1"
-   b=RPGBoss(day_key=key,guild_id=gid,channel_id=cid,round_number=1,name=c["name"],emoji=c["emoji"],
-    max_hp=c["hp"],hp=c["hp"],attack=c["attack"],defense=c["defense"],status="active",ends_at=now()+timedelta(days=1))
-   db.add(b);db.commit()
-   return {"id":int(b.id),"event_id":int(b.id),"round":1,"name":b.name,"emoji":b.emoji,
-    "hp":int(b.hp),"max_hp":int(b.max_hp),"board":[],"prizes":c["prizes"],"reused":False}
+   latest=todays[0] if todays else None
+   if latest:
+    if int(latest.round_number or 1)>=5 and latest.status=="defeated":
+     return {"completed":True}
+    return {"ended":True}
+   cfg=BOSS_ROUNDS[0]
+   key=f"{day}:{gid}:1"
+   boss=RPGBoss(day_key=key,guild_id=gid,channel_id=cid,round_number=1,
+    name=cfg["name"],emoji=cfg["emoji"],max_hp=cfg["hp"],hp=cfg["hp"],
+    attack=cfg["attack"],defense=cfg["defense"],status="active",
+    ends_at=now()+timedelta(days=1))
+   db.add(boss);db.commit()
+   return {"id":int(boss.id),"event_id":day,"round":1,"name":boss.name,
+    "emoji":boss.emoji,"hp":int(boss.hp),"max_hp":int(boss.max_hp),
+    "board":[],"prizes":cfg["prizes"],"reused":False}
+
  d=await db_run(create_or_reuse)
- if d.get("reused"):
-  await i.followup.send("An active WoodsClub boss event already exists. Reusing the same event (no new boss spawned).",embed=_boss_embed(d,i.guild),view=BossView(d["id"]))
- else:
-  await i.followup.send(embed=_boss_embed(d,i.guild),view=BossView(d["id"]))
+ if d.get("completed"):
+  return await i.followup.send("🏁 Today's five-round WoodsClub boss event is already complete. A new event will be available tomorrow.")
+ if d.get("ended"):
+  return await i.followup.send("Today's WoodsClub boss event has ended. It will reset tomorrow.")
+ await i.followup.send(embed=_boss_embed(d,i.guild),view=BossView(d["id"]))
 
 async def _daily_boss_reset_loop(bot):
     """Create a fresh round-one event at midnight India time for servers that configured one."""
@@ -1417,7 +1424,11 @@ async def _daily_boss_reset_loop(bot):
                     stale=db.query(RPGBoss).filter(RPGBoss.guild_id==gid,RPGBoss.status=="active",~RPGBoss.day_key.like(prefix+"%")).all()
                     for row in stale:row.status="expired"
                     key=f"{today}:{gid}:1"
-                    if db.query(RPGBoss).filter_by(day_key=key).first():continue
+                    # Do not create a second daily boss if /rpg boss already
+                    # started today's event using the manual command.
+                    if db.query(RPGBoss).filter(
+                        RPGBoss.guild_id==gid,RPGBoss.day_key.like(prefix+"%")
+                    ).first():continue
                     cfg=BOSS_ROUNDS[0]
                     row=RPGBoss(day_key=key,guild_id=gid,channel_id=old.channel_id,round_number=1,
                         name=cfg["name"],emoji=cfg["emoji"],max_hp=cfg["hp"],hp=cfg["hp"],
