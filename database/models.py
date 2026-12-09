@@ -508,7 +508,10 @@ class RPGBattle(Base):
 class RPGBoss(Base):
     __tablename__="rpg_bosses"
     id: Mapped[int]=mapped_column(Integer,primary_key=True,autoincrement=True)
-    day_key: Mapped[str]=mapped_column(String(20),unique=True,index=True)
+    day_key: Mapped[str]=mapped_column(String(100),unique=True,index=True)
+    guild_id: Mapped[int|None]=mapped_column(BigInteger,nullable=True,index=True)
+    channel_id: Mapped[int|None]=mapped_column(BigInteger,nullable=True)
+    round_number: Mapped[int]=mapped_column(Integer,default=1)
     name: Mapped[str]=mapped_column(String(120))
     emoji: Mapped[str]=mapped_column(String(10),default="🐉")
     max_hp: Mapped[int]=mapped_column(Integer)
