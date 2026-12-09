@@ -1237,22 +1237,11 @@ class BossView(discord.ui.View):
     if p.energy<=0:return {"error":"You are exhausted. Use /rpg rest or an energy item."}
     hp_before=int(b.hp)
     dmg,_=hit(atk,b.defense,min(.35,.05+spd/5000));dmg=min(int(dmg),hp_before)
-    # Apply HP using literal SQL, then expire the ORM attribute so stale
-    # identity-map state cannot overwrite the persisted result.
-    changed=db.execute(text(
-     "UPDATE rpg_bosses SET hp = CASE WHEN hp <= :damage THEN 0 ELSE hp - :damage END "
-     "WHERE id = :boss_id AND status = 'active'"
-    ),{"damage":dmg,"boss_id":int(b.id)})
-    if changed.rowcount!=1:
-     db.rollback()
-     return {"error":"Boss HP could not be updated. Please try again."}
-    db.expire(b,["hp"])
-    hp_after=int(db.execute(
-     text("SELECT hp FROM rpg_bosses WHERE id = :boss_id"),{"boss_id":int(b.id)}
-    ).scalar_one())
-    # Keep the ORM object synchronized with the SQL write. Otherwise a later
-    # ORM flush can write its stale pre-attack HP back over the SQL result.
+    # SQLite already holds BEGIN IMMEDIATE and PostgreSQL holds FOR UPDATE,
+    # so this ORM assignment is serialized and is the single source of truth.
+    hp_after=max(0,hp_before-int(dmg))
     b.hp=hp_after
+    db.flush()
     dmg=int(dmg);p.boss_damage+=dmg
     logger.info("RPG boss hit committed candidate | boss_id=%s damage=%s hp_before=%s hp_after=%s",
      b.id,dmg,int(hp_after)+dmg,int(hp_after))
