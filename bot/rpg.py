@@ -1240,7 +1240,7 @@ class BossView(discord.ui.View):
     recorded_damage=int(db.execute(text(
      "SELECT COALESCE(SUM(damage),0) FROM rpg_boss_contributions WHERE boss_id=:boss_id"
     ),{"boss_id":int(b.id)}).scalar() or 0)
-    expected_hp=max(0,int(b.max_hp)-recorded_damage)
+    expected_hp=min(int(b.hp),max(0,int(b.max_hp)-recorded_damage))
     if int(b.hp)!=expected_hp:
      logger.warning("RPG boss reconciliation | boss_id=%s stored_hp=%s ledger_hp=%s ledger_damage=%s db=%s",
       b.id,int(b.hp),expected_hp,recorded_damage,engine.url.database)
