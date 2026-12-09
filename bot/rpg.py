@@ -1296,31 +1296,17 @@ class BossView(discord.ui.View):
    if len(r["bonuses"])>12:result+=f"\n…and {len(r['bonuses'])-12} more received bonuses."
   d={"round":r["round"],"name":r["name"],"emoji":r["emoji"],"hp":r["hp"],"max_hp":r["max_boss_hp"],"board":r["board"],"prizes":r["prizes"],"result_text":result}
   if i.message:
-   # Publish while holding the database row/write lock. This serializes the
-   # Discord embed edit with attacks from OTHER bot processes too, not only
-   # the in-process asyncio lock above. Always render the latest committed HP.
-   with SessionLocal() as publish_db:
-    if publish_db.bind.dialect.name=="sqlite":
-     publish_db.connection().exec_driver_sql("BEGIN IMMEDIATE")
-    publish_query=publish_db.query(RPGBoss).filter_by(id=self.bid)
-    if publish_db.bind.dialect.name!="sqlite":publish_query=publish_query.with_for_update()
-    current=publish_query.first()
-    if current:
-     current_rows=publish_db.query(RPGBossContribution).filter_by(boss_id=current.id).order_by(RPGBossContribution.damage.desc(),RPGBossContribution.user_id.asc()).limit(10).all()
-     latest={"round":int(current.round_number or 1),"name":current.name,"emoji":current.emoji,
-      "hp":int(current.hp),"max_hp":int(current.max_hp),"board":[(x.user_id,x.damage) for x in current_rows],
-      "prizes":BOSS_ROUNDS[int(current.round_number or 1)-1]["prizes"],
-      "result_text":result if current.status=="defeated" else ""}
-     try:
-      await i.message.edit(embed=_boss_embed(latest,i.guild,current.status!="active"),
-       view=None if current.status!="active" else self)
-      logger.info("RPG boss embed refreshed | boss_id=%s message_id=%s hp=%s board_entries=%s",
-       self.bid,i.message.id,current.hp,len(current_rows))
-     except discord.NotFound:
-      logger.exception("RPG boss message was deleted | boss_id=%s message_id=%s",self.bid,i.message.id)
-     except discord.HTTPException:
-      logger.exception("RPG boss embed edit failed | boss_id=%s message_id=%s",self.bid,i.message.id)
-    publish_db.commit()
+   # Edit the exact message whose button was clicked, using the committed
+   # attack result from this same transaction (no second-session reread).
+   try:
+    await i.message.edit(embed=_boss_embed(d,i.guild,r["done"]),
+     view=None if r["done"] else self)
+    logger.info("RPG boss attack published | boss_id=%s message_id=%s round=%s damage=%s hp=%s/%s",
+     self.bid,i.message.id,r["round"],r["damage"],r["hp"],r["max_boss_hp"])
+   except discord.NotFound:
+    logger.exception("RPG boss message missing | boss_id=%s message_id=%s",self.bid,i.message.id)
+   except discord.HTTPException:
+    logger.exception("RPG boss embed edit failed | boss_id=%s message_id=%s",self.bid,i.message.id)
   if r["done"] and r["next"]:
    channel=i.channel
    if channel is None and r["channel_id"]:
@@ -1329,7 +1315,7 @@ class BossView(discord.ui.View):
      try:channel=await i.client.fetch_channel(r["channel_id"])
      except Exception:channel=None
    if channel:await channel.send(embed=_boss_embed(r["next"],i.guild),view=BossView(r["next"]["id"]))
-  await i.followup.send(f"⚔️ Damage: **{r['damage']:,}** • HP lost: **{r['incoming']:,}** • Energy lost: **{r['lost']}**\nYour HP: **{r['player_hp']:,}/{r['maxhp']:,}** • Energy: **{r['energy']}/100**",ephemeral=True)
+  await i.followup.send(f"⚔️ **{r['name']} — Round {r['round']}/5**\nDamage dealt: **{r['damage']:,}** • Boss HP remaining: **{r['hp']:,}/{r['max_boss_hp']:,}**\nCounterattack: **{r['incoming']:,} HP** • Energy lost: **{r['lost']}**\nYour HP: **{r['player_hp']:,}/{r['maxhp']:,}** • Energy: **{r['energy']}/100**",ephemeral=True)
 
 async def boss(i):
  if not i.guild:return await i.response.send_message("Use this command inside a server.",ephemeral=True)
