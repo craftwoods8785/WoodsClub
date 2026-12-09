@@ -1235,6 +1235,18 @@ class BossView(discord.ui.View):
     if p.boss_hp is None:p.boss_hp=maxhp
     if p.boss_hp<=0:return {"error":"Your RPG HP is depleted. Use /rpg rest."}
     if p.energy<=0:return {"error":"You are exhausted. Use /rpg rest or an energy item."}
+    # Recover the authoritative HP from the contribution ledger. This repairs
+    # any stale/overwritten HP left by earlier buggy versions before accepting
+    # another attack. Contributions are capped at remaining HP per hit.
+    recorded_damage=int(db.execute(text(
+     "SELECT COALESCE(SUM(damage),0) FROM rpg_boss_contributions WHERE boss_id=:boss_id"
+    ),{"boss_id":int(b.id)}).scalar() or 0)
+    expected_hp=max(0,int(b.max_hp)-recorded_damage)
+    if int(b.hp)!=expected_hp:
+     logger.warning("RPG boss HP reconciled from contribution ledger | boss_id=%s stored_hp=%s expected_hp=%s recorded_damage=%s",
+      b.id,int(b.hp),expected_hp,recorded_damage)
+     b.hp=expected_hp
+     db.flush()
     hp_before=int(b.hp)
     raw_damage=max(1,int(hit(atk,b.defense,min(.35,.05+spd/5000))[0]))
     # Subtract from the database's current value, not a value read earlier.
