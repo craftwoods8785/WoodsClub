@@ -1250,7 +1250,9 @@ class BossView(discord.ui.View):
     hp_after=int(db.execute(
      text("SELECT hp FROM rpg_bosses WHERE id = :boss_id"),{"boss_id":int(b.id)}
     ).scalar_one())
-    db.expire(b,["hp"])
+    # Keep the ORM object synchronized with the SQL write. Otherwise a later
+    # ORM flush can write its stale pre-attack HP back over the SQL result.
+    b.hp=hp_after
     dmg=int(dmg);p.boss_damage+=dmg
     logger.info("RPG boss hit committed candidate | boss_id=%s damage=%s hp_before=%s hp_after=%s",
      b.id,dmg,int(hp_after)+dmg,int(hp_after))
