@@ -1235,44 +1235,53 @@ class BossView(discord.ui.View):
     if p.boss_hp is None:p.boss_hp=maxhp
     if p.boss_hp<=0:return {"error":"Your RPG HP is depleted. Use /rpg rest."}
     if p.energy<=0:return {"error":"You are exhausted. Use /rpg rest or an energy item."}
-    # Reconcile old inconsistent events, then make HP + contribution one
-    # database transaction. SQLite BEGIN IMMEDIATE above serializes writers.
-    recorded_damage=int(db.execute(text(
-     "SELECT COALESCE(SUM(damage),0) FROM rpg_boss_contributions WHERE boss_id=:boss_id"
-    ),{"boss_id":int(b.id)}).scalar() or 0)
-    expected_hp=min(int(b.hp),max(0,int(b.max_hp)-recorded_damage))
-    if int(b.hp)!=expected_hp:
-     logger.warning("RPG boss reconciliation | boss_id=%s stored_hp=%s ledger_hp=%s ledger_damage=%s db=%s",
-      b.id,int(b.hp),expected_hp,recorded_damage,engine.url.database)
-     b.hp=expected_hp
-     db.flush()
+    # One authoritative HP value: never reconstruct it from the contribution
+    # ledger and never write a stale ORM value back over this SQL update.
     hp_before=int(b.hp)
     raw_damage=max(1,int(hit(atk,b.defense,min(.35,.05+spd/5000))[0]))
-    # RETURNING gives the actual post-update HP from SQLite itself. Never
-    # write a Python-calculated stale HP value back to the boss row.
     updated=db.execute(text(
-     "UPDATE rpg_bosses SET hp=CASE WHEN hp>:damage THEN hp-:damage ELSE 0 END "
-     "WHERE id=:boss_id AND status='active' RETURNING hp"
+     "UPDATE rpg_bosses "
+     "SET hp=CASE WHEN hp>:damage THEN hp-:damage ELSE 0 END "
+     "WHERE id=:boss_id AND status='active' AND hp>0 "
+     "RETURNING hp"
     ),{"damage":raw_damage,"boss_id":int(b.id)}).scalar_one_or_none()
     if updated is None:
      db.rollback()
      return {"error":"This boss round has already ended. Please use the latest boss message."}
     hp_after=int(updated)
-    dmg=max(0,hp_before-hp_after)
-    b.hp=hp_after
+    dmg=hp_before-hp_after
+    # Refresh all ORM fields changed by SQL before checking defeat/progression.
+    db.refresh(b)
     if dmg<=0:
      db.rollback()
      return {"error":"This boss has no HP remaining. Please use the next round's message."}
     p.boss_damage=int(p.boss_damage or 0)+dmg
-    # Atomic contribution UPSERT; the leaderboard and HP can no longer diverge.
-    db.execute(text(
-     "INSERT INTO rpg_boss_contributions (boss_id,user_id,damage) "
-     "VALUES (:boss_id,:user_id,:damage) "
-     "ON CONFLICT(boss_id,user_id) DO UPDATE SET "
-     "damage=rpg_boss_contributions.damage+excluded.damage"
-    ),{"boss_id":int(b.id),"user_id":int(i.user.id),"damage":dmg})
+    # Persist each player's cumulative damage in the same transaction.
+    dialect=db.bind.dialect.name
+    if dialect=="sqlite":
+     db.execute(text(
+      "INSERT INTO rpg_boss_contributions (boss_id,user_id,damage) "
+      "VALUES (:boss_id,:user_id,:damage) "
+      "ON CONFLICT(boss_id,user_id) DO UPDATE SET "
+      "damage=rpg_boss_contributions.damage+excluded.damage"
+     ),{"boss_id":int(b.id),"user_id":int(i.user.id),"damage":dmg})
+    elif dialect=="postgresql":
+     db.execute(text(
+      "INSERT INTO rpg_boss_contributions (boss_id,user_id,damage) "
+      "VALUES (:boss_id,:user_id,:damage) "
+      "ON CONFLICT (boss_id,user_id) DO UPDATE SET "
+      "damage=rpg_boss_contributions.damage+EXCLUDED.damage"
+     ),{"boss_id":int(b.id),"user_id":int(i.user.id),"damage":dmg})
+    else:
+     contribution=db.query(RPGBossContribution).filter_by(
+      boss_id=b.id,user_id=i.user.id
+     ).first()
+     if contribution is None:
+      db.add(RPGBossContribution(boss_id=b.id,user_id=i.user.id,damage=dmg))
+     else:
+      contribution.damage=int(contribution.damage or 0)+dmg
     db.flush()
-    logger.info("RPG boss attack committed candidate | boss_id=%s damage=%s hp_before=%s hp_after=%s db=%s",
+    logger.info("RPG boss damage applied | boss_id=%s damage=%s hp_before=%s hp_after=%s db=%s",
      b.id,dmg,hp_before,hp_after,engine.url.database)
     incoming=monster_hit(b.attack,pdef,mult=.18);p.boss_hp=max(0,p.boss_hp-incoming)
     lost=min(p.energy,max(3,min(15,int(b.attack/100))));p.energy-=lost
