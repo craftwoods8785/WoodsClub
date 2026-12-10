@@ -14,7 +14,6 @@ from bot.rpg import hit, profile, stats
 
 log = logging.getLogger("woodsclub.rpg_boss")
 IST = timezone(timedelta(hours=5, minutes=30))
-ATTACK_COOLDOWN = 30
 ATTACK_ENERGY = 5
 
 # (boss name, emoji, HP, first-place WC, second-place WC, third-place WC)
@@ -122,7 +121,7 @@ def _make_embed(state, extra="", leaderboard=()):
     )
     embed.add_field(
         name="⚔️ Attack Cost",
-        value=f"**{ATTACK_ENERGY} energy** • {ATTACK_COOLDOWN}s cooldown",
+        value=f"**{ATTACK_ENERGY} energy** • No cooldown",
         inline=True,
     )
     board = "\n".join(
@@ -159,15 +158,6 @@ def _attack_boss(user_id):
         day_key = state.day_key
         contribution = db.get(RPGGlobalBossDamage, (day_key, round_number, user_id))
         now = datetime.now(timezone.utc)
-        if contribution and contribution.last_attack_at:
-            last = contribution.last_attack_at
-            if last.tzinfo is None:
-                last = last.replace(tzinfo=timezone.utc)
-            remaining = ATTACK_COOLDOWN - (now - last).total_seconds()
-            if remaining > 0:
-                db.rollback()
-                return {"error": f"⏳ Your next boss attack is ready <t:{int(last.timestamp() + ATTACK_COOLDOWN)}:R>."}
-
         player = profile(db, user_id)
         if int(player.energy or 0) < ATTACK_ENERGY:
             db.rollback()
