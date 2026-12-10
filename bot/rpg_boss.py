@@ -200,6 +200,8 @@ def _attack_boss(user_id):
         }
 
         if result["defeated"]:
+            # Flush the final hitter contribution before calculating podium rewards.
+            db.flush()
             winners = _leaderboard(db, day_key, round_number)
             rewards = ROUNDS[round_number - 1][3:]
             payout_lines = []
