@@ -1279,6 +1279,16 @@ async def create_poll(
 
 @bot.tree.error
 async def on_app_command_error(interaction: discord.Interaction, error: app_commands.AppCommandError):
+    # Discord interaction tokens expire if the bot cannot acknowledge within
+    # the initial response window. Never try a second response to an expired token.
+    original = getattr(error, "original", error)
+    if isinstance(original, discord.NotFound) and getattr(original, "code", None) == 10062:
+        log.warning(
+            "Application command interaction expired before acknowledgement: %s",
+            getattr(getattr(interaction, "command", None), "qualified_name", "unknown"),
+        )
+        return
+
     if isinstance(error, app_commands.MissingPermissions):
         message = "You do not have permission to use this command."
     elif isinstance(error, app_commands.BotMissingPermissions):
@@ -1286,10 +1296,19 @@ async def on_app_command_error(interaction: discord.Interaction, error: app_comm
     else:
         log.exception("Application command failed", exc_info=error)
         message = "The command failed. Please check the bot log."
-    if interaction.response.is_done():
-        await interaction.followup.send(message, ephemeral=True)
-    else:
-        await interaction.response.send_message(message, ephemeral=True)
+
+    try:
+        if interaction.response.is_done():
+            await interaction.followup.send(message, ephemeral=True)
+        else:
+            await interaction.response.send_message(message, ephemeral=True)
+    except discord.NotFound as response_error:
+        if getattr(response_error, "code", None) == 10062:
+            log.warning("Could not report application-command error because its interaction expired.")
+            return
+        raise
+    except discord.HTTPException:
+        log.exception("Failed to send application-command error response")
 
 
 if not DISCORD_TOKEN:
