@@ -1233,8 +1233,9 @@ class BossView(discord.ui.View):
     if p.boss_hp is None:p.boss_hp=maxhp
     if p.boss_hp<=0:return {"error":"Your RPG HP is depleted. Use /rpg rest."}
     if p.energy<=0:return {"error":"You are exhausted. Use /rpg rest or an energy item."}
-    # Damage is incremental: even a 1-point hit reduces the remaining HP.
-    # Update the ORM row and commit it with the contribution/reward transaction.
+    # Subtract damage in SQL against the value currently stored in the database.
+    # This avoids stale ORM identity-map values and prevents an attack from
+    # overwriting a newer HP value with a value read before another transaction.
     hp_before=max(0,int(b.hp or 0))
     raw_damage=max(1,int(hit(atk,b.defense,min(.35,.05+spd/5000))[0]))
     if hp_before<=0:
@@ -1242,10 +1243,19 @@ class BossView(discord.ui.View):
      return {"error":"This boss round has already ended. Please use the latest boss message."}
     hp_after=max(0,hp_before-raw_damage)
     dmg=hp_before-hp_after
-    b.hp=hp_after
     if dmg<=0:
      db.rollback()
      return {"error":"This boss has no HP remaining. Please use the next round's message."}
+    hp_update=db.execute(text(
+     "UPDATE rpg_bosses SET hp=:hp_after "
+     "WHERE id=:boss_id AND status='active' AND hp=:hp_before"
+    ),{"hp_after":hp_after,"boss_id":int(b.id),"hp_before":hp_before})
+    if hp_update.rowcount!=1:
+     db.rollback()
+     return {"error":"The boss was attacked at the same time by another player. Please press Attack Boss again."}
+    # Refresh the ORM object from the SQL-updated row; do not write a stale
+    # in-memory HP value back over the database value.
+    db.expire(b,["hp"])
     p.boss_damage=int(p.boss_damage or 0)+dmg
     # Persist each player's cumulative damage in the same transaction.
     dialect=db.bind.dialect.name
