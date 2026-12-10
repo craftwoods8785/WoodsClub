@@ -1,7 +1,6 @@
 """Cross-server, five-round WoodsClub world boss event."""
 import asyncio
 import logging
-import random
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
@@ -88,14 +87,14 @@ def _leaderboard(db, day_key, round_number):
     )
 
 
-def _make_embed(state, extra=""):
+def _make_embed(state, extra="", leaderboard=()):
     if state.status == "completed":
         embed = discord.Embed(
             title="🏆 WoodsClub World Boss — All Rounds Cleared!",
             description="All **5 rounds** have been defeated. The next event begins at **12:00 AM IST**.",
             color=0xE8C98F,
         )
-        embed.set_footer(text=f"Global event • Daily reset: India Standard Time")
+        embed.set_footer(text="Global event • Daily reset: India Standard Time")
         return embed
 
     name, emoji, _, first, second, third = ROUNDS[state.round_number - 1]
@@ -107,13 +106,9 @@ def _make_embed(state, extra=""):
     embed = discord.Embed(
         title=f"{emoji} WoodsClub Global Boss — Round {state.round_number}/5",
         description=(
-            f"**{name}**
-"
-            f"❤️ **{hp:,} / {maximum:,} HP** ({pct:.1f}%)
-"
-            f"{bar}
-
-"
+            f"**{name}**\n"
+            f"❤️ **{hp:,} / {maximum:,} HP** ({pct:.1f}%)\n"
+            f"{bar}\n\n"
             "🌍 **One boss shared by every WoodsClub server.** "
             "Damage dealt in any server reduces this same HP."
         ),
@@ -121,9 +116,7 @@ def _make_embed(state, extra=""):
     )
     embed.add_field(
         name="🏅 Round Rewards",
-        value=f"🥇 **{first:,} WC**
-🥈 **{second:,} WC**
-🥉 **{third:,} WC**",
+        value=f"🥇 **{first:,} WC**\n🥈 **{second:,} WC**\n🥉 **{third:,} WC**",
         inline=True,
     )
     embed.add_field(
@@ -131,6 +124,11 @@ def _make_embed(state, extra=""):
         value=f"**{ATTACK_ENERGY} energy** • {ATTACK_COOLDOWN}s cooldown",
         inline=True,
     )
+    board = "\n".join(
+        f"**#{place}** <@{user_id}> — **{damage:,}** damage"
+        for place, (user_id, damage) in enumerate(leaderboard, 1)
+    ) or "No damage recorded in this round yet."
+    embed.add_field(name="🌍 Global Damage Leaderboard", value=board, inline=False)
     if extra:
         embed.add_field(name="📢 Latest Result", value=extra[:1024], inline=False)
     embed.set_footer(text="Global contribution leaderboard • Resets daily at 12:00 AM IST")
@@ -140,8 +138,13 @@ def _make_embed(state, extra=""):
 def _read_state():
     with SessionLocal() as db:
         state = _lock_and_get_state(db)
+        board = _leaderboard(db, state.day_key, state.round_number) if state.status == "active" else []
+        result = (
+            state.day_key, state.round_number, state.boss_hp, state.max_hp,
+            state.status, [(row.user_id, row.damage) for row in board],
+        )
         db.commit()
-        return state.day_key, state.round_number, state.boss_hp, state.max_hp, state.status
+        return result
 
 
 def _attack_boss(user_id):
@@ -153,10 +156,7 @@ def _attack_boss(user_id):
 
         round_number = int(state.round_number)
         day_key = state.day_key
-        contribution = db.get(
-            RPGGlobalBossDamage,
-            (day_key, round_number, user_id),
-        )
+        contribution = db.get(RPGGlobalBossDamage, (day_key, round_number, user_id))
         now = datetime.now(timezone.utc)
         if contribution and contribution.last_attack_at:
             last = contribution.last_attack_at
@@ -165,7 +165,7 @@ def _attack_boss(user_id):
             remaining = ATTACK_COOLDOWN - (now - last).total_seconds()
             if remaining > 0:
                 db.rollback()
-                return {"error": f"⏳ Your next boss attack is ready <t:{int((last.timestamp() + ATTACK_COOLDOWN))}:R>."}
+                return {"error": f"⏳ Your next boss attack is ready <t:{int(last.timestamp() + ATTACK_COOLDOWN)}:R>."}
 
         player = profile(db, user_id)
         if int(player.energy or 0) < ATTACK_ENERGY:
@@ -235,27 +235,25 @@ def _attack_boss(user_id):
 
 async def _current_embed(extra=""):
     data = await asyncio.to_thread(_read_state)
-    day_key, round_number, hp, maximum, status = data
+    day_key, round_number, hp, maximum, status, leaderboard = data
+
     class State:
         pass
+
     state = State()
     state.day_key = day_key
     state.round_number = round_number
     state.boss_hp = hp
     state.max_hp = maximum
     state.status = status
-    return _make_embed(state, extra)
+    return _make_embed(state, extra, leaderboard)
 
 
 class GlobalBossView(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=600)
 
-    @discord.ui.button(
-        label="Attack Boss",
-        style=discord.ButtonStyle.danger,
-        emoji="⚔️",
-    )
+    @discord.ui.button(label="Attack Boss", style=discord.ButtonStyle.danger, emoji="⚔️")
     async def attack(self, interaction: discord.Interaction, button: discord.ui.Button):
         if interaction.guild is None:
             return await interaction.response.send_message("Use this command inside a WoodsClub server.", ephemeral=True)
