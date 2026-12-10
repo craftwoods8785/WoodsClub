@@ -1220,10 +1220,8 @@ class BossView(discord.ui.View):
   today_key=datetime.now(timezone(timedelta(hours=5, minutes=30))).date().isoformat()+":" 
   def work():
    with SessionLocal() as db:
-    # SQLite ignores SELECT ... FOR UPDATE. Acquire a write reservation before
-    # reading HP so two processes cannot calculate damage from the same value.
-    if db.bind.dialect.name=="sqlite":
-     db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+    # Read the current boss row inside this transaction. The atomic UPDATE below
+    # applies every attack as a subtraction; there is no full-HP damage threshold.
     boss_query=db.query(RPGBoss).filter_by(id=self.bid)
     if db.bind.dialect.name!="sqlite":boss_query=boss_query.with_for_update()
     b=boss_query.first()
@@ -1235,26 +1233,15 @@ class BossView(discord.ui.View):
     if p.boss_hp is None:p.boss_hp=maxhp
     if p.boss_hp<=0:return {"error":"Your RPG HP is depleted. Use /rpg rest."}
     if p.energy<=0:return {"error":"You are exhausted. Use /rpg rest or an energy item."}
-    # One authoritative HP value: never reconstruct it from the contribution
-    # ledger and never write a stale ORM value back over this SQL update.
-    # Read the authoritative persisted HP directly after acquiring the SQLite
-    # write reservation. Do not trust a previously loaded ORM identity value.
-    hp_before=int(db.execute(text(
-     "SELECT hp FROM rpg_bosses WHERE id=:boss_id AND status='active'"
-    ),{"boss_id":int(b.id)}).scalar_one())
+    # Damage is incremental: even a 1-point hit reduces the remaining HP.
+    # Update the ORM row and commit it with the contribution/reward transaction.
+    hp_before=max(0,int(b.hp or 0))
     raw_damage=max(1,int(hit(atk,b.defense,min(.35,.05+spd/5000))[0]))
-    updated=db.execute(text(
-     "UPDATE rpg_bosses "
-     "SET hp=CASE WHEN hp>:damage THEN hp-:damage ELSE 0 END "
-     "WHERE id=:boss_id AND status='active' AND hp>0 "
-     "RETURNING hp"
-    ),{"damage":raw_damage,"boss_id":int(b.id)}).scalar_one_or_none()
-    if updated is None:
+    if hp_before<=0:
      db.rollback()
      return {"error":"This boss round has already ended. Please use the latest boss message."}
-    hp_after=int(updated)
+    hp_after=max(0,hp_before-raw_damage)
     dmg=hp_before-hp_after
-    # Keep the ORM object aligned with the exact value returned by SQLite.
     b.hp=hp_after
     if dmg<=0:
      db.rollback()
