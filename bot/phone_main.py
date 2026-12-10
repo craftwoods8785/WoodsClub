@@ -824,8 +824,8 @@ async def owner_boss_reset(ctx: commands.Context):
         log.exception("Owner global boss reset failed for %s", ctx.author.id)
         return await ctx.reply("❌ Boss reset failed. Check the bot log.")
     await ctx.reply(
-        f"✅ **Global boss respawned!**\\n"
-        f"🌳 **{boss_name}** — **{boss_hp:,} HP**\\n"
+        f"✅ **Global boss respawned!**\n"
+        f"🌳 **{boss_name}** — **{boss_hp:,} HP**\n"
         "The event is back at **Round 1/5** across every WoodsClub server. "
         "Today's global damage leaderboard has been cleared."
     )
