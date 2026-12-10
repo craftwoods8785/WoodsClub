@@ -55,11 +55,11 @@ class Base(DeclarativeBase):
 
 def _migrate_legacy_schema():
     """
-    Bring older WoodsClub databases forward without deleting existing data.
+    Upgrade older WoodsClub databases while preserving player and economy data.
 
-    SQLAlchemy create_all() creates missing tables but does not add newly
-    introduced columns to tables that already exist, so we explicitly add
-    missing columns here.
+    Retired RPG boss event tables are intentionally removed below. SQLAlchemy
+    create_all() creates missing tables but does not add newly introduced
+    columns to existing tables, so remaining schema upgrades are handled here.
     """
     # Retire all old RPG boss storage. Drop dependent damage/contribution
     # tables before their parent tables. Player progression and economy data
