@@ -61,20 +61,13 @@ def _migrate_legacy_schema():
     introduced columns to tables that already exist, so we explicitly add
     missing columns here.
     """
-    inspector = inspect(engine)
+    # Retire the shared RPG world-boss event storage. Drop contributions
+    # first because they reference rpg_bosses. Other RPG and economy data stays.
+    with engine.begin() as connection:
+        connection.execute(text("DROP TABLE IF EXISTS rpg_boss_contributions"))
+        connection.execute(text("DROP TABLE IF EXISTS rpg_bosses"))
 
-    # Five-round daily boss events add channel/round metadata to existing rows.
-    if "rpg_bosses" in inspector.get_table_names():
-        columns = {column["name"] for column in inspector.get_columns("rpg_bosses")}
-        with engine.begin() as connection:
-            if "guild_id" not in columns:
-                connection.execute(text("ALTER TABLE rpg_bosses ADD COLUMN guild_id BIGINT"))
-            if "channel_id" not in columns:
-                connection.execute(text("ALTER TABLE rpg_bosses ADD COLUMN channel_id BIGINT"))
-            if "round_number" not in columns:
-                connection.execute(text("ALTER TABLE rpg_bosses ADD COLUMN round_number INTEGER NOT NULL DEFAULT 1"))
-            if engine.dialect.name == "postgresql":
-                connection.execute(text("ALTER TABLE rpg_bosses ALTER COLUMN day_key TYPE VARCHAR(100)"))
+    inspector = inspect(engine)
 
     if "polls" in inspector.get_table_names():
         columns = {column["name"] for column in inspector.get_columns("polls")}
@@ -273,13 +266,6 @@ def _migrate_legacy_schema():
                     connection.execute(text(
                         f"ALTER TABLE tickets ADD COLUMN {column_name} {column_sql}"
                     ))
-
-    # World boss combat gained persistent player HP; preserve existing RPG profiles.
-    if "rpg_profiles" in inspector.get_table_names():
-        columns = {column["name"] for column in inspector.get_columns("rpg_profiles")}
-        if "boss_hp" not in columns:
-            with engine.begin() as connection:
-                connection.execute(text("ALTER TABLE rpg_profiles ADD COLUMN boss_hp INTEGER"))
 
     # RPG energy recovery gained a persistent rest cooldown. Existing progress remains intact.
     if "rpg_profiles" in inspector.get_table_names():
