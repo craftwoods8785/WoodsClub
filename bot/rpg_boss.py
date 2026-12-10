@@ -94,6 +94,8 @@ def _make_embed(state, extra="", leaderboard=()):
             description="All **5 rounds** have been defeated. The next event begins at **12:00 AM IST**.",
             color=0xE8C98F,
         )
+        if extra:
+            embed.add_field(name="📢 Final Round Results", value=extra[:1024], inline=False)
         embed.set_footer(text="Global event • Daily reset: India Standard Time")
         return embed
 
