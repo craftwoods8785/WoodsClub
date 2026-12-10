@@ -22,6 +22,7 @@ from shared.config import DISCORD_TOKEN, LOG_LEVEL, OWNER_ID
 from database.core import init_db, SessionLocal
 from database.models import EconomyAccount, EconomyCooldown, RPGProfile, ShopItem, InventoryItem, ShopCartItem, GlobalLevelProfile
 from bot.rpg import register_rpg
+from bot.rpg_boss import register_global_boss
 from bot.services.ai_service import ask as ask_groq
 
 logging.basicConfig(
@@ -146,6 +147,7 @@ class WoodsClubBot(commands.Bot):
         init_db()
         migrate_phone_economy_to_sqlite()
         register_rpg(self)
+        register_global_boss(self)
         self.add_view(GiveawayJoinView())
         if not giveaway_loop.is_running():
             giveaway_loop.start()
