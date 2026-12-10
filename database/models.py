@@ -462,8 +462,6 @@ class RPGProfile(Base):
     win_streak: Mapped[int]=mapped_column(Integer,default=0)
     best_win_streak: Mapped[int]=mapped_column(Integer,default=0)
     hunt_earnings: Mapped[int]=mapped_column(Integer,default=0)
-    boss_damage: Mapped[int]=mapped_column(Integer,default=0)
-    boss_hp: Mapped[int|None]=mapped_column(Integer,nullable=True)
     last_hunt: Mapped[datetime|None]=mapped_column(DateTime(timezone=True),nullable=True)
     last_rest: Mapped[datetime|None]=mapped_column(DateTime(timezone=True),nullable=True)
     created_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=now)
@@ -503,30 +501,6 @@ class RPGBattle(Base):
     winner_id: Mapped[int|None]=mapped_column(BigInteger,nullable=True)
     created_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=now)
     expires_at: Mapped[datetime]=mapped_column(DateTime(timezone=True))
-
-
-class RPGBoss(Base):
-    __tablename__="rpg_bosses"
-    id: Mapped[int]=mapped_column(Integer,primary_key=True,autoincrement=True)
-    day_key: Mapped[str]=mapped_column(String(100),unique=True,index=True)
-    guild_id: Mapped[int|None]=mapped_column(BigInteger,nullable=True,index=True)
-    channel_id: Mapped[int|None]=mapped_column(BigInteger,nullable=True)
-    round_number: Mapped[int]=mapped_column(Integer,default=1)
-    name: Mapped[str]=mapped_column(String(120))
-    emoji: Mapped[str]=mapped_column(String(10),default="🐉")
-    max_hp: Mapped[int]=mapped_column(Integer)
-    hp: Mapped[int]=mapped_column(Integer)
-    attack: Mapped[int]=mapped_column(Integer,default=700)
-    defense: Mapped[int]=mapped_column(Integer,default=300)
-    status: Mapped[str]=mapped_column(String(20),default="active",index=True)
-    ends_at: Mapped[datetime]=mapped_column(DateTime(timezone=True))
-
-
-class RPGBossContribution(Base):
-    __tablename__="rpg_boss_contributions"
-    boss_id: Mapped[int]=mapped_column(ForeignKey("rpg_bosses.id"),primary_key=True)
-    user_id: Mapped[int]=mapped_column(BigInteger,primary_key=True)
-    damage: Mapped[int]=mapped_column(Integer,default=0)
 
 
 class RPGQuestState(Base):
