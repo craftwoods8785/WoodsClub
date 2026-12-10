@@ -826,7 +826,7 @@ async def help_command(interaction: discord.Interaction):
     embed.add_field(name="Global Levels", value="`/rank` • `/level-leaderboard`", inline=False)
     embed.add_field(name="Economy & Shop", value="`/balance` • `/daily` • `/pay` • `/deposit` • `/withdraw` • `/leaderboard` • `/shop` • `/buy` • `/inventory`", inline=False)
     embed.add_field(name="Games", value="`/coinflip` • `/rps` • `/roll` • `/8ball` • `/guess`", inline=False)
-    embed.add_field(name="RPG", value="`/rpg profile` • `/rpg hunt` • `/rpg rest` • `/rpg use` • `/rpg battle` • `/rpg equipment` • `/rpg equip` • `/rpg forge` • `/rpg sell` • `/rpg skills` • `/rpg quests` • `/rpg boss` • `/hunt`", inline=False)
+    embed.add_field(name="RPG", value="`/rpg profile` • `/rpg hunt` • `/rpg rest` • `/rpg use` • `/rpg battle` • `/rpg equipment` • `/rpg equip` • `/rpg forge` • `/rpg sell` • `/rpg skills` • `/rpg quests` • `/hunt`", inline=False)
     embed.add_field(name="Moderation", value="`/ban` • `/kick` • `/timeout` • `/purge` • `/lock` • `/unlock`", inline=False)
     embed.add_field(name="Giveaways & Admin", value="`/giveaway` • `/announce`", inline=False)
     embed.add_field(name="Owner prefix commands", value="`!Status <activity/status>` • `!rpg xp add @user <amount>` • `!rpg level set @user <level>` • `!money add/remove/set @user <amount>`", inline=False)
@@ -918,7 +918,6 @@ async def owner_rpg_level_set(ctx: commands.Context, member: discord.User, level
         old = int(rec.level or 1)
         rec.level = level
         rec.xp = 0
-        rec.boss_hp = None
         db.commit()
     await ctx.reply(f"✅ Set {member.mention}'s RPG level: **{old} → {level}**. XP reset to 0. The change is saved to the live RPG database.")
 
