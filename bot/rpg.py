@@ -1253,9 +1253,9 @@ class BossView(discord.ui.View):
     if hp_update.rowcount!=1:
      db.rollback()
      return {"error":"The boss was attacked at the same time by another player. Please press Attack Boss again."}
-    # Refresh the ORM object from the SQL-updated row; do not write a stale
-    # in-memory HP value back over the database value.
-    db.expire(b,["hp"])
+    # Keep the ORM identity-map value synchronized without expiring it.
+    # Expiring here makes later response construction fail once the Session closes.
+    b.hp=hp_after
     p.boss_damage=int(p.boss_damage or 0)+dmg
     # Persist each player's cumulative damage in the same transaction.
     dialect=db.bind.dialect.name
