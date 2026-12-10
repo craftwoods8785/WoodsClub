@@ -721,9 +721,9 @@ def loot_text(items):
     return ", ".join(f"{LOOT[k][0]} {LOOT[k][1]} ×{q}" for k,q in items)
 
 class HuntView(discord.ui.View):
-    def __init__(self,uid,m,hp,energy,is_boss=False):
+    def __init__(self,uid,m,hp,energy):
         super().__init__(timeout=600)
-        self.uid=uid;self.m=m;self.hp=hp;self.max_hp=hp;self.mhp=m[4];self.energy=energy;self.done=False;self.is_boss=is_boss
+        self.uid=uid;self.m=m;self.hp=hp;self.max_hp=hp;self.mhp=m[4];self.energy=energy;self.done=False
         self.action_lock=asyncio.Lock();self.last_enemy_ability=""
         for label,style,emoji,fn in (
             ("Attack",discord.ButtonStyle.danger,"⚔️",self.attack),
@@ -802,7 +802,7 @@ class HuntView(discord.ui.View):
                 p=profile(db,self.uid);a=db.get(EconomyAccount,self.uid)
                 if not a:a=EconomyAccount(user_id=self.uid,balance=0,bank=0);db.add(a)
                 a.balance+=self.m[8];p.xp+=self.m[7]
-                if not self.is_boss:p.hunts+=1;p.kills+=1
+                p.hunts+=1;p.kills+=1
                 p.hunt_earnings+=self.m[8];p.energy=min(100,p.energy+10)
                 drops=[]
                 for key,lo,hi in self.m[9]:
@@ -810,12 +810,11 @@ class HuntView(discord.ui.View):
                 if self.m[9] and random.random()<.10:
                     bonus_key=random.choice(self.m[9])[0]
                     add_item(db,self.uid,bonus_key,1,"material");drops.append((bonus_key,1))
-                levels=level_up(p);reward=0 if self.is_boss else quest_update(db,self.uid,1,0,1,self.m[8]);p.last_hunt=now()
-                spawn_boss=(not self.is_boss and p.kills>0 and p.kills%10==0)
+                levels=level_up(p);reward=quest_update(db,self.uid,1,0,1,self.m[8]);p.last_hunt=now()
                 db.commit()
-                return levels,drops,reward,spawn_boss
+                return levels,drops,reward
         try:
-            levels,drops,qreward,spawn_boss=await db_run(save)
+            levels,drops,qreward=await db_run(save)
         except Exception as exc:
             logger.exception(
                 "RPG hunt reward save failed | user_id=%s monster=%s error=%s",
@@ -834,17 +833,6 @@ class HuntView(discord.ui.View):
         msg=f"{label} dealt **{damage}**{' 💥 CRITICAL' if crit else ''}.\n\n🏆 **Victory!**\n💰 +**{self.m[8]:,} WC** • ✨ +**{self.m[7]} XP**\n🎁 {loot_text(drops)}"
         if levels:msg+=f"\n🎉 **Level up → {levels[-1]}**"
         if qreward:msg+=f"\n🎯 **Daily quests complete! +{qreward:,} WC**"
-        if spawn_boss:
-            # A personal boss scales from the strongest monster in the player's
-            # current hunt bracket, with substantially higher HP and damage.
-            base=strongest_monster_for(self.m[3])
-            boss_mon=(f"hunt_boss_{self.uid}","👑",f"10-Kill Apex Boss: {base[2]}",base[3],
-                max(5000,base[4]*3),max(120,base[5]*2),max(50,base[6]*2),
-                max(500,base[7]*3),max(1000,base[8]*3),base[9])
-            boss_view=HuntView(self.uid,boss_mon,self.max_hp,self.energy,is_boss=True)
-            msg+="\n\n👑 **10 MONSTER STREAK! A powerful boss has appeared!**"
-            await i.edit_original_response(content=self.text(msg)+"\n\n"+boss_view.text("Defeat this boss for bonus WC, XP and loot!"),view=boss_view)
-            return
         await i.edit_original_response(content=self.text(msg),view=self)
     async def lose(self,i,reason):
         self.done=True
