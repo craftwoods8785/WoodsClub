@@ -1,8 +1,7 @@
 """Cross-server, five-round WoodsClub world boss event."""
 import asyncio
 import logging
-from datetime import datetime, timezone
-from zoneinfo import ZoneInfo
+from datetime import datetime, timezone, timedelta
 
 import discord
 from discord import app_commands
@@ -14,7 +13,7 @@ from database.models import EconomyAccount, RPGGlobalBoss, RPGGlobalBossDamage
 from bot.rpg import hit, profile, stats
 
 log = logging.getLogger("woodsclub.rpg_boss")
-IST = ZoneInfo("Asia/Kolkata")
+IST = timezone(timedelta(hours=5, minutes=30))
 ATTACK_COOLDOWN = 30
 ATTACK_ENERGY = 5
 
