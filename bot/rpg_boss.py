@@ -30,6 +30,21 @@ def _today_key():
     return datetime.now(IST).date().isoformat()
 
 
+def reset_global_boss():
+    """Owner-triggered respawn: restart round 1 and clear today's contributions."""
+    with SessionLocal() as db:
+        state = _lock_and_get_state(db)
+        today = _today_key()
+        db.query(RPGGlobalBossDamage).filter_by(day_key=today).delete(synchronize_session=False)
+        state.day_key = today
+        state.round_number = 1
+        state.boss_hp = ROUNDS[0][2]
+        state.max_hp = ROUNDS[0][2]
+        state.status = "active"
+        db.commit()
+        return ROUNDS[0][0], ROUNDS[0][2]
+
+
 def _lock_and_get_state(db):
     """Create/lock the singleton row and roll it over at midnight India time."""
     dialect = db.bind.dialect.name
