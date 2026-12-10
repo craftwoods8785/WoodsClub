@@ -564,3 +564,25 @@ class GiveawayClaim(Base):
     rewarded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     rewarded_by: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     __table_args__ = (UniqueConstraint("giveaway_id", "user_id", name="uq_giveaway_claim_winner"),)
+
+
+class RPGGlobalBoss(Base):
+    """One shared WoodsClub boss event state for every Discord guild."""
+    __tablename__ = "rpg_global_boss"
+    event_id: Mapped[str] = mapped_column(String(30), primary_key=True, default="global")
+    day_key: Mapped[str] = mapped_column(String(20), default="")
+    round_number: Mapped[int] = mapped_column(Integer, default=1)
+    boss_hp: Mapped[int] = mapped_column(BigInteger, default=250000)
+    max_hp: Mapped[int] = mapped_column(BigInteger, default=250000)
+    status: Mapped[str] = mapped_column(String(20), default="active")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
+
+
+class RPGGlobalBossDamage(Base):
+    """Per-user contribution totals; deliberately not scoped to a guild."""
+    __tablename__ = "rpg_global_boss_damage"
+    day_key: Mapped[str] = mapped_column(String(20), primary_key=True)
+    round_number: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    damage: Mapped[int] = mapped_column(BigInteger, default=0)
+    last_attack_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
