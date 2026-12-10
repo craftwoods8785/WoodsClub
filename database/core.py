@@ -61,9 +61,12 @@ def _migrate_legacy_schema():
     introduced columns to tables that already exist, so we explicitly add
     missing columns here.
     """
-    # Retire the shared RPG world-boss event storage. Drop contributions
-    # first because they reference rpg_bosses. Other RPG and economy data stays.
+    # Retire all old RPG boss storage. Drop dependent damage/contribution
+    # tables before their parent tables. Player progression and economy data
+    # are deliberately preserved.
     with engine.begin() as connection:
+        connection.execute(text("DROP TABLE IF EXISTS rpg_spawned_boss_damage"))
+        connection.execute(text("DROP TABLE IF EXISTS rpg_spawned_bosses"))
         connection.execute(text("DROP TABLE IF EXISTS rpg_boss_contributions"))
         connection.execute(text("DROP TABLE IF EXISTS rpg_bosses"))
 
