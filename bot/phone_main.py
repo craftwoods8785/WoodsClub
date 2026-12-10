@@ -22,7 +22,7 @@ from shared.config import DISCORD_TOKEN, LOG_LEVEL, OWNER_ID
 from database.core import init_db, SessionLocal
 from database.models import EconomyAccount, EconomyCooldown, RPGProfile, ShopItem, InventoryItem, ShopCartItem, GlobalLevelProfile
 from bot.rpg import register_rpg
-from bot.rpg_boss import register_global_boss
+from bot.rpg_boss import register_global_boss, reset_global_boss
 from bot.services.ai_service import ask as ask_groq
 
 logging.basicConfig(
@@ -808,6 +808,28 @@ async def giveaway(
 def owner_check(ctx: commands.Context) -> bool:
     return bool(OWNER_ID and ctx.author.id == OWNER_ID)
 
+@bot.group(name="boss", invoke_without_command=True, hidden=True)
+async def owner_boss(ctx: commands.Context):
+    if not owner_check(ctx):
+        return await ctx.reply("❌ Only the WoodsClub bot owner can use this command.")
+    await ctx.reply("Owner command: `!boss reset` — respawn the global boss at Round 1 with full HP.")
+
+@owner_boss.command(name="reset", hidden=True)
+async def owner_boss_reset(ctx: commands.Context):
+    if not owner_check(ctx):
+        return await ctx.reply("❌ Only the WoodsClub bot owner can use this command.")
+    try:
+        boss_name, boss_hp = await asyncio.to_thread(reset_global_boss)
+    except Exception:
+        log.exception("Owner global boss reset failed for %s", ctx.author.id)
+        return await ctx.reply("❌ Boss reset failed. Check the bot log.")
+    await ctx.reply(
+        f"✅ **Global boss respawned!**\\n"
+        f"🌳 **{boss_name}** — **{boss_hp:,} HP**\\n"
+        "The event is back at **Round 1/5** across every WoodsClub server. "
+        "Today's global damage leaderboard has been cleared."
+    )
+
 def load_rpg() -> dict:
     try:
         value = json.loads(RPG_FILE.read_text(encoding="utf-8"))
@@ -831,7 +853,7 @@ async def help_command(interaction: discord.Interaction):
     embed.add_field(name="RPG", value="`/rpg profile` • `/rpg hunt` • `/rpg rest` • `/rpg use` • `/rpg battle` • `/rpg equipment` • `/rpg equip` • `/rpg forge` • `/rpg sell` • `/rpg skills` • `/rpg quests` • `/hunt`", inline=False)
     embed.add_field(name="Moderation", value="`/ban` • `/kick` • `/timeout` • `/purge` • `/lock` • `/unlock`", inline=False)
     embed.add_field(name="Giveaways & Admin", value="`/giveaway` • `/announce`", inline=False)
-    embed.add_field(name="Owner prefix commands", value="`!Status <activity/status>` • `!rpg xp add @user <amount>` • `!rpg level set @user <level>` • `!money add/remove/set @user <amount>`", inline=False)
+    embed.add_field(name="Owner prefix commands", value="`!boss reset` • `!Status <activity/status>` • `!rpg xp add @user <amount>` • `!rpg level set @user <level>` • `!money add/remove/set @user <amount>`", inline=False)
     embed.set_footer(text="Owner commands require OWNER_ID in .env; prefix commands require Message Content Intent.")
     await interaction.response.send_message(embed=embed)
 
