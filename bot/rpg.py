@@ -534,7 +534,7 @@ def stats(db,p):
     post_100_levels=max(0,level-100)
 
     # Keep the original progression through level 100. From level 101 onward,
-    # grant +200 HP per level so players can survive high-tier bosses and mobs.
+    # grant +200 HP per level so players can survive high-tier monsters.
     # This replaces the old +25 post-100 HP bonus; levels 1-100 are unchanged.
     hp=500+level*80+(post_100_levels*200)
     post_150_levels=max(0,level-150)
@@ -635,7 +635,7 @@ def add_item(db,uid,key,qty=1,kind="material"):
 
 def hit(attack,defense,crit=0,mult=1):
     # High-tier player damage: scale from attack power multiplicatively so
-    # endgame monster/boss defense cannot flatten upgraded equipment.
+    # endgame monster defense cannot flatten upgraded equipment.
     attack=max(1,int(attack))
     defense=max(0,int(defense))
     critical=random.random()<crit
@@ -711,11 +711,6 @@ def monster_for(level):
     if not eligible:
         eligible=[min(MONSTERS,key=lambda m:abs(m[3]-min(high,max(low,level))))]
     return random.choice(eligible)
-
-def strongest_monster_for(level):
-    low,high=_monster_bracket(level)
-    eligible=[m for m in MONSTERS if low<=m[3]<=high]
-    return max(eligible or MONSTERS,key=lambda m:m[4])
 
 def loot_text(items):
     return ", ".join(f"{LOOT[k][0]} {LOOT[k][1]} ×{q}" for k,q in items)
