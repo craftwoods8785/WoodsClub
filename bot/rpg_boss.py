@@ -257,9 +257,15 @@ async def _current_embed(extra=""):
 
 class GlobalBossView(discord.ui.View):
     def __init__(self):
-        super().__init__(timeout=600)
+        # Persistent view: old boss panels remain interactive after hours and restarts.
+        super().__init__(timeout=None)
 
-    @discord.ui.button(label="Attack Boss", style=discord.ButtonStyle.danger, emoji="⚔️")
+    @discord.ui.button(
+        label="Attack Boss",
+        style=discord.ButtonStyle.danger,
+        emoji="⚔️",
+        custom_id="woodsclub:global_boss:attack",
+    )
     async def attack(self, interaction: discord.Interaction, button: discord.ui.Button):
         if interaction.guild is None:
             return await interaction.response.send_message("Use this command inside a WoodsClub server.", ephemeral=True)
@@ -302,3 +308,6 @@ def register_global_boss(bot):
         await interaction.response.defer()
         embed = await _current_embed()
         await interaction.followup.send(embed=embed, view=GlobalBossView())
+
+    # Register the persistent component handler on every bot startup.
+    bot.add_view(GlobalBossView())
