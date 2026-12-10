@@ -257,13 +257,19 @@ WELCOME_CHANNEL_ID = 1520004865814822982
 async def on_member_join(member: discord.Member):
     if member.guild is None:
         return
-    channel = member.guild.get_channel(WELCOME_CHANNEL_ID)
+
+    # This welcome channel belongs to one specific guild. Resolve it globally,
+    # then verify the joining member is from that same guild before sending.
+    channel = bot.get_channel(WELCOME_CHANNEL_ID)
     if channel is None:
         try:
-            channel = await member.guild.fetch_channel(WELCOME_CHANNEL_ID)
+            channel = await bot.fetch_channel(WELCOME_CHANNEL_ID)
         except (discord.NotFound, discord.Forbidden, discord.HTTPException):
-            log.warning("Welcome channel %s unavailable in guild %s", WELCOME_CHANNEL_ID, member.guild.id)
+            log.warning("Welcome channel %s unavailable", WELCOME_CHANNEL_ID)
             return
+
+    if getattr(channel, "guild", None) is None or channel.guild.id != member.guild.id:
+        return
     if not isinstance(channel, discord.TextChannel):
         log.warning("Configured welcome channel %s is not a text channel", WELCOME_CHANNEL_ID)
         return
