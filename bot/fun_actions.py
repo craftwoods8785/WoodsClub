@@ -110,12 +110,6 @@ async def handle_fun_action(message: discord.Message) -> None:
             ),
             inline=True,
         )
-        embed.add_field(
-            name="📁 Add Your Clips",
-            value="`assets/fun_actions/<action>/`\n"
-                  "Put GIF, MP4, WEBM, MOV, or M4V files in the matching action folder.",
-            inline=False,
-        )
         embed.set_footer(text="WoodsClub • Fun Actions")
         await message.reply(
             embed=embed,
