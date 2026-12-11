@@ -84,6 +84,46 @@ async def handle_fun_action(message: discord.Message) -> None:
         return
 
     action = parts[1].lower()
+
+    if action in {"help", "commands"}:
+        embed = discord.Embed(
+            title="🌲 WoodsClub Fun Commands",
+            description=(
+                "Use `wc <action> @user` to interact with another member. "
+                "Each action randomly selects a GIF/video from its own folder."
+            ),
+            color=0xD4AF37,
+        )
+        embed.add_field(
+            name="💞 Friendly Actions",
+            value="\n".join(
+                f"`wc {name} @user`" for name in
+                ("kiss", "hug", "cuddle", "pat", "poke", "tickle", "highfive", "wave")
+            ),
+            inline=True,
+        )
+        embed.add_field(
+            name="😂 Mischief Actions",
+            value="\n".join(
+                f"`wc {name} @user`" for name in
+                ("slap", "kill", "punch", "bite", "lick", "stare")
+            ),
+            inline=True,
+        )
+        embed.add_field(
+            name="📁 Add Your Clips",
+            value="`assets/fun_actions/<action>/`\n"
+                  "Put GIF, MP4, WEBM, MOV, or M4V files in the matching action folder.",
+            inline=False,
+        )
+        embed.set_footer(text="WoodsClub • Fun Actions")
+        await message.reply(
+            embed=embed,
+            mention_author=False,
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
+        return
+
     if action not in ACTIONS:
         return
 
