@@ -24,6 +24,7 @@ from database.models import EconomyAccount, EconomyCooldown, RPGProfile, ShopIte
 from bot.rpg import register_rpg
 from bot.rpg_boss import register_global_boss, reset_global_boss
 from bot.services.ai_service import ask as ask_groq
+from bot.fun_actions import register_fun_actions
 
 logging.basicConfig(
     level=getattr(logging, LOG_LEVEL.upper(), logging.INFO),
@@ -148,6 +149,7 @@ class WoodsClubBot(commands.Bot):
         migrate_phone_economy_to_sqlite()
         register_rpg(self)
         register_global_boss(self)
+        register_fun_actions(self)
         self.add_view(GiveawayJoinView())
         if not giveaway_loop.is_running():
             giveaway_loop.start()
