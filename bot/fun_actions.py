@@ -12,20 +12,62 @@ MEDIA_EXTENSIONS = {".gif", ".mp4", ".webm", ".mov", ".m4v"}
 
 # action: (past-tense caption, emoji)
 ACTIONS = {
-    "kiss": "💋",
-    "hug": "🤗",
-    "cuddle": "🫂",
-    "pat": "🫳",
-    "slap": "🖐️",
-    "poke": "👉",
-    "kill": "💀",
-    "punch": "👊",
-    "bite": "🦷",
-    "lick": "👅",
-    "tickle": "😂",
-    "highfive": "🙌",
-    "wave": "👋",
-    "stare": "👀"
+    "kiss": [
+        "kissed",
+        "💋"
+    ],
+    "hug": [
+        "hugged",
+        "🤗"
+    ],
+    "cuddle": [
+        "cuddled",
+        "🫂"
+    ],
+    "pat": [
+        "patted",
+        "🫳"
+    ],
+    "slap": [
+        "slapped",
+        "🖐️"
+    ],
+    "poke": [
+        "poked",
+        "👉"
+    ],
+    "kill": [
+        "eliminated",
+        "💀"
+    ],
+    "punch": [
+        "punched",
+        "👊"
+    ],
+    "bite": [
+        "bit",
+        "🦷"
+    ],
+    "lick": [
+        "licked",
+        "👅"
+    ],
+    "tickle": [
+        "tickled",
+        "😂"
+    ],
+    "highfive": [
+        "high-fived",
+        "🙌"
+    ],
+    "wave": [
+        "waved at",
+        "👋"
+    ],
+    "stare": [
+        "stared at",
+        "👀"
+    ]
 }
 
 
