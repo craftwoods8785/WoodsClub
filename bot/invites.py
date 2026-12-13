@@ -176,9 +176,7 @@ async def invites_command(
     total = stats["invites"] + stats["fake"]
     embed = discord.Embed(
         title="✦  INVITE OVERVIEW",
-        description=(
-            f"Tracking invitations made by **{target.display_name}** in **{interaction.guild.name}**."
-        ),
+        description=f"**{interaction.guild.name}**",
         color=0x00C8D7,
         timestamp=datetime.now(timezone.utc),
     )
