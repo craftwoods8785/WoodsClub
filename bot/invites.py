@@ -164,65 +164,60 @@ async def _on_member_remove(member: discord.Member) -> None:
             _save_data()
 
 
-class InvitesGroup(app_commands.Group):
-    def __init__(self, bot: discord.Client):
-        super().__init__(name="invites", description="View and manage server invite statistics")
-        self.bot = bot
-
-    @app_commands.describe(member="Member whose invite statistics you want to view")
-    async def callback(
-        self, interaction: discord.Interaction, member: discord.Member | None = None
-    ) -> None:
-        if interaction.guild is None:
-            return await interaction.response.send_message(
-                "This command can only be used in a server.", ephemeral=True
-            )
-        target = member or interaction.user
-        stats = _stats_for(interaction.guild.id, target.id)
-        embed = discord.Embed(
-            title=f"📨 Invite Statistics — {target.display_name}",
-            color=0xD4AF37,
+async def invites_command(
+    interaction: discord.Interaction, member: discord.Member | None = None
+) -> None:
+    if interaction.guild is None:
+        return await interaction.response.send_message(
+            "This command can only be used in a server.", ephemeral=True
         )
-        embed.set_thumbnail(url=target.display_avatar.url)
-        embed.add_field(name="✅ Invites", value=f"**{stats['invites']:,}**", inline=True)
-        embed.add_field(name="❌ Fake", value=f"**{stats['fake']:,}**", inline=True)
-        embed.add_field(name="🔁 Rejoin", value=f"**{stats['rejoin']:,}**", inline=True)
-        embed.add_field(name="🚪 Left", value=f"**{stats['left']:,}**", inline=True)
-        embed.set_footer(text=f"Server: {interaction.guild.name} • Accounts under 30 days count as fake")
-        await interaction.response.send_message(embed=embed)
+    target = member or interaction.user
+    stats = _stats_for(interaction.guild.id, target.id)
+    embed = discord.Embed(
+        title=f"📨 Invite Statistics — {target.display_name}",
+        color=0xD4AF37,
+    )
+    embed.set_thumbnail(url=target.display_avatar.url)
+    embed.add_field(name="✅ Invites", value=f"**{stats['invites']:,}**", inline=True)
+    embed.add_field(name="❌ Fake", value=f"**{stats['fake']:,}**", inline=True)
+    embed.add_field(name="🔁 Rejoin", value=f"**{stats['rejoin']:,}**", inline=True)
+    embed.add_field(name="🚪 Left", value=f"**{stats['left']:,}**", inline=True)
+    embed.set_footer(text=f"Server: {interaction.guild.name} • Accounts under 30 days count as fake")
+    await interaction.response.send_message(embed=embed)
 
-    @app_commands.command(name="reset", description="Reset your invite statistics or an admin's target member")
-    @app_commands.describe(member="Member whose invite statistics will be reset (admins/owner only)")
-    async def reset(
-        self, interaction: discord.Interaction, member: discord.Member | None = None
-    ) -> None:
-        guild = interaction.guild
-        if guild is None:
-            return await interaction.response.send_message(
-                "This command can only be used in a server.", ephemeral=True
-            )
-        target = member or interaction.user
-        if member is not None:
-            is_owner = interaction.user.id == guild.owner_id
-            is_admin = isinstance(interaction.user, discord.Member) and interaction.user.guild_permissions.administrator
-            if not (is_owner or is_admin):
-                return await interaction.response.send_message(
-                    "❌ Only the server owner or an administrator can reset another member's invites.",
-                    ephemeral=True,
-                )
-        async with guild_locks[guild.id]:
-            records = _guild_data(guild.id).setdefault("members", {})
-            removed = [
-                member_id for member_id, row in records.items()
-                if int(row.get("inviter_id") or 0) == target.id
-            ]
-            for member_id in removed:
-                del records[member_id]
-            _save_data()
-        await interaction.response.send_message(
-            f"✅ Reset **{target.display_name}**'s invite statistics in **{guild.name}**.",
-            ephemeral=True,
+
+async def invites_reset_command(
+    interaction: discord.Interaction, member: discord.Member | None = None
+) -> None:
+    guild = interaction.guild
+    if guild is None:
+        return await interaction.response.send_message(
+            "This command can only be used in a server.", ephemeral=True
         )
+    target = member or interaction.user
+    if member is not None:
+        is_owner = interaction.user.id == guild.owner_id
+        is_admin = (
+            isinstance(interaction.user, discord.Member)
+            and interaction.user.guild_permissions.administrator
+        )
+        if not (is_owner or is_admin):
+            return await interaction.response.send_message(
+                "❌ Only the server owner or an administrator can reset another member's invites.",
+                ephemeral=True,
+            )
+    async with guild_locks[guild.id]:
+        records = _guild_data(guild.id).setdefault("members", {})
+        for member_id in [
+            member_id for member_id, row in records.items()
+            if int(row.get("inviter_id") or 0) == target.id
+        ]:
+            del records[member_id]
+        _save_data()
+    await interaction.response.send_message(
+        f"✅ Reset **{target.display_name}**'s invite statistics in **{guild.name}**.",
+        ephemeral=True,
+    )
 
 
 def register_invites(bot: discord.Client) -> None:
@@ -233,4 +228,21 @@ def register_invites(bot: discord.Client) -> None:
     bot.add_listener(_on_guild_join, "on_guild_join")
     bot.add_listener(_on_member_join, "on_member_join")
     bot.add_listener(_on_member_remove, "on_member_remove")
-    bot.tree.add_command(InvitesGroup(bot))
+
+    # Discord does not allow a slash-command group to have both an executable
+    # bare command (/invites) and subcommands (/invites reset). Keep the
+    # requested bare /invites command and expose reset as /invites-reset.
+    bot.tree.add_command(
+        app_commands.Command(
+            name="invites",
+            description="View your invite statistics or another member's",
+            callback=invites_command,
+        )
+    )
+    bot.tree.add_command(
+        app_commands.Command(
+            name="invites-reset",
+            description="Reset your invites, or an administrator can reset another member",
+            callback=invites_reset_command,
+        )
+    )
