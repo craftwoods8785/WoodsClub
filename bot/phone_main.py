@@ -253,35 +253,49 @@ async def on_ready():
     log.info("WoodsClub online as %s in %s servers", bot.user, len(bot.guilds))
 
 
-# Welcome messages are restricted to the configured Sword MC server and channel.
-WELCOME_GUILD_ID = 1573268522254082080
-WELCOME_CHANNEL_ID = 1573268523743182952
+# Welcome messages are enabled only in these two configured servers.
+WELCOME_DESTINATIONS = {
+    1373523378207723560: {
+        "channel_id": 1520004865814822982,
+        "title": "✨ Welcome to WoodsClub!",
+        "footer": "WoodsClub",
+    },
+    1573268522254082080: {
+        "channel_id": 1573268523743182952,
+        "title": "✨ Welcome to Sword MC!",
+        "footer": "Sword MC",
+    },
+}
 
 
 @bot.event
 async def on_member_join(member: discord.Member):
-    if member.guild is None or member.guild.id != WELCOME_GUILD_ID:
+    if member.guild is None:
         return
 
-    # This welcome channel belongs to one specific guild. Resolve it globally,
-    # then verify the joining member is from that same guild before sending.
-    channel = bot.get_channel(WELCOME_CHANNEL_ID)
+    destination = WELCOME_DESTINATIONS.get(member.guild.id)
+    if destination is None:
+        return
+
+    channel_id = destination["channel_id"]
+    channel = bot.get_channel(channel_id)
     if channel is None:
         try:
-            channel = await bot.fetch_channel(WELCOME_CHANNEL_ID)
+            channel = await bot.fetch_channel(channel_id)
         except (discord.NotFound, discord.Forbidden, discord.HTTPException):
-            log.warning("Welcome channel %s unavailable", WELCOME_CHANNEL_ID)
+            log.warning("Welcome channel %s unavailable", channel_id)
             return
 
     if getattr(channel, "guild", None) is None or channel.guild.id != member.guild.id:
+        log.warning("Welcome channel %s does not belong to guild %s", channel_id, member.guild.id)
         return
     if not isinstance(channel, discord.TextChannel):
-        log.warning("Configured welcome channel %s is not a text channel", WELCOME_CHANNEL_ID)
+        log.warning("Configured welcome channel %s is not a text channel", channel_id)
         return
 
     avatar = member.display_avatar.url
     embed = discord.Embed(
-        title="✨ Welcome to Sword MC!",
+        title=destination["title"],
         description=(
             f"Hey {member.mention}, welcome to **{member.guild.name}**! 🎉\\n"
             "We're glad you're here. Take a moment to read the rules below and enjoy your stay!"
@@ -305,11 +319,11 @@ async def on_member_join(member: discord.Member):
     )
     embed.add_field(
         name="🚀 Get Started",
-        value="Read the server channels, introduce yourself, and have fun with the community!",
+        value="Explore the channels, introduce yourself, and enjoy the community!",
         inline=False,
     )
     embed.set_image(url=avatar)
-    embed.set_footer(text=f"Sword MC • Member #{member.guild.member_count or '—'}")
+    embed.set_footer(text=f"{destination['footer']} • Member #{member.guild.member_count or '—'}")
     try:
         await channel.send(
             content=f"👋 Welcome {member.mention}!",
