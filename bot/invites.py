@@ -175,7 +175,7 @@ async def invites_command(
     stats = _stats_for(interaction.guild.id, target.id)
     total = stats["invites"] + stats["fake"]
     embed = discord.Embed(
-        title="✦  WOODSCLUB  •  INVITE TRACKER",
+        title="◆  WOODSCLUB  /  INVITE TRACKER",
         description=(
             f"**{target.display_name}**'s invitation overview for **{interaction.guild.name}**.\\n"
             "━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
@@ -189,32 +189,32 @@ async def invites_command(
     )
     embed.set_thumbnail(url=target.display_avatar.url)
     embed.add_field(
-        name="✦  VALID INVITES",
+        name="◆  VALID INVITES",
         value=f"**{stats['invites']:,}**",
         inline=True,
     )
     embed.add_field(
-        name="♻️  REJOINS",
+        name="↻  REJOINS",
         value=f"**{stats['rejoin']:,}**",
         inline=True,
     )
     embed.add_field(
-        name="↗️  LEFT",
+        name="↘  LEFT",
         value=f"**{stats['left']:,}**",
         inline=True,
     )
     embed.add_field(
-        name="⚠️  FAKE",
+        name="◇  FAKE",
         value=f"**{stats['fake']:,}**",
         inline=True,
     )
     embed.add_field(
-        name="📊  TOTAL TRACKED",
+        name="▤  TOTAL TRACKED",
         value=f"**{total:,}**",
         inline=True,
     )
     embed.add_field(
-        name="🛡️  ACCOUNT FILTER",
+        name="◈  ACCOUNT FILTER",
         value="Accounts younger than **30 days** are classified as fake.",
         inline=True,
     )
