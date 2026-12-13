@@ -158,7 +158,7 @@ async def _on_member_join(member: discord.Member) -> None:
 async def _on_member_remove(member: discord.Member) -> None:
     async with guild_locks[member.guild.id]:
         record = _guild_data(member.guild.id).setdefault("members", {}).get(str(member.id))
-        if record is not None and not record.get("fake", False):
+        if record is not None:
             record["left"] = True
             record["left_at"] = datetime.now(timezone.utc).isoformat()
             _save_data()
