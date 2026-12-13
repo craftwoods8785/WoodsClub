@@ -173,16 +173,55 @@ async def invites_command(
         )
     target = member or interaction.user
     stats = _stats_for(interaction.guild.id, target.id)
+    total = stats["invites"] + stats["fake"]
     embed = discord.Embed(
-        title=f"📨 Invite Statistics — {target.display_name}",
+        title="✦  WOODSCLUB  •  INVITE TRACKER",
+        description=(
+            f"**{target.display_name}**'s invitation overview for **{interaction.guild.name}**.\\n"
+            "━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+        ),
         color=0xD4AF37,
+        timestamp=datetime.now(timezone.utc),
+    )
+    embed.set_author(
+        name=f"{target.display_name} • Invite Report",
+        icon_url=target.display_avatar.url,
     )
     embed.set_thumbnail(url=target.display_avatar.url)
-    embed.add_field(name="✅ Invites", value=f"**{stats['invites']:,}**", inline=True)
-    embed.add_field(name="❌ Fake", value=f"**{stats['fake']:,}**", inline=True)
-    embed.add_field(name="🔁 Rejoin", value=f"**{stats['rejoin']:,}**", inline=True)
-    embed.add_field(name="🚪 Left", value=f"**{stats['left']:,}**", inline=True)
-    embed.set_footer(text=f"Server: {interaction.guild.name} • Accounts under 30 days count as fake")
+    embed.add_field(
+        name="✦  VALID INVITES",
+        value=f"**{stats['invites']:,}**",
+        inline=True,
+    )
+    embed.add_field(
+        name="♻️  REJOINS",
+        value=f"**{stats['rejoin']:,}**",
+        inline=True,
+    )
+    embed.add_field(
+        name="↗️  LEFT",
+        value=f"**{stats['left']:,}**",
+        inline=True,
+    )
+    embed.add_field(
+        name="⚠️  FAKE",
+        value=f"**{stats['fake']:,}**",
+        inline=True,
+    )
+    embed.add_field(
+        name="📊  TOTAL TRACKED",
+        value=f"**{total:,}**",
+        inline=True,
+    )
+    embed.add_field(
+        name="🛡️  ACCOUNT FILTER",
+        value="Accounts younger than **30 days** are classified as fake.",
+        inline=True,
+    )
+    embed.set_footer(
+        text="WOODСLUB  •  Invite records are server-specific",
+        icon_url=interaction.client.user.display_avatar.url if interaction.client.user else discord.utils.MISSING,
+    )
     await interaction.response.send_message(embed=embed)
 
 
