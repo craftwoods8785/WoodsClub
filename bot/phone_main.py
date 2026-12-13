@@ -253,13 +253,14 @@ async def on_ready():
     log.info("WoodsClub online as %s in %s servers", bot.user, len(bot.guilds))
 
 
-# Welcome messages are restricted to this exact channel in the user's server.
-WELCOME_CHANNEL_ID = 1520004865814822982
+# Welcome messages are restricted to the configured Sword MC server and channel.
+WELCOME_GUILD_ID = 1573268522254082080
+WELCOME_CHANNEL_ID = 1573268523743182952
 
 
 @bot.event
 async def on_member_join(member: discord.Member):
-    if member.guild is None:
+    if member.guild is None or member.guild.id != WELCOME_GUILD_ID:
         return
 
     # This welcome channel belongs to one specific guild. Resolve it globally,
@@ -280,7 +281,7 @@ async def on_member_join(member: discord.Member):
 
     avatar = member.display_avatar.url
     embed = discord.Embed(
-        title="✨ Welcome to WoodsClub!",
+        title="✨ Welcome to Sword MC!",
         description=(
             f"Hey {member.mention}, welcome to **{member.guild.name}**! 🎉\\n"
             "We're glad you're here. Take a moment to read the rules below and enjoy your stay!"
@@ -308,7 +309,7 @@ async def on_member_join(member: discord.Member):
         inline=False,
     )
     embed.set_image(url=avatar)
-    embed.set_footer(text=f"Member #{member.guild.member_count or '—'} • WoodsClub Community")
+    embed.set_footer(text=f"Sword MC • Member #{member.guild.member_count or '—'}")
     try:
         await channel.send(
             content=f"👋 Welcome {member.mention}!",
