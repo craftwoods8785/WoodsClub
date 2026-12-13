@@ -175,51 +175,51 @@ async def invites_command(
     stats = _stats_for(interaction.guild.id, target.id)
     total = stats["invites"] + stats["fake"]
     embed = discord.Embed(
-        title="◆  WOODSCLUB  /  INVITE TRACKER",
+        title="✦  INVITE OVERVIEW",
         description=(
-            f"**{target.display_name}**'s invitation overview for **{interaction.guild.name}**.\\n"
-            "━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+            f"Tracking invitations made by **{target.display_name}** in **{interaction.guild.name}**."
         ),
-        color=0xD4AF37,
+        color=0x00C8D7,
         timestamp=datetime.now(timezone.utc),
     )
     embed.set_author(
-        name=f"{target.display_name} • Invite Report",
+        name=f"{target.display_name}  /  INVITE REPORT",
         icon_url=target.display_avatar.url,
     )
     embed.set_thumbnail(url=target.display_avatar.url)
+
     embed.add_field(
-        name="◆  VALID INVITES",
+        name="🟢  VALID INVITES",
         value=f"**{stats['invites']:,}**",
         inline=True,
     )
     embed.add_field(
-        name="↻  REJOINS",
+        name="🔁  REJOINS",
         value=f"**{stats['rejoin']:,}**",
         inline=True,
     )
     embed.add_field(
-        name="↘  LEFT",
+        name="🔴  LEFT",
         value=f"**{stats['left']:,}**",
         inline=True,
     )
     embed.add_field(
-        name="◇  FAKE",
+        name="🟠  FAKE INVITES",
         value=f"**{stats['fake']:,}**",
         inline=True,
     )
     embed.add_field(
-        name="▤  TOTAL TRACKED",
+        name="💎  TOTAL TRACKED",
         value=f"**{total:,}**",
         inline=True,
     )
     embed.add_field(
-        name="◈  ACCOUNT FILTER",
-        value="Accounts younger than **30 days** are classified as fake.",
-        inline=True,
+        name="🛡️  ACCOUNT FILTER",
+        value="Accounts created less than **30 days** ago are counted as fake.",
+        inline=False,
     )
     embed.set_footer(
-        text="WOODСLUB  •  Invite records are server-specific",
+        text="WOODSCLUB  •  Server-specific invite records",
         icon_url=interaction.client.user.display_avatar.url if interaction.client.user else discord.utils.MISSING,
     )
     await interaction.response.send_message(embed=embed)
