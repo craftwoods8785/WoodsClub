@@ -181,6 +181,16 @@ class GiveawayJoinView(discord.ui.View):
         if not record or record.get("ended"):
             await interaction.response.send_message("This giveaway has ended.", ephemeral=True)
             return
+        required_role_id = record.get("required_role_id")
+        if required_role_id:
+            member = interaction.user if isinstance(interaction.user, discord.Member) else None
+            if member is None or not any(role.id == int(required_role_id) for role in member.roles):
+                role_name = record.get("required_role_name", "the required role")
+                await interaction.response.send_message(
+                    f"❌ You need the **{role_name}** role to enter this giveaway.",
+                    ephemeral=True,
+                )
+                return
         entries = record.setdefault("entries", [])
         user_id = interaction.user.id
         if user_id in entries:
@@ -220,8 +230,22 @@ async def giveaway_loop():
                 save_giveaways(giveaways)
                 continue
         entries = list(dict.fromkeys(record.get("entries", [])))
+        eligible_entries = entries
+        required_role_id = record.get("required_role_id")
+        if required_role_id and getattr(channel, "guild", None) is not None:
+            eligible_entries = []
+            guild = channel.guild
+            for user_id in entries:
+                member = guild.get_member(int(user_id))
+                if member is None:
+                    try:
+                        member = await guild.fetch_member(int(user_id))
+                    except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+                        continue
+                if any(role.id == int(required_role_id) for role in member.roles):
+                    eligible_entries.append(user_id)
         winners_count = max(1, int(record.get("winners", 1)))
-        winners = random.sample(entries, min(winners_count, len(entries))) if entries else []
+        winners = random.sample(eligible_entries, min(winners_count, len(eligible_entries))) if eligible_entries else []
         record["ended"] = True
         record["winner_ids"] = winners
         save_giveaways(giveaways)
@@ -794,33 +818,55 @@ async def unlock(interaction: discord.Interaction):
     await interaction.response.send_message("🔓 Channel unlocked.")
 
 
-@bot.tree.command(name="giveaway", description="Start a database-free local giveaway")
+@bot.tree.command(name="giveaway", description="Start a giveaway with optional message and role requirement")
 @app_commands.default_permissions(manage_guild=True)
 @app_commands.checks.has_permissions(manage_guild=True)
-@app_commands.describe(minutes="Giveaway duration in minutes", winners="Number of winners")
+@app_commands.describe(
+    minutes="Giveaway duration in minutes",
+    winners="Number of winners",
+    message="Optional custom message shown in the giveaway",
+    required_role="Optional role members must have to enter",
+)
 async def giveaway(
     interaction: discord.Interaction,
     prize: str,
     minutes: app_commands.Range[int, 1, 10080],
     winners: app_commands.Range[int, 1, 20] = 1,
+    message: str | None = None,
+    required_role: discord.Role | None = None,
 ):
     if not prize.strip() or len(prize) > 150:
         return await interaction.response.send_message("Prize must be 1–150 characters.", ephemeral=True)
+    if message is not None and len(message) > 1000:
+        return await interaction.response.send_message("Custom message must be 1,000 characters or fewer.", ephemeral=True)
+    if required_role is not None and (interaction.guild is None or required_role.guild.id != interaction.guild.id):
+        return await interaction.response.send_message("Choose a role from this server.", ephemeral=True)
+
     end_at = datetime.now(timezone.utc) + timedelta(minutes=minutes)
+    description = f"**Prize:** {prize}"
+    if message and message.strip():
+        description += f"\\n\\n{message.strip()}"
+    description += f"\\n\\nClick below to enter."
+    if required_role is not None:
+        description += f"\\n**Required role:** {required_role.mention}"
+    description += f"\\nEnds <t:{int(end_at.timestamp())}:R>"
     embed = discord.Embed(
         title="🎉 WoodsClub Giveaway",
-        description=f"**Prize:** {prize}\n\nClick below to enter.\nEnds <t:{int(end_at.timestamp())}:R>",
+        description=description,
         color=0xE8C98F,
     )
     embed.add_field(name="Entries", value="0", inline=True)
     embed.add_field(name="Winners", value=str(winners), inline=True)
     embed.set_footer(text="WoodsClub • Giveaway")
     await interaction.response.send_message(embed=embed, view=GiveawayJoinView())
-    message = await interaction.original_response()
-    giveaways[str(message.id)] = {
+    giveaway_message = await interaction.original_response()
+    giveaways[str(giveaway_message.id)] = {
         "guild_id": interaction.guild_id,
         "channel_id": interaction.channel_id,
         "prize": prize,
+        "message": message.strip() if message and message.strip() else None,
+        "required_role_id": required_role.id if required_role else None,
+        "required_role_name": required_role.name if required_role else None,
         "winners": winners,
         "end_at": end_at.isoformat(),
         "entries": [],
