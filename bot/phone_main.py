@@ -845,11 +845,11 @@ async def giveaway(
     end_at = datetime.now(timezone.utc) + timedelta(minutes=minutes)
     description = f"**Prize:** {prize}"
     if message and message.strip():
-        description += f"\\n\\n{message.strip()}"
-    description += f"\\n\\nClick below to enter."
+        description += f"\n\n{message.strip()}"
+    description += f"\n\nClick below to enter."
     if required_role is not None:
-        description += f"\\n**Required role:** {required_role.mention}"
-    description += f"\\nEnds <t:{int(end_at.timestamp())}:R>"
+        description += f"\n**Required role:** {required_role.mention}"
+    description += f"\nEnds <t:{int(end_at.timestamp())}:R>"
     embed = discord.Embed(
         title="🎉 WoodsClub Giveaway",
         description=description,
