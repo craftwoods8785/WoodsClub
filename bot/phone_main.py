@@ -152,6 +152,8 @@ class WoodsClubBot(commands.Bot):
         register_global_boss(self)
         register_fun_actions(self)
         register_invites(self)
+        from bot.music import setup_music
+        await setup_music(self)
         self.add_view(GiveawayJoinView())
         if not giveaway_loop.is_running():
             giveaway_loop.start()
