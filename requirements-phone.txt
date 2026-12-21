@@ -2,3 +2,5 @@ discord.py>=2.7,<3
 python-dotenv>=1.0,<2
 SQLAlchemy>=2.0,<3
 groq>=0.11,<1
+wavelink>=3.4,<4
+aiohttp>=3.9,<4
