@@ -4,6 +4,9 @@ import asyncio
 import json
 import logging
 import os
+import re
+import aiohttp
+from urllib.parse import urlparse
 import random
 import time
 from collections import defaultdict, deque
@@ -384,15 +387,58 @@ class MusicCog(commands.Cog):
         if not self.autoplay_enabled[guild_id] and guild_id not in self.twenty_four_seven:
             self.schedule_idle_disconnect(guild_id, player)
 
+    async def _spotify_track_query(self, url: str) -> str | None:
+        """Resolve Spotify track metadata, then match it against playable sources.
+
+        Spotify audio is never streamed. Its public oEmbed metadata is used only
+        to identify the track; Lavalink searches YouTube Music/SoundCloud for audio.
+        """
+        parsed = urlparse(url)
+        host = (parsed.hostname or "").lower()
+        parts = [part for part in parsed.path.split("/") if part]
+        if host not in {"open.spotify.com", "www.spotify.com"} or len(parts) < 2 or parts[0] != "track":
+            return None
+        canonical_url = f"https://open.spotify.com/track/{parts[1]}"
+        timeout = aiohttp.ClientTimeout(total=12)
+        try:
+            async with aiohttp.ClientSession(timeout=timeout) as session:
+                async with session.get(
+                    "https://open.spotify.com/oembed",
+                    params={"url": canonical_url},
+                    headers={"User-Agent": "WoodsClubMusic/1.0"},
+                ) as response:
+                    if response.status != 200:
+                        log.warning("Spotify oEmbed returned HTTP %s", response.status)
+                        return None
+                    metadata = await response.json(content_type=None)
+        except (aiohttp.ClientError, asyncio.TimeoutError, ValueError):
+            log.exception("Could not retrieve Spotify track metadata")
+            return None
+
+        title = str(metadata.get("title") or "").strip()
+        artist = str(metadata.get("author_name") or "").strip()
+        if not title:
+            return None
+        return f"{title} {artist}".strip()
+
     async def search_tracks(self, query: str):
-        """Search supported sources in order, avoiding a YouTube-only default."""
-        if query.startswith(("https://", "http://")):
+        """Search supported sources; Spotify links are metadata-matched, not streamed."""
+        query = query.strip()
+        spotify_query = None
+        if "spotify.com/" in query.lower():
+            spotify_query = await self._spotify_track_query(query)
+            if spotify_query is None:
+                log.warning("Spotify URL is not a supported track link or metadata lookup failed: %s", query[:180])
+                return []
+            log.info("Spotify track matched by metadata: %r", spotify_query)
+            query = spotify_query
+        elif query.startswith(("https://", "http://")):
             return await wavelink.Playable.search(query)
 
         errors = []
         for source in (
-            wavelink.TrackSource.SoundCloud,
             wavelink.TrackSource.YouTubeMusic,
+            wavelink.TrackSource.SoundCloud,
             wavelink.TrackSource.YouTube,
         ):
             try:
