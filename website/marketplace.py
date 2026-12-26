@@ -501,9 +501,8 @@ def discord_connect_callback():
     return redirect(url_for("main.dashboard"))
 
 
-@marketplace_bp.get("/admin/marketplace")
-@admin_required
-def marketplace_admin(account):
+def admin_dashboard_context(account=None):
+    """Load commerce data for the single owner control centre."""
     with SessionLocal() as db:
         _ensure_services(db)
         orders = db.query(WebsiteOrder).order_by(WebsiteOrder.created_at.desc()).limit(200).all()
@@ -515,8 +514,10 @@ def marketplace_admin(account):
         branding = {}
         for svc in services:
             row = db.get(SiteSetting, "service_branding:" + svc.slug)
-            try: branding[svc.slug] = json.loads(row.value) if row and row.value else {}
-            except (TypeError, ValueError): branding[svc.slug] = {}
+            try:
+                branding[svc.slug] = json.loads(row.value) if row and row.value else {}
+            except (TypeError, ValueError):
+                branding[svc.slug] = {}
         invite_setting = db.get(SiteSetting, "marketplace_discord_invite")
         announcement_setting = db.get(SiteSetting, "marketplace_announcement")
         site_settings = {
@@ -537,12 +538,19 @@ def marketplace_admin(account):
         pending_count = db.query(WebsiteOrder).filter(WebsiteOrder.status.in_([
             "awaiting_discord_ticket", "ticket_created", "discussion", "payment_pending"
         ])).count()
-    return render_template("marketplace_admin.html", **_context(
+    return _context(
         account, orders=orders, order_statuses=ORDER_STATUSES,
         account_count=account_count, pending_count=pending_count,
         accounts=accounts, service_rows=services, site_settings=site_settings,
         packages=packages, sales=sales, service_branding=branding,
-    ))
+    )
+
+
+@marketplace_bp.get("/admin/marketplace")
+@admin_required
+def marketplace_admin(account):
+    # Keep legacy bookmarks working; all admin work is handled at /admin.
+    return redirect(url_for("main.admin"))
 
 
 @marketplace_bp.post("/admin/marketplace/orders/<order_id>")
