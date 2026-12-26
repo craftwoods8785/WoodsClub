@@ -4,7 +4,7 @@ from datetime import datetime, timezone, timedelta
 import discord
 from discord import app_commands
 from discord.ext import commands, tasks
-from shared.config import DISCORD_TOKEN, LOG_LEVEL, OWNER_ID, GROQ_API_KEY, AI_HELP_CHANNEL_ID, AI_HELP_GUILD_ID
+from shared.config import DISCORD_TOKEN, LOG_LEVEL, OWNER_ID, GROQ_API_KEY, AI_HELP_CHANNEL_ID, AI_HELP_GUILD_ID, WEB_URL
 from database.core import init_db, SessionLocal
 from database.models import *
 from bot.services.ai_service import handle_message, moderation_suggestion, welcome_assistant, handle_woodsclub_helper
@@ -17,7 +17,7 @@ logging.getLogger("httpcore").setLevel(logging.WARNING)
 logging.getLogger("woodsclub.friday").setLevel(logging.WARNING)
 log=logging.getLogger("woodsclub")
 PHASE1_XP_COOLDOWN=60
-WOODSCLUB_WEB = "https://woodsclub-ugtl.onrender.com"
+WOODSCLUB_WEB = WEB_URL
 WOODSCLUB_DOCS = WOODSCLUB_WEB + "/docs"
 WOODSCLUB_SUPPORT = WOODSCLUB_WEB + "/support"
 WOODSCLUB_STATUS = WOODSCLUB_WEB + "/status"
@@ -968,6 +968,9 @@ class WoodsBot(commands.Bot):
                     is_fake=is_fake,
                 ))
             c=db.get(ServerConfig,member.guild.id)
+            custom_data = (c.custom_data or {}) if c else {}
+            welcome_manager_id = custom_data.get("welcome_manager_id")
+            welcome_premium = bool(str(welcome_manager_id or "").isdigit() and _premium_active_db(db, int(welcome_manager_id)))
             db.commit()
         ai_welcome = None
         try:
@@ -987,12 +990,9 @@ class WoodsBot(commands.Bot):
         elif c and c.welcome_enabled and c.welcome_channel:
             ch=member.guild.get_channel(c.welcome_channel)
             if ch:
-                e_data=c.welcome_embed or {}
+                e_data = (c.welcome_embed or {}) if welcome_premium else {}
 
-                # Resolve all WoodsClub welcome placeholders at send time.
-                # This applies to both the normal message and Premium embed
-                # descriptions/titles/footers, so placeholders never appear
-                # literally in Discord.
+                # Expand placeholders in free text and Premium embed fields.
                 joined_at = member.joined_at or discord.utils.utcnow()
                 placeholder_values = {
                     "{mention}": member.mention,
@@ -1008,24 +1008,23 @@ class WoodsBot(commands.Bot):
                     return text
 
                 message_description = format_welcome(c.welcome_message)
-                embed_title = format_welcome(e_data.get("title") or "Welcome to WoodsClub")
-                embed_description = format_welcome(e_data.get("description") or message_description)
-                embed_footer = format_welcome(e_data.get("footer") or "WoodsClub • Made by Himanshu")
-
-                try:
-                    embed_color = discord.Color.from_str(e_data.get("color","#8b5cf6"))
-                except (ValueError, TypeError):
-                    embed_color = discord.Color.blurple()
-
-                e=discord.Embed(
-                    title=embed_title,
-                    description=embed_description,
-                    color=embed_color,
-                )
-                if e_data.get("thumbnail"):
-                    e.set_thumbnail(url=format_welcome(e_data["thumbnail"]))
-                e.set_footer(text=embed_footer)
-                await ch.send(embed=e)
+                if welcome_premium:
+                    embed_title = format_welcome(e_data.get("title") or "Welcome to WoodsClub")
+                    embed_description = format_welcome(e_data.get("description") or message_description)
+                    embed_footer = format_welcome(e_data.get("footer") or "WoodsClub • Made by Himanshu")
+                    try:
+                        embed_color = discord.Color.from_str(e_data.get("color", "#D4AF37"))
+                    except (ValueError, TypeError):
+                        embed_color = discord.Color.gold()
+                    embed = discord.Embed(title=embed_title, description=embed_description, color=embed_color)
+                    if e_data.get("thumbnail"):
+                        embed.set_thumbnail(url=format_welcome(e_data["thumbnail"]))
+                    if e_data.get("image"):
+                        embed.set_image(url=format_welcome(e_data["image"]))
+                    embed.set_footer(text=embed_footer)
+                    await ch.send(embed=embed, allowed_mentions=discord.AllowedMentions(users=[member]))
+                else:
+                    await ch.send(message_description, allowed_mentions=discord.AllowedMentions(users=[member]))
 
     async def on_member_remove(self,member):
         with SessionLocal() as db:
@@ -1037,12 +1036,41 @@ class WoodsBot(commands.Bot):
             if latest:
                 latest.left_at=datetime.now(timezone.utc)
             c=db.get(ServerConfig,member.guild.id)
+            custom_data = (c.custom_data or {}) if c else {}
+            leave_manager_id = custom_data.get("leave_manager_id")
+            leave_premium = bool(str(leave_manager_id or "").isdigit() and _premium_active_db(db, int(leave_manager_id)))
             db.commit()
         if c and c.leave_enabled and c.leave_channel:
             ch=member.guild.get_channel(c.leave_channel)
             if ch:
-                d=c.leave_embed or {}; desc=c.leave_message.replace("{user}",member.display_name).replace("{server}",member.guild.name)
-                e=discord.Embed(title=d.get("title","Member left"),description=d.get("description") or desc,color=discord.Color.from_str(d.get("color","#f43f5e"))); e.set_footer(text=d.get("footer","WoodsClub • Made by Himanshu")); await ch.send(embed=e)
+                joined_at = member.joined_at or discord.utils.utcnow()
+                values = {
+                    "{mention}": member.display_name,
+                    "{user}": member.display_name,
+                    "{server}": member.guild.name,
+                    "{server_join_date}": discord.utils.format_dt(joined_at, style="D"),
+                }
+                def format_leave(value):
+                    result = str(value or "")
+                    for placeholder, replacement in values.items():
+                        result = result.replace(placeholder, replacement)
+                    return result
+                description = format_leave(c.leave_message)
+                if leave_premium:
+                    data = c.leave_embed or {}
+                    embed = discord.Embed(
+                        title=format_leave(data.get("title") or "Member left"),
+                        description=format_leave(data.get("description") or description),
+                        color=discord.Color.from_str(data.get("color", "#F43F5E")),
+                    )
+                    if data.get("thumbnail"):
+                        embed.set_thumbnail(url=format_leave(data["thumbnail"]))
+                    if data.get("image"):
+                        embed.set_image(url=format_leave(data["image"]))
+                    embed.set_footer(text=format_leave(data.get("footer") or "WoodsClub • Made by Himanshu"))
+                    await ch.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
+                else:
+                    await ch.send(description, allowed_mentions=discord.AllowedMentions.none())
 
     def _message_db_state(self, guild_id, user_id, content):
         """Perform all synchronous per-message database work off the Discord loop."""
@@ -2908,7 +2936,7 @@ async def giveaway_reroll(interaction, giveaway_id: int):
 
 
 DEFAULT_TICKET_FOOTER = "WoodsClub • Made by Himanshu • discord.gg/mXhtdxzkJ8"
-TICKET_PREMIUM_URL = "https://woodsclub-ugtl.onrender.com/premium"
+TICKET_PREMIUM_URL = WEB_URL + "/premium"
 
 
 def _ticket_is_premium(user_id):
