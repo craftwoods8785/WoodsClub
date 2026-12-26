@@ -1,6 +1,7 @@
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 import json
+import base64
 from functools import wraps
 import re
 import secrets
@@ -617,8 +618,26 @@ def update_marketplace_settings(account):
         abort(400)
     invite = request.form.get("discord_invite", "").strip()[:120]
     announcement = request.form.get("announcement", "").strip()[:120]
+    logo_url = request.form.get("logo_url", "").strip()[:500]
+    logo_file = request.files.get("logo_file")
+    uploaded_logo = None
+    if logo_file and logo_file.filename:
+        logo_bytes = logo_file.stream.read(1_500_001)
+        if not logo_bytes or len(logo_bytes) > 1_500_000:
+            flash("Logo upload must be between 1 byte and 1.5 MB.", "error")
+            return redirect(url_for("marketplace.marketplace_admin"))
+        if logo_bytes.startswith(b"\\x89PNG\\r\\n\\x1a\\n"):
+            logo_mime = "image/png"
+        elif logo_bytes.startswith(b"\\xff\\xd8\\xff"):
+            logo_mime = "image/jpeg"
+        elif logo_bytes.startswith(b"RIFF") and logo_bytes[8:12] == b"WEBP":
+            logo_mime = "image/webp"
+        else:
+            flash("Upload a valid PNG, JPG or WEBP image.", "error")
+            return redirect(url_for("marketplace.marketplace_admin"))
+        uploaded_logo = "data:" + logo_mime + ";base64," + base64.b64encode(logo_bytes).decode("ascii")
     theme_values = {
-        "marketplace_logo_url": request.form.get("logo_url", "").strip()[:500],
+        "marketplace_logo_url": logo_url,
         "marketplace_favicon_url": request.form.get("favicon_url", "").strip()[:500],
         "theme_name": request.form.get("theme_name", "Custom").strip()[:60],
         "theme_bg": request.form.get("theme_bg", "#07080d").strip()[:7],
@@ -647,6 +666,12 @@ def update_marketplace_settings(account):
         flash("Enter a valid HTTPS Discord invite URL.", "error")
         return redirect(url_for("marketplace.marketplace_admin"))
     with SessionLocal() as db:
+        if uploaded_logo:
+            theme_values["marketplace_logo_url"] = uploaded_logo
+        elif not logo_url:
+            existing_logo = db.get(SiteSetting, "marketplace_logo_url")
+            if existing_logo and existing_logo.value.startswith("data:image/"):
+                theme_values["marketplace_logo_url"] = existing_logo.value
         for key, value in (
             ("marketplace_discord_invite", invite or DISCORD_INVITE),
             ("marketplace_announcement", announcement),
