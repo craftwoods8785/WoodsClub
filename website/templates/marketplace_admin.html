@@ -7,7 +7,7 @@
 <div class="mp-section-head"><div><div class="mp-eyebrow">BRANDING & APPEARANCE</div><h2>Website theme editor</h2><p class="mp-muted">Changes are stored in PostgreSQL and apply across the marketplace without a code edit.</p></div></div>
 <section class="mp-card"><form method="post" action="{{url_for('marketplace.update_marketplace_settings')}}" class="mp-form">
 <input type="hidden" name="csrf" value="{{csrf}}">
-<div class="mp-two"><label>Theme name<input name="theme_name" value="{{site_settings.theme_name|default('Luxury Gold')}}" maxlength="60"></label><label>Main logo image URL<input name="logo_url" type="url" value="{{site_settings.logo_url|default('')}}" placeholder="https://.../woodsclub-logo.png"></label></div>
+<div class="mp-two"><label>Quick theme preset<select name="theme_preset"><option value="custom">Custom colours</option><option value="luxury">Luxury Gold</option><option value="winter">Winter Frost</option><option value="diwali">Diwali Festival</option><option value="violet">Neon Violet</option><option value="ocean">Ocean Blue</option></select></label><label>Theme name<input name="theme_name" value="{{site_settings.theme_name|default('Luxury Gold')}}" maxlength="60"></label></div><label>Main logo image URL<input name="logo_url" type="url" value="{{site_settings.logo_url|default('')}}" placeholder="https://.../woodsclub-logo.png"></label>
 <label>Favicon image URL<input name="favicon_url" type="url" value="{{site_settings.favicon_url|default('')}}" placeholder="https://.../favicon.png"></label>
 <div class="mp-theme-colors">
 <label>Background<input type="color" name="theme_bg" value="{{site_settings.theme_bg|default('#07080d')}}"></label>
