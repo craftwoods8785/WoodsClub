@@ -17,7 +17,7 @@
 <nav class="mp-links">
 {% if account %}
 <a href="{{url_for('marketplace.portal')}}">Home</a><a href="{{url_for('marketplace.my_orders')}}">My Orders</a><a href="{{url_for('marketplace.bot_dashboard')}}">WoodsClub Bot</a>
-{% if is_admin|default(false) %}<a href="{{url_for('marketplace.marketplace_admin')}}">Admin</a>{% endif %}
+{% if is_admin|default(false) %}<a href="{{url_for('main.admin')}}">Admin Control Centre</a>{% endif %}
 <span>{{account.username}}</span><a class="mp-pill" href="{{url_for('marketplace.account_logout')}}">Logout</a>
 {% else %}
 <a href="{{discord_invite|default('https://discord.gg/mXhtdxzkJ8')}}" target="_blank" rel="noopener">Discord</a><a href="{{url_for('main.login')}}">Login</a><a class="mp-pill" href="{{url_for('main.register')}}">Create Account</a>
