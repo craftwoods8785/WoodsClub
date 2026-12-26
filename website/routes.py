@@ -614,9 +614,16 @@ def support():
             ))
             db.commit()
 
-        # Optional live notification to the official WoodsClub support channel.
-        if SUPPORT_CHANNEL_ID and DISCORD_TOKEN:
-            bot_request(
+        # Deliver the saved support request to the configured Discord channel.
+        discord_error = None
+        if not SUPPORT_CHANNEL_ID:
+            discord_error = "SUPPORT_CHANNEL_ID is missing from the website environment."
+            log.error("Support request %s saved, but Discord notification was skipped: %s", u["id"], discord_error)
+        elif not DISCORD_TOKEN:
+            discord_error = "DISCORD_TOKEN is missing from the website environment."
+            log.error("Support request %s saved, but Discord notification was skipped: %s", u["id"], discord_error)
+        else:
+            _, discord_error = bot_request(
                 f"/channels/{SUPPORT_CHANNEL_ID}/messages",
                 method="POST",
                 json={
@@ -633,7 +640,13 @@ def support():
                     }]
                 },
             )
-        flash("Your request has been sent to the WoodsClub team.", "success")
+            if discord_error:
+                log.error("Discord delivery failed for WoodsClub support request from user %s: %s", u["id"], discord_error)
+
+        if discord_error:
+            flash("Your support request was saved, but the Discord message could not be delivered. The website administrator must check the Discord bot token, support channel ID, and channel permissions.", "error")
+        else:
+            flash("Your support request was sent to the WoodsClub team and posted in the Discord support channel.", "success")
         return redirect(url_for("main.support"))
     return render_template("support.html", **base_context())
 
