@@ -78,7 +78,7 @@
       <a class="feature-card clickable wc-feature-card" href="{{url_for('main.premium')}}"><div class="icon">✦</div><h3>Premium</h3><p>Account-wide Premium access and FRIDAY AI capabilities.</p><b>View Premium →</b></a>
       {% if owner %}
       <a class="feature-card clickable gold-card wc-feature-card" href="{{url_for('main.admin')}}"><div class="icon">✦</div><h3>Owner Panel</h3><p>Control global economy, shop and owner-level systems.</p><b>Open owner panel →</b></a>
-      <a class="feature-card clickable gold-card wc-feature-card" href="{{url_for('main.admin_notifications',audience='all')}}"><div class="icon">●</div><h3>Notifications</h3><p>Send and manage Woods Club mobile notification campaigns.</p><b>Open notifications →</b></a>
+      <a class="feature-card clickable gold-card wc-feature-card" href="{{url_for('main.admin') + '#notifications'}}"><div class="icon">●</div><h3>Notifications</h3><p>Send and manage Woods Club mobile notification campaigns.</p><b>Open notifications →</b></a>
       {% endif %}
     </div>
   </section>
