@@ -129,20 +129,27 @@ def _ensure_packages(db):
     db.commit()
 
 
-def _active_sale(db, slug, package_id):
+def _active_sale(db, slug, package):
     now = datetime.now(timezone.utc)
+    price = Decimal(str(package.price))
     matches = []
     for sale in db.query(SeasonalSale).filter_by(enabled=True).all():
-        if sale.starts_at and sale.starts_at > now: continue
-        if sale.ends_at and sale.ends_at < now: continue
-        if sale.service_slugs and slug not in sale.service_slugs: continue
-        if sale.package_ids and int(package_id) not in [int(x) for x in sale.package_ids]: continue
-        matches.append(sale)
-    return max(matches, key=lambda x: (1 if x.discount_type == "percent" else 0, float(x.discount_value)), default=None)
+        if sale.starts_at and sale.starts_at > now:
+            continue
+        if sale.ends_at and sale.ends_at < now:
+            continue
+        if sale.service_slugs and slug not in sale.service_slugs:
+            continue
+        if sale.package_ids and int(package.id) not in [int(x) for x in sale.package_ids]:
+            continue
+        value = Decimal(str(sale.discount_value))
+        amount = price * value / Decimal("100") if sale.discount_type == "percent" else value
+        matches.append((min(price, max(Decimal("0"), amount)), sale))
+    return max(matches, key=lambda item: item[0], default=(Decimal("0"), None))[1]
 
 
 def _price_quote(db, slug, package):
-    sale = _active_sale(db, slug, package.id)
+    sale = _active_sale(db, slug, package)
     original = Decimal(str(package.price)).quantize(Decimal("0.01"))
     discount = Decimal("0.00")
     if sale:
@@ -150,7 +157,6 @@ def _price_quote(db, slug, package):
         discount = original * amount / Decimal("100") if sale.discount_type == "percent" else amount
         discount = min(original, max(Decimal("0.00"), discount)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     return {"original": original, "discount": discount, "final": original - discount, "sale": sale}
-
 
 def account_required(view):
     @wraps(view)
