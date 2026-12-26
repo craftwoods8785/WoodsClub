@@ -203,6 +203,8 @@ def inject():
 
 @bp.get("/")
 def home():
+    if session.get("website_account_id"):
+        return redirect(url_for("marketplace.portal"))
     return render_template("home.html", **base_context())
 
 
