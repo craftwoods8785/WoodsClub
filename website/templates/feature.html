@@ -14,6 +14,7 @@
   <label class="switch-line"><input type="checkbox" name="native_mentions" {% if automod_rules|selectattr('name','equalto','WoodsClub • Mention limit')|list %}checked{% endif %}><span>Mention spam protection</span></label>
   <label>Maximum user/role mentions per message<input type="number" name="mention_limit" min="1" max="50" value="{% for rule in automod_rules if rule.name=='WoodsClub • Mention limit' %}{{(rule.trigger_metadata or {}).get('mention_total_limit',5)}}{% else %}5{% endfor %}"></label>
   <div class="info-grid"><div><b>Permission required</b><span>Manage Server / Administrator</span></div><div><b>Bot permission</b><span>Manage Server</span></div></div>
+  <div class="actions"><button class="btn primary" type="submit">Save AutoMod configuration</button><button class="btn danger" type="submit" name="disable_all" value="1" onclick="return confirm('Disable and remove all WoodsClub-managed AutoMod rules?')">Disable WoodsClub AutoMod</button></div>
 </div>
 <div class="settings-card">
   <div class="card-title"><div><span class="eyebrow">EXISTING DISCORD RULES</span><h2>Server AutoMod rules</h2></div></div>
