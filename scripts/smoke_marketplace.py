@@ -81,8 +81,8 @@ with SessionLocal() as db:
 admin_page = client.get("/admin/marketplace")
 assert admin_page.status_code == 200
 assert b"Website theme editor" in admin_page.data
-assert b"Seasonal promotions" in admin_page.data
-assert b"Unlimited package manager" in admin_page.data
+assert b"SEASONAL PROMOTIONS" in admin_page.data
+assert b"UNLIMITED PACKAGE MANAGER" in admin_page.data
 assert order_id.encode() in admin_page.data
 
 print("WoodsClub marketplace registration, pricing, package order flow and admin rendering OK")
