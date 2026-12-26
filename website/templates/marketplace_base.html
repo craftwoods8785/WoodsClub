@@ -6,7 +6,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="{{active_theme.bg}}"><meta name="description" content="{% block meta_description %}Explore WoodsClub digital development services, custom websites, applications, Discord bots, Minecraft plugins and server setups.{% endblock %}">
-{% if site_favicon %}<link rel="icon" href="{{site_favicon}}">{% endif %}
+<link rel="icon" type="image/svg+xml" href="{{site_favicon or '/static/img/woodsclub.svg'}}">
 <title>{% block title %}WoodsClub | Digital Development Studio{% endblock %}</title>
 <style>:root{--wc-bg:{{active_theme.bg}};--wc-panel:{{active_theme.panel}};--wc-gold:{{active_theme.accent}};--wc-gold2:{{active_theme.accent2}};--wc-text:{{active_theme.text}};--wc-muted:{{active_theme.muted}}}</style>
 <link rel="stylesheet" href="{{url_for('static',filename='css/marketplace.css')}}?v=20261226-7"><link rel="stylesheet" href="{{url_for('static',filename='css/seasonal-themes.css')}}?v=20261226-2"><link rel="stylesheet" href="{{url_for('static',filename='css/master-admin.css')}}?v=20261226-1"><link rel="stylesheet" href="{{url_for('static',filename='css/snow.css')}}?v=20261226-1">
