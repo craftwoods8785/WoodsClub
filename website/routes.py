@@ -1319,7 +1319,7 @@ def manage(gid,feature):
     claim_roles, claim_role_error = guild_roles(gid) if feature == "giveaways" else ([], None)
     # Resolve Premium before opening the management session. The PostgreSQL
     # pool is intentionally limited to one connection per serverless instance.
-    manage_premium = is_premium(actor["id"]) if request.method == "POST" and feature in {"custom-commands", "giveaways"} else False
+    manage_premium = is_premium(actor["id"]) if feature in {"custom-commands", "giveaways"} else False
     with SessionLocal() as db:
         if request.method=="POST":
             if request.form.get("csrf") != csrf_token(): abort(400)
@@ -1349,6 +1349,9 @@ def manage(gid,feature):
                 row=db.get(Suggestion,int(request.form["id"]));
                 if row: row.status=request.form.get("status","pending")
             elif feature=="giveaways":
+                if not (manage_premium or bool(g.get("owner")) or int(actor["id"]) == OWNER_ID):
+                    flash("Giveaway reward claim panels are a Premium feature. A server owner can also configure them.", "error")
+                    return redirect(url_for("main.manage", gid=gid, feature=feature))
                 config = db.get(ServerConfig, gid)
                 if not config:
                     config = ServerConfig(guild_id=gid)
