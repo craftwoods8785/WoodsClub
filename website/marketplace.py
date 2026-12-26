@@ -270,8 +270,10 @@ def order_detail(account, order_id):
         if order.account_id != account.id and not _is_admin(account):
             abort(403)
         events = db.query(WebsiteOrderEvent).filter_by(order_id=order_id).order_by(WebsiteOrderEvent.created_at.asc()).all()
+        discord_link = db.query(WebsiteDiscordLink).filter_by(account_id=account.id).first()
     return render_template("marketplace_order_detail.html", **_context(
         account, order=order, events=events, order_statuses=ORDER_STATUSES,
+        discord_link=discord_link,
     ))
 
 
