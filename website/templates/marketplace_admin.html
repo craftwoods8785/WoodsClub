@@ -9,7 +9,7 @@
 <input type="hidden" name="csrf" value="{{csrf}}">
 <div class="mp-two"><label>Quick theme preset<select name="theme_preset"><option value="custom">Custom colours</option><option value="luxury">Luxury Gold</option><option value="winter">Winter Frost</option><option value="diwali">Diwali Festival</option><option value="violet">Neon Violet</option><option value="ocean">Ocean Blue</option></select></label><label>Theme name<input name="theme_name" value="{{site_settings.theme_name|default('Luxury Gold')}}" maxlength="60"></label></div><label>Upload WoodsClub logo<input name="logo_file" type="file" accept="image/png,image/jpeg,image/webp"><small>PNG, JPG or WEBP · maximum 1.5 MB. Uploaded logo is stored in the website database and appears on the homepage and navigation.</small></label>
 {% if site_settings.logo_url %}<div class="mp-inline"><img src="{{site_settings.logo_url}}" alt="Current WoodsClub logo" style="width:76px;height:76px;object-fit:contain;border-radius:14px;background:#090b12;padding:7px"><span class="mp-muted">Current logo preview</span></div>{% endif %}
-<label>Or use a hosted logo URL<input name="logo_url" type="url" value="{{site_settings.logo_url|default('')}}" placeholder="https://.../woodsclub-logo.png"></label>
+<label>Or use a hosted logo URL<input name="logo_url" type="url" value="{{site_settings.logo_url if not site_settings.logo_url.startswith('data:') else ''}}" placeholder="https://.../woodsclub-logo.png"></label>
 <label>Favicon image URL<input name="favicon_url" type="url" value="{{site_settings.favicon_url|default('')}}" placeholder="https://.../favicon.png"></label>
 <div class="mp-theme-colors">
 <label>Background<input type="color" name="theme_bg" value="{{site_settings.theme_bg|default('#07080d')}}"></label>
