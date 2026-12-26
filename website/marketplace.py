@@ -2,6 +2,8 @@ from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 import json
 import base64
+from io import BytesIO
+from PIL import Image, ImageOps
 from functools import wraps
 import re
 import secrets
@@ -651,7 +653,18 @@ def update_marketplace_settings(account):
         else:
             flash("Upload a valid PNG, JPG or WEBP image.", "error")
             return redirect(url_for("marketplace.marketplace_admin"))
-        uploaded_logo = "data:" + logo_mime + ";base64," + base64.b64encode(logo_bytes).decode("ascii")
+        try:
+            # Normalize uploaded brand marks to a compact, retina-ready WebP.
+            with Image.open(BytesIO(logo_bytes)) as source:
+                optimized = ImageOps.exif_transpose(source).convert("RGBA")
+                optimized.thumbnail((512, 512), Image.Resampling.LANCZOS)
+                output = BytesIO()
+                optimized.save(output, format="WEBP", quality=82, method=6)
+                logo_bytes = output.getvalue()
+            uploaded_logo = "data:image/webp;base64," + base64.b64encode(logo_bytes).decode("ascii")
+        except Exception:
+            flash("The logo image could not be processed. Try a PNG, JPG or WEBP image.", "error")
+            return redirect(url_for("marketplace.marketplace_admin"))
     theme_values = {
         "marketplace_logo_url": logo_url,
         "marketplace_favicon_url": request.form.get("favicon_url", "").strip()[:500],
