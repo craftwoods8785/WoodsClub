@@ -150,6 +150,78 @@ def guild_live(gid):
     return data, err
 
 
+
+
+
+def sync_native_automod(gid, form):
+    """Create/update only WoodsClub-owned native Discord AutoMod rules."""
+    existing, err = bot_request(f"/guilds/{gid}/auto-moderation/rules")
+    if err:
+        return False, f"Could not read Discord AutoMod rules: {err}"
+    existing = existing if isinstance(existing, list) else []
+    managed = {str(rule.get("name")): rule for rule in existing
+               if str(rule.get("name", "")).startswith("WoodsClub • ")}
+    keywords = [x.strip()[:60] for x in re.split(r"[,\\n]", form.get("keywords", "")) if x.strip()]
+    keywords = list(dict.fromkeys(keywords))[:100]
+    try:
+        mention_limit = max(1, min(50, int(form.get("mention_limit", "5"))))
+    except (TypeError, ValueError):
+        mention_limit = 5
+
+    desired = {}
+    if "native_spam" in form:
+        desired["WoodsClub • Spam protection"] = {
+            "name": "WoodsClub • Spam protection", "event_type": 1,
+            "trigger_type": 3, "trigger_metadata": {},
+            "actions": [{"type": 1}], "enabled": True,
+            "exempt_roles": [], "exempt_channels": [],
+        }
+    if "native_links" in form:
+        desired["WoodsClub • Link protection"] = {
+            "name": "WoodsClub • Link protection", "event_type": 1,
+            "trigger_type": 1,
+            "trigger_metadata": {"regex_patterns": [r"https?://\\S+|discord\\.gg/\\S+"]},
+            "actions": [{"type": 1}], "enabled": True,
+            "exempt_roles": [], "exempt_channels": [],
+        }
+    if "native_keywords" in form and keywords:
+        desired["WoodsClub • Keyword filter"] = {
+            "name": "WoodsClub • Keyword filter", "event_type": 1,
+            "trigger_type": 1, "trigger_metadata": {"keyword_filter": keywords},
+            "actions": [{"type": 1}], "enabled": True,
+            "exempt_roles": [], "exempt_channels": [],
+        }
+    if "native_mentions" in form:
+        desired["WoodsClub • Mention limit"] = {
+            "name": "WoodsClub • Mention limit", "event_type": 1,
+            "trigger_type": 5,
+            "trigger_metadata": {"mention_total_limit": mention_limit, "mention_raid_protection_enabled": True},
+            "actions": [{"type": 1}], "enabled": True,
+            "exempt_roles": [], "exempt_channels": [],
+        }
+
+    for name, payload in desired.items():
+        old = managed.pop(name, None)
+        if old:
+            _, err = bot_request(
+                f"/guilds/{gid}/auto-moderation/rules/{old['id']}",
+                method="PUT", json=payload,
+            )
+        else:
+            _, err = bot_request(f"/guilds/{gid}/auto-moderation/rules", method="POST", json=payload)
+        if err:
+            return False, f"Discord could not save '{name}': {err}"
+
+    for old in managed.values():
+        _, err = bot_request(
+            f"/guilds/{gid}/auto-moderation/rules/{old['id']}", method="DELETE"
+        )
+        if err:
+            return False, f"Discord could not remove '{old.get('name', 'a WoodsClub rule')}': {err}"
+    _discord_get_cache.pop(f"/guilds/{gid}/auto-moderation/rules", None)
+    return True, None
+
+
 def is_premium(uid):
     with SessionLocal() as db:
         row = db.get(PremiumUser, int(uid))
@@ -718,6 +790,9 @@ def feature(gid, feature):
     actor = current_user()
     channels, ch_err = guild_channels(gid)
     roles, role_err = guild_roles(gid)
+    automod_rules, automod_error = (bot_request(f"/guilds/{gid}/auto-moderation/rules") if feature == "automod" else ([], None))
+    if not isinstance(automod_rules, list):
+        automod_rules = []
 
     # Check request security and Premium status before opening the main
     # configuration session. With a one-connection PostgreSQL pool, calling
@@ -767,7 +842,17 @@ def feature(gid, feature):
             elif feature == "moderation":
                 c.custom_data = {**(c.custom_data or {}), "mod_log_channel": request.form.get("log_channel",""), "warn_dm": "warn_dm" in request.form}
             elif feature == "automod":
-                c.automod_enabled="enabled" in request.form; c.anti_spam="anti_spam" in request.form; c.anti_links="anti_links" in request.form
+                perms = int(g.get("permissions", "0") or 0)
+                if not (g.get("owner") or perms & 0x8 or perms & 0x20 or int(actor["id"]) == OWNER_ID):
+                    abort(403)
+                ok, native_error = sync_native_automod(gid, request.form)
+                if not ok:
+                    flash(native_error or "Discord AutoMod could not be updated.", "error")
+                else:
+                    flash("Discord native AutoMod rules were updated successfully.", "success")
+                    c.automod_enabled = "enabled" in request.form
+                    c.anti_spam = "native_spam" in request.form
+                    c.anti_links = "native_links" in request.form
             elif feature == "security":
                 sec.invite_filter="invite_filter" in request.form; sec.raid_protection="raid_protection" in request.form; sec.mention_limit=max(1,int(request.form.get("mention_limit","5"))); sec.verification_level=request.form.get("verification_level","standard"); c.security_level=request.form.get("security_level","standard")
             elif feature == "tickets":
@@ -1160,7 +1245,7 @@ def feature(gid, feature):
         friday_ai = (c.custom_data or {}).get("friday_ai", {}) if feature == "ai" else {}
     if request.method == "POST":
         audit(gid, actor["id"], f"server.{feature}.update", "Website configuration")
-    return render_template("feature.html", **base_context(guild=g, feature=feature, title=SECTION_FIELDS[feature], config=c, security=sec, channels=channels, roles=roles, channel_error=ch_err, role_error=role_err, data=data, ai_config=ai_config, friday_ai=friday_ai, premium_user=is_premium(actor["id"])))
+    return render_template("feature.html", **base_context(guild=g, feature=feature, title=SECTION_FIELDS[feature], config=c, security=sec, channels=channels, roles=roles, channel_error=ch_err, role_error=role_err, data=data, ai_config=ai_config, friday_ai=friday_ai, premium_user=is_premium(actor["id"]), automod_rules=automod_rules, automod_error=automod_error))
 
 
 @bp.get("/server/<int:gid>/leaderboard")
