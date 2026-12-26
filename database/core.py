@@ -54,6 +54,12 @@ class Base(DeclarativeBase):
 
 
 def _migrate_legacy_schema():
+    # Marketplace branding values can contain full image URLs and serialized
+    # per-service presentation settings, so widen the legacy 120-char column.
+    if "site_settings" in inspect(engine).get_table_names() and engine.dialect.name == "postgresql":
+        with engine.begin() as connection:
+            connection.execute(text("ALTER TABLE site_settings ALTER COLUMN value TYPE TEXT"))
+
     """
     Bring older WoodsClub databases forward without deleting existing data.
 
