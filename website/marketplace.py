@@ -16,7 +16,7 @@ from shared.config import (
 from database.core import SessionLocal
 from database.models import (
     EconomyAccount, User, WebsiteAccount, WebsiteDiscordLink,
-    WebsiteOrder, WebsiteOrderEvent, WebsiteService,
+    WebsiteOrder, WebsiteOrderEvent, WebsiteService, SiteSetting,
 )
 
 marketplace_bp = Blueprint("marketplace", __name__)
@@ -64,9 +64,14 @@ def _account():
 
 
 def _context(account=None, **extra):
+    with SessionLocal() as db:
+        invite_row = db.get(SiteSetting, "marketplace_discord_invite")
+        announcement_row = db.get(SiteSetting, "marketplace_announcement")
+        invite = invite_row.value if invite_row and invite_row.value else DISCORD_INVITE
+        announcement = announcement_row.value if announcement_row else ""
     context = dict(
         account=account, csrf=csrf_token(), services=SERVICES,
-        discord_invite=DISCORD_INVITE,
+        discord_invite=invite, announcement=announcement,
         is_admin=_is_admin(account) if account else False,
     )
     context.update(extra)
