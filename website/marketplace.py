@@ -192,8 +192,12 @@ def admin_required(view):
 
 @marketplace_bp.post("/auth/register")
 def register_account():
-    if request.form.get("csrf") != csrf_token():
-        abort(400)
+    submitted_csrf = request.form.get("csrf", "")
+    expected_csrf = csrf_token()
+    if not submitted_csrf or not secrets.compare_digest(submitted_csrf, expected_csrf):
+        session.pop("csrf", None)
+        flash("Your registration page expired or was refreshed. Please submit the form again.", "error")
+        return redirect(url_for("main.register"))
     username = request.form.get("username", "").strip()
     first_name = request.form.get("first_name", "").strip()
     last_name = request.form.get("last_name", "").strip()
@@ -244,8 +248,12 @@ def register_account():
 
 @marketplace_bp.post("/auth/login")
 def login_account():
-    if request.form.get("csrf") != csrf_token():
-        abort(400)
+    submitted_csrf = request.form.get("csrf", "")
+    expected_csrf = csrf_token()
+    if not submitted_csrf or not secrets.compare_digest(submitted_csrf, expected_csrf):
+        session.pop("csrf", None)
+        flash("Your login page expired or was refreshed. Please enter your details again.", "error")
+        return redirect(url_for("main.login"))
     identity = request.form.get("identity", "").strip()
     password = request.form.get("password", "")
     with SessionLocal() as db:
