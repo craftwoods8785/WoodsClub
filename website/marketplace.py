@@ -493,3 +493,28 @@ def update_marketplace_service(account, slug):
         db.commit()
     flash(f"{service.name} settings saved.", "success")
     return redirect(url_for("marketplace.marketplace_admin"))
+
+
+@marketplace_bp.post("/admin/marketplace/settings")
+@admin_required
+def update_marketplace_settings(account):
+    if request.form.get("csrf") != csrf_token():
+        abort(400)
+    invite = request.form.get("discord_invite", "").strip()[:120]
+    announcement = request.form.get("announcement", "").strip()[:120]
+    if invite and not (invite.startswith("https://discord.gg/") or invite.startswith("https://discord.com/invite/")):
+        flash("Enter a valid HTTPS Discord invite URL.", "error")
+        return redirect(url_for("marketplace.marketplace_admin"))
+    with SessionLocal() as db:
+        for key, value in (
+            ("marketplace_discord_invite", invite or DISCORD_INVITE),
+            ("marketplace_announcement", announcement),
+        ):
+            row = db.get(SiteSetting, key)
+            if row:
+                row.value = value
+            else:
+                db.add(SiteSetting(key=key, value=value))
+        db.commit()
+    flash("Marketplace website settings saved.", "success")
+    return redirect(url_for("marketplace.marketplace_admin"))
