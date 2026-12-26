@@ -1,7 +1,7 @@
 {% extends 'marketplace_base.html' %}
 {% block title %}Marketplace Admin — WoodsClub{% endblock %}
 {% block content %}
-<div class="mp-section-head"><div><div class="mp-eyebrow">PRIVATE ADMINISTRATION</div><h2>Marketplace Control</h2><p class="mp-muted">Manage services, unlimited packages, seasonal campaigns, branding and website appearance.</p></div><span class="mp-status">OWNER ACCESS</span></div>
+<nav class="wc-master-admin-nav mp-master-admin-nav" aria-label="WoodsClub Master Admin"><a href="{{url_for('main.admin')}}">Overview & Bot Controls</a><a class="active" href="{{url_for('marketplace.marketplace_admin')}}">Digital Shop & Orders</a><a href="{{url_for('main.admin_notifications', audience='all')}}">Notification Studio</a></nav><div class="mp-section-head"><div><div class="mp-eyebrow">PRIVATE ADMINISTRATION</div><h2>Marketplace Control</h2><p class="mp-muted">Manage services, unlimited packages, seasonal campaigns, branding and website appearance.</p></div><span class="mp-status">OWNER ACCESS</span></div>
 <div class="mp-stat-grid"><div class="mp-card mp-stat"><span class="mp-muted">CUSTOMER ACCOUNTS</span><strong>{{account_count}}</strong></div><div class="mp-card mp-stat"><span class="mp-muted">OPEN / ACTIVE REQUESTS</span><strong>{{pending_count}}</strong></div><div class="mp-card mp-stat"><span class="mp-muted">ORDERS SHOWN</span><strong>{{orders|length}}</strong></div></div>
 
 <div class="mp-section-head"><div><div class="mp-eyebrow">BRANDING & APPEARANCE</div><h2>Website theme editor</h2><p class="mp-muted">Changes are stored in PostgreSQL and apply across the marketplace without a code edit.</p></div></div>
