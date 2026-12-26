@@ -378,7 +378,7 @@ def discord_login():
     # A signed, time-limited state token avoids relying on browser cookies
     # surviving Discord's external-app / browser redirect on mobile.
     serializer = URLSafeTimedSerializer(DISCORD_CLIENT_SECRET, salt="woodsclub-discord-oauth-v2")
-    state = serializer.dumps({"nonce": secrets.token_urlsafe(32)})
+    state = serializer.dumps({"flow": "login", "nonce": secrets.token_urlsafe(32)})
     key_fp = hashlib.sha256(DISCORD_CLIENT_SECRET.encode("utf-8")).hexdigest()[:12]
     log.info("Discord OAuth state issued: deployment=%s key_fp=%s state_len=%s",
              os.getenv("VERCEL_GIT_COMMIT_SHA", "unknown"), key_fp, len(state))
@@ -445,6 +445,43 @@ def callback():
             ))
         db.commit()
     ensure_account(uid)
+
+    # Discord linking and dashboard login share one registered callback.
+    # Signed state keeps the flow independent of browser session cookies.
+    if payload.get("flow") == "link":
+        try:
+            account_id = int(payload.get("account_id", 0))
+        except (TypeError, ValueError):
+            abort(400, "Invalid Discord link request.")
+        if account_id <= 0:
+            abort(400, "Invalid Discord link request.")
+        with SessionLocal() as db:
+            account = db.get(WebsiteAccount, account_id)
+            if not account or not account.is_active:
+                abort(401, "The WoodsClub account for this Discord link no longer exists.")
+            by_discord = db.get(WebsiteDiscordLink, uid)
+            by_account = db.query(WebsiteDiscordLink).filter_by(account_id=account_id).first()
+            if by_discord and int(by_discord.account_id) != account_id:
+                abort(409, "That Discord account is already linked to another WoodsClub account.")
+            if by_account and int(by_account.discord_user_id) != uid:
+                abort(409, "Unlink the currently connected Discord account before linking another one.")
+            link = by_discord or WebsiteDiscordLink(
+                discord_user_id=uid, account_id=account_id,
+                discord_username=username, display_name=display_name,
+                avatar=user.get("avatar"), guilds=guilds,
+            )
+            link.account_id = account_id
+            link.discord_username = username
+            link.display_name = display_name
+            link.avatar = user.get("avatar")
+            link.guilds = guilds
+            link.linked_at = datetime.now(timezone.utc)
+            db.add(link)
+            db.commit()
+        session["website_account_id"] = account_id
+        flash("Discord connected. Your eligible servers are ready to manage.", "success")
+        return redirect(url_for("main.dashboard"))
+
     # Return to the protected page that initiated Discord OAuth, if any.
     next_url = session.pop("oauth_next", None)
     if isinstance(next_url, str) and next_url.startswith("/") and not next_url.startswith("//"):
