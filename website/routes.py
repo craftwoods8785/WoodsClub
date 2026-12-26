@@ -715,6 +715,7 @@ def feature(gid, feature):
     g = user_guild(gid)
     if not g: abort(403)
     if feature not in SECTION_FIELDS: abort(404)
+    actor = current_user()
     channels, ch_err = guild_channels(gid)
     roles, role_err = guild_roles(gid)
 
@@ -725,7 +726,7 @@ def feature(gid, feature):
     prem = False
     if request.method == "POST":
         if request.form.get("csrf") != csrf_token(): abort(400)
-        prem = is_premium(current_user()["id"])
+        prem = is_premium(actor["id"])
 
     with SessionLocal() as db:
         c = db.get(ServerConfig, gid) or ServerConfig(guild_id=gid)
@@ -736,7 +737,7 @@ def feature(gid, feature):
                 c.welcome_channel = int(request.form["channel"]) if request.form.get("channel", "").isdigit() else c.welcome_channel
                 c.welcome_message = request.form.get("message", c.welcome_message).strip()[:2000]
                 custom = dict(c.custom_data or {})
-                custom["welcome_manager_id"] = int(current_user()["id"])
+                custom["welcome_manager_id"] = int(actor["id"])
                 c.custom_data = custom
                 if prem:
                     c.welcome_embed = {
@@ -752,7 +753,7 @@ def feature(gid, feature):
                 c.leave_channel = int(request.form["channel"]) if request.form.get("channel", "").isdigit() else c.leave_channel
                 c.leave_message = request.form.get("message", c.leave_message).strip()[:2000]
                 custom = dict(c.custom_data or {})
-                custom["leave_manager_id"] = int(current_user()["id"])
+                custom["leave_manager_id"] = int(actor["id"])
                 c.custom_data = custom
                 if prem:
                     c.leave_embed = {
@@ -776,7 +777,7 @@ def feature(gid, feature):
 
                 ticket_data = (c.custom_data or {}).copy()
                 ticket_settings = ticket_data.get("tickets", {}).copy()
-                manager_id = int(ticket_settings.get("manager_id") or ticket_settings.get("footer_owner") or current_user()["id"])
+                manager_id = int(ticket_settings.get("manager_id") or ticket_settings.get("footer_owner") or actor["id"])
                 ticket_settings["manager_id"] = manager_id
 
                 def _ticket_words(value):
@@ -923,9 +924,9 @@ def feature(gid, feature):
 
                     footer = (request.form.get("footer", "") or "").strip()[:2048]
                     ticket_settings["footer"] = footer
-                    ticket_settings["footer_owner"] = int(current_user()["id"]) if footer else None
+                    ticket_settings["footer_owner"] = int(actor["id"]) if footer else None
                     ticket_settings["ai_enabled"] = "ticket_ai_enabled" in request.form
-                    ticket_settings["ai_owner"] = int(current_user()["id"])
+                    ticket_settings["ai_owner"] = int(actor["id"])
                     ticket_settings["claim_enabled"] = "ticket_claim_enabled" in request.form
                 # Premium-only values are deliberately NOT overwritten by free users.
                 # They remain stored but are ignored by the bot while Premium is inactive.
@@ -1047,7 +1048,7 @@ def feature(gid, feature):
 
                 message_text = (request.form.get("level_message", "🎉 {mention} reached **Level {level}** in {server}!") or "").strip()
                 level_data["level_message"] = message_text[:1000] or "🎉 {mention} reached **Level {level}** in {server}!"
-                level_data["levels_manager_id"] = int(current_user()["id"])
+                level_data["levels_manager_id"] = int(actor["id"])
 
                 existing_rewards = level_data.get("level_role_rewards", [])
                 if not isinstance(existing_rewards, list):
@@ -1100,7 +1101,7 @@ def feature(gid, feature):
                 # ServerConfig JSON. The JSON copy makes the website/bot contract
                 # resilient if deployments are ever pointed at different DB drivers.
                 ai_cfg = db.get(AIConfig, gid) or AIConfig(guild_id=gid)
-                ai_cfg.configured_by = int(current_user()["id"])
+                ai_cfg.configured_by = int(actor["id"])
                 ai_cfg.enabled = "enabled" in request.form
 
                 channel_value = request.form.get("channel", "").strip()
@@ -1119,7 +1120,7 @@ def feature(gid, feature):
 
                 existing = (c.custom_data or {}).copy()
                 friday = existing.get("friday_ai", {}).copy()
-                friday["configured_by"] = int(current_user()["id"])
+                friday["configured_by"] = int(actor["id"])
                 friday["chat"] = {
                     "configured_by": ai_cfg.configured_by,
                     "enabled": ai_cfg.enabled,
@@ -1158,8 +1159,8 @@ def feature(gid, feature):
         ai_config = db.get(AIConfig, gid) if feature == "ai" else None
         friday_ai = (c.custom_data or {}).get("friday_ai", {}) if feature == "ai" else {}
     if request.method == "POST":
-        audit(gid, current_user()["id"], f"server.{feature}.update", "Website configuration")
-    return render_template("feature.html", **base_context(guild=g, feature=feature, title=SECTION_FIELDS[feature], config=c, security=sec, channels=channels, roles=roles, channel_error=ch_err, role_error=role_err, data=data, ai_config=ai_config, friday_ai=friday_ai, premium_user=is_premium(current_user()["id"])))
+        audit(gid, actor["id"], f"server.{feature}.update", "Website configuration")
+    return render_template("feature.html", **base_context(guild=g, feature=feature, title=SECTION_FIELDS[feature], config=c, security=sec, channels=channels, roles=roles, channel_error=ch_err, role_error=role_err, data=data, ai_config=ai_config, friday_ai=friday_ai, premium_user=is_premium(actor["id"])))
 
 
 @bp.get("/server/<int:gid>/leaderboard")
@@ -1220,13 +1221,14 @@ def manage(gid,feature):
     if r:return r
     g=user_guild(gid)
     if not g: abort(403)
+    actor = current_user()
     allowed={"custom-commands","giveaways","events","birthdays","reminders","suggestions","tickets","analytics","audit","roles"}
     if feature not in allowed: abort(404)
     claim_channels, claim_channel_error = guild_channels(gid) if feature == "giveaways" else ([], None)
     claim_roles, claim_role_error = guild_roles(gid) if feature == "giveaways" else ([], None)
     # Resolve Premium before opening the management session. The PostgreSQL
     # pool is intentionally limited to one connection per serverless instance.
-    manage_premium = is_premium(current_user()["id"]) if request.method == "POST" and feature in {"custom-commands", "giveaways"} else False
+    manage_premium = is_premium(actor["id"]) if request.method == "POST" and feature in {"custom-commands", "giveaways"} else False
     with SessionLocal() as db:
         if request.method=="POST":
             if request.form.get("csrf") != csrf_token(): abort(400)
@@ -1243,11 +1245,11 @@ def manage(gid,feature):
                     if existing:
                         existing.response=resp
                         existing.enabled="enabled" in request.form
-                        existing.created_by=int(current_user()["id"])
+                        existing.created_by=int(actor["id"])
                     else:
                         db.add(CustomCommand(
                             guild_id=gid,
-                            created_by=int(current_user()["id"]),
+                            created_by=int(actor["id"]),
                             trigger=trig,
                             response=resp,
                             enabled=True,
@@ -1276,13 +1278,13 @@ def manage(gid,feature):
                 selected_roles = [int(x) for x in request.form.getlist("claim_support_roles") if x in valid_role_ids and int(x) != int(gid)]
                 claim_cfg["support_roles"] = selected_roles[:10]
 
-                claim_custom_allowed = manage_premium or bool(g.get("owner")) or int(current_user()["id"]) == OWNER_ID
+                claim_custom_allowed = manage_premium or bool(g.get("owner")) or int(actor["id"]) == OWNER_ID
                 if claim_custom_allowed:
-                    claim_cfg["owner_bypass"] = bool(g.get("owner")) or int(current_user()["id"]) == OWNER_ID
+                    claim_cfg["owner_bypass"] = bool(g.get("owner")) or int(actor["id"]) == OWNER_ID
                     claim_cfg["title"] = (request.form.get("claim_title", claim_cfg.get("title", "Giveaway Reward Claim")) or "Giveaway Reward Claim").strip()[:256]
                     claim_cfg["message"] = (request.form.get("claim_message", claim_cfg.get("message", "A winner has opened a reward claim. Staff, please verify the winner and deliver the prize.")) or "").strip()[:3500]
                     claim_cfg["button_label"] = (request.form.get("claim_button_label", claim_cfg.get("button_label", "Claim Giveaway Reward")) or "Claim Giveaway Reward").strip()[:80]
-                    claim_cfg["manager_id"] = int(current_user()["id"])
+                    claim_cfg["manager_id"] = int(actor["id"])
                 custom["giveaway_claim"] = claim_cfg
                 config.custom_data = custom
                 db.commit()
@@ -1292,9 +1294,9 @@ def manage(gid,feature):
                     if not channel_id:
                         flash("Select a claim channel before publishing the panel.", "error")
                     else:
-                        title = claim_cfg.get("title") if (manage_premium or bool(g.get("owner")) or int(current_user()["id"]) == OWNER_ID) else "Giveaway Reward Claims"
-                        description = claim_cfg.get("message") if (is_premium(current_user()["id"]) or bool(g.get("owner")) or int(current_user()["id"]) == OWNER_ID) else "Won a recent WoodsClub giveaway? Click below to open a private reward claim ticket."
-                        button_label = claim_cfg.get("button_label") if (is_premium(current_user()["id"]) or bool(g.get("owner")) or int(current_user()["id"]) == OWNER_ID) else "Claim Giveaway Reward"
+                        title = claim_cfg.get("title") if (manage_premium or bool(g.get("owner")) or int(actor["id"]) == OWNER_ID) else "Giveaway Reward Claims"
+                        description = claim_cfg.get("message") if (manage_premium or bool(g.get("owner")) or int(actor["id"]) == OWNER_ID) else "Won a recent WoodsClub giveaway? Click below to open a private reward claim ticket."
+                        button_label = claim_cfg.get("button_label") if (manage_premium or bool(g.get("owner")) or int(actor["id"]) == OWNER_ID) else "Claim Giveaway Reward"
                         payload = {
                             "embeds": [{
                                 "title": title or "Giveaway Reward Claims",
@@ -1340,7 +1342,7 @@ def manage(gid,feature):
         elif feature=="roles": data,_=guild_roles(gid)
         else: data=db.query(Event if feature=="events" else Birthday if feature=="birthdays" else Giveaway).filter_by(guild_id=gid).order_by(getattr(Event if feature=="events" else Birthday if feature=="birthdays" else Giveaway,"id",None).desc() if feature not in ("birthdays",) else Birthday.user_id.desc()).limit(100).all()
     if request.method == "POST":
-        audit(gid, current_user()["id"], f"manage.{feature}", "Website action")
+        audit(gid, actor["id"], f"manage.{feature}", "Website action")
     extra = {}
     if feature == "giveaways":
         extra = dict(
@@ -1350,7 +1352,7 @@ def manage(gid,feature):
             claim_role_error=claim_role_error,
             claims=claims,
             giveaway_claim_settings=giveaway_claim_settings,
-            claim_custom_allowed=is_premium(current_user()["id"]) or bool(g.get("owner")) or int(current_user()["id"]) == OWNER_ID,
+            claim_custom_allowed=manage_premium or bool(g.get("owner")) or int(actor["id"]) == OWNER_ID,
         )
     return render_template("management.html", **base_context(guild=g,feature=feature,data=data,**extra))
 
