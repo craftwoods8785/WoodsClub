@@ -345,6 +345,74 @@ class GiveawayView(discord.ui.View):
         )
         button.callback = self.join
         self.add_item(button)
+        leave = discord.ui.Button(label="Leave Giveaway", emoji="🚪", style=discord.ButtonStyle.secondary, custom_id=f"woodsclub:giveaway:{self.giveaway_id}:leave")
+        leave.callback = self.leave
+        self.add_item(leave)
+        participants = discord.ui.Button(label="View Participants", emoji="👥", style=discord.ButtonStyle.secondary, custom_id=f"woodsclub:giveaway:{self.giveaway_id}:participants")
+        participants.callback = self.view_participants
+        self.add_item(participants)
+
+    async def _refresh_message(self, interaction):
+        try:
+            with SessionLocal() as db:
+                giveaway = db.get(Giveaway, self.giveaway_id)
+                if not giveaway:
+                    return
+                count = db.query(GiveawayEntry).filter_by(giveaway_id=self.giveaway_id).count()
+                data = (giveaway.prize, giveaway.winners, giveaway.ends_at, giveaway.custom_message, giveaway.required_role_id, giveaway.channel_id, giveaway.message_id, giveaway.status)
+            if data[7] != "running":
+                return
+            channel = interaction.guild.get_channel(int(data[5])) if interaction.guild else None
+            if channel:
+                msg = await channel.fetch_message(int(data[6]))
+                role = interaction.guild.get_role(int(data[4])) if data[4] and interaction.guild else None
+                await msg.edit(embed=_giveaway_embed(data[0], data[1], data[2], custom_message=data[3], required_role=role, joined_count=count), view=GiveawayView(self.giveaway_id))
+        except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+            log.warning("Could not refresh giveaway %s message", self.giveaway_id)
+
+    async def leave(self, interaction: discord.Interaction):
+        if not interaction.guild:
+            return await interaction.response.send_message("Use this button inside the giveaway server.", ephemeral=True)
+        await interaction.response.defer(ephemeral=True)
+        def remove_entry():
+            with SessionLocal() as db:
+                giveaway = db.get(Giveaway, self.giveaway_id)
+                if not giveaway or giveaway.status != "running" or datetime.now(timezone.utc) >= giveaway.ends_at:
+                    return "ended"
+                entry = db.get(GiveawayEntry, (self.giveaway_id, interaction.user.id))
+                if not entry:
+                    return "not_joined"
+                db.delete(entry)
+                db.commit()
+                return "removed"
+        result = await asyncio.to_thread(remove_entry)
+        if result == "ended":
+            return await interaction.followup.send("This giveaway is no longer active.", ephemeral=True)
+        if result == "not_joined":
+            return await interaction.followup.send("You haven't joined this giveaway.", ephemeral=True)
+        await self._refresh_message(interaction)
+        await interaction.followup.send("You have left the giveaway.", ephemeral=True)
+
+    async def view_participants(self, interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        def load_participants():
+            with SessionLocal() as db:
+                giveaway = db.get(Giveaway, self.giveaway_id)
+                if not giveaway:
+                    return None
+                rows = db.query(GiveawayEntry).filter_by(giveaway_id=self.giveaway_id).order_by(GiveawayEntry.joined_at.asc()).all()
+                return giveaway.prize, giveaway.status, [int(row.user_id) for row in rows]
+        data = await asyncio.to_thread(load_participants)
+        if not data:
+            return await interaction.followup.send("Giveaway not found.", ephemeral=True)
+        prize, status, users = data
+        shown = users[:20]
+        lines = [f"{i}. <@{uid}>" for i, uid in enumerate(shown, 1)]
+        description = f"**Prize:** {prize}\n**Status:** {status.title()}\n**Participants:** {len(users)}\n\n" + ("\n".join(lines) if lines else "No participants yet.")
+        if len(users) > 20:
+            description += f"\n\nShowing first 20 of {len(users)} participants."
+        embed = discord.Embed(title=f"👥 Giveaway Participants • #{self.giveaway_id}", description=description, color=0xD4AF37)
+        await interaction.followup.send(embed=embed, ephemeral=True)
 
     async def join(self, interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=True)
@@ -438,22 +506,17 @@ def _giveaway_embed(
         embed.set_footer(text="WoodsClub • Giveaway ended")
         return embed
 
-    parts = [f"**{prize}**"]
-    if custom_message:
-        parts.append(custom_message)
-    parts.append("Click **Join Giveaway** below to enter.")
-    parts.append(f"Ends <t:{int(end.timestamp())}:R>")
-    parts.append(f"Winners: **{winners}**")
-    parts.append(f"Joined: **{joined_count}**")
+    description = (str(custom_message).strip() + "\n\n" if custom_message else "")
+    description += "Click **Join Giveaway** below to enter. Use **View Participants** to see current entries."
+    embed = discord.Embed(title="🎉 Giveaway", description=description, color=0xD4AF37, timestamp=datetime.now(timezone.utc))
+    embed.add_field(name="🎁 Prize", value=str(prize)[:1024], inline=False)
+    embed.add_field(name="👑 Winners", value=f"{int(winners)} winner{'s' if int(winners) != 1 else ''}", inline=True)
+    embed.add_field(name="⏳ Ends", value=f"<t:{int(end.timestamp())}:R>\n<t:{int(end.timestamp())}:F>", inline=True)
+    embed.add_field(name="👥 Participants", value=str(int(joined_count)), inline=True)
     if required_role:
-        parts.append(f"Required role: **{required_role.mention}**")
-
-    embed = discord.Embed(
-        title="🎉 WoodsClub Giveaway",
-        description="\n\n".join(parts),
-        color=0xe8c98f,
-    )
-    embed.set_footer(text="WoodsClub Giveaway")
+        embed.add_field(name="🔒 Required role", value=required_role.mention, inline=False)
+    embed.add_field(name="Hosted by", value="WoodsClub", inline=True)
+    embed.set_footer(text="WoodsClub • Giveaway")
     return embed
 
 @tasks.loop(seconds=30)
