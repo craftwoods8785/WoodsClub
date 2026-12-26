@@ -43,6 +43,16 @@ response = client.post("/orders/new/minecraft-plugin", data={
 assert response.status_code == 200
 assert b"Continue in Discord" in response.data
 
+client.get("/account/logout")
+login_page = client.get("/auth/login")
+response = client.post("/auth/login", data={
+    "csrf": csrf_from(login_page),
+    "identity": "ci_marketplace_user",
+    "password": "CI-test-password-123",
+}, follow_redirects=True)
+assert response.status_code == 200
+assert b"Your latest orders" in response.data
+
 with SessionLocal() as db:
     account = db.query(WebsiteAccount).filter_by(email="ci-marketplace@example.invalid").one()
     db.add(WebsiteDiscordLink(
