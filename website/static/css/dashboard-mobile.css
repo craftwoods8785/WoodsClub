@@ -1,0 +1,39 @@
+/* WoodsClub Android/mobile dashboard fit */
+html,body{width:100%;max-width:100%;overflow-x:hidden}
+.wc-auth-layout{width:100%;max-width:100%;min-width:0;grid-template-columns:240px minmax(0,1fr)}
+.wc-auth-main{width:100%;max-width:100%;min-width:0;overflow-x:clip}
+.wc-dashboard{width:100%;max-width:100%;min-width:0;overflow-x:clip}
+.wc-dashboard>*{max-width:100%;min-width:0}
+.wc-dashboard-hero,.wc-dashboard-welcome,.wc-dashboard-profile-card,.wc-metrics,.wc-section,.wc-feature-grid,.wc-footer-showcase{width:100%;max-width:100%;min-width:0;box-sizing:border-box}
+.wc-metrics,.wc-feature-grid,.server-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.wc-metric,.wc-server-card,.wc-feature-card{min-width:0;max-width:100%}
+.wc-server-card .server-info{min-width:0;overflow-wrap:anywhere}
+.wc-server-card .server-info h3{overflow-wrap:anywhere;word-break:break-word}
+.wc-dashboard img{max-width:100%}
+@media(max-width:900px){
+ .wc-auth-layout{display:block;grid-template-columns:minmax(0,1fr)}
+ .wc-global-sidebar{width:100%;max-width:100%;min-width:0;box-sizing:border-box}
+ .wc-auth-main{width:100%;min-width:0}
+}
+@media(max-width:600px){
+ .wc-auth-main{padding-left:0!important;padding-right:0!important}
+ .wc-dashboard{padding:0;overflow-x:clip}
+ .wc-dashboard-hero{padding:20px 14px!important;margin:0!important}
+ .wc-dashboard-welcome{padding:0!important;min-width:0}
+ .wc-dashboard-welcome h1{font-size:clamp(30px,9vw,42px);overflow-wrap:anywhere}
+ .wc-dashboard-profile-card{display:flex;gap:10px;min-width:0;padding:12px!important}
+ .wc-level-copy{min-width:0;flex:1}
+ .wc-metrics{grid-template-columns:minmax(0,1fr)!important;padding:0 14px!important;gap:10px}
+ .wc-metric{min-height:104px;padding:16px!important}
+ .wc-section{padding-left:14px!important;padding-right:14px!important}
+ .wc-section .section-head{gap:8px}
+ .wc-section .section-head>p{max-width:100%}
+ .server-grid,.wc-feature-grid{grid-template-columns:minmax(0,1fr)!important;gap:12px}
+ .wc-server-card{min-height:190px}
+ .wc-server-card .server-content{grid-template-columns:52px minmax(0,1fr);gap:10px;inset:auto 12px 13px}
+ .wc-server-card .server-icon{width:52px;height:52px}
+ .wc-server-card .open-arrow{grid-column:2;justify-self:start;font-size:12px;margin:0}
+ .wc-feature-card{min-height:0;padding:18px}
+ .wc-footer-showcase{padding-bottom:36px!important}
+ .wc-footer-showcase .showcase-card{padding:22px!important;grid-template-columns:minmax(0,1fr)!important}
+}
