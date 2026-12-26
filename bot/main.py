@@ -970,7 +970,12 @@ class WoodsBot(commands.Bot):
             c=db.get(ServerConfig,member.guild.id)
             custom_data = (c.custom_data or {}) if c else {}
             welcome_manager_id = custom_data.get("welcome_manager_id")
-            welcome_premium = bool(str(welcome_manager_id or "").isdigit() and _premium_active_db(db, int(welcome_manager_id)))
+            welcome_premium = bool(
+                c and c.welcome_embed and (
+                    not str(welcome_manager_id or "").isdigit()
+                    or _premium_active_db(db, int(welcome_manager_id))
+                )
+            )
             db.commit()
         ai_welcome = None
         try:
@@ -1038,7 +1043,12 @@ class WoodsBot(commands.Bot):
             c=db.get(ServerConfig,member.guild.id)
             custom_data = (c.custom_data or {}) if c else {}
             leave_manager_id = custom_data.get("leave_manager_id")
-            leave_premium = bool(str(leave_manager_id or "").isdigit() and _premium_active_db(db, int(leave_manager_id)))
+            leave_premium = bool(
+                c and c.leave_embed and (
+                    not str(leave_manager_id or "").isdigit()
+                    or _premium_active_db(db, int(leave_manager_id))
+                )
+            )
             db.commit()
         if c and c.leave_enabled and c.leave_channel:
             ch=member.guild.get_channel(c.leave_channel)
@@ -1058,10 +1068,14 @@ class WoodsBot(commands.Bot):
                 description = format_leave(c.leave_message)
                 if leave_premium:
                     data = c.leave_embed or {}
+                    try:
+                        leave_color = discord.Color.from_str(data.get("color", "#F43F5E"))
+                    except (ValueError, TypeError):
+                        leave_color = discord.Color.red()
                     embed = discord.Embed(
                         title=format_leave(data.get("title") or "Member left"),
                         description=format_leave(data.get("description") or description),
-                        color=discord.Color.from_str(data.get("color", "#F43F5E")),
+                        color=leave_color,
                     )
                     if data.get("thumbnail"):
                         embed.set_thumbnail(url=format_leave(data["thumbnail"]))
