@@ -6,6 +6,7 @@ import logging
 import time
 import re
 import requests
+from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 from flask import Blueprint, render_template, redirect, url_for, session, request, abort, jsonify, flash
 from shared.config import *
 from shared.branding import BRAND, TAGLINE, FOOTER
@@ -373,7 +374,10 @@ def register():
 def discord_login():
     if not DISCORD_CLIENT_ID or not DISCORD_CLIENT_SECRET:
         return "Discord OAuth is not configured. Add DISCORD_CLIENT_ID and DISCORD_CLIENT_SECRET to .env.", 503
-    state = secrets.token_urlsafe(32)
+    # A signed, time-limited state token avoids relying on browser cookies
+    # surviving Discord's external-app / browser redirect on mobile.
+    serializer = URLSafeTimedSerializer(SESSION_SECRET, salt="woodsclub-discord-oauth")
+    state = serializer.dumps({"nonce": secrets.token_urlsafe(32)})
     params = {
         "client_id": DISCORD_CLIENT_ID,
         "redirect_uri": DISCORD_REDIRECT_URI,
@@ -381,22 +385,19 @@ def discord_login():
         "scope": "identify guilds",
         "state": state,
     }
-    response = redirect("https://discord.com/oauth2/authorize?" + urlencode(params))
-    # Keep OAuth state in its own short-lived cookie. Flask's default session
-    # cookie can grow or be lost independently of the Discord redirect flow.
-    response.set_cookie(
-        "wc_oauth_state", state, max_age=600, httponly=True,
-        secure=True, samesite="Lax", path="/",
-    )
-    return response
+    return redirect("https://discord.com/oauth2/authorize?" + urlencode(params))
 
 
 @bp.get("/auth/callback")
 def callback():
     returned_state = request.args.get("state", "")
-    stored_state = request.cookies.get("wc_oauth_state", "")
-    if not returned_state or not stored_state or not secrets.compare_digest(returned_state, stored_state):
-        abort(400, "Invalid OAuth state. Please restart Discord login.")
+    serializer = URLSafeTimedSerializer(SESSION_SECRET, salt="woodsclub-discord-oauth")
+    try:
+        payload = serializer.loads(returned_state, max_age=600)
+        if not isinstance(payload, dict) or not payload.get("nonce"):
+            raise BadSignature("Invalid OAuth state payload")
+    except (BadSignature, SignatureExpired):
+        abort(400, "Invalid or expired OAuth state. Please restart Discord login.")
     session.pop("oauth_state", None)
     code = request.args.get("code")
     if not code: abort(400, "Missing OAuth code")
@@ -437,7 +438,6 @@ def callback():
         response = redirect(next_url)
     else:
         response = redirect(url_for("main.dashboard"))
-    response.delete_cookie("wc_oauth_state", path="/", secure=True, httponly=True, samesite="Lax")
     return response
 
 
