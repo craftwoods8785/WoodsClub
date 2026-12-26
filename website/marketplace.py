@@ -16,8 +16,9 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 from shared.config import (
     DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET, DISCORD_LINK_REDIRECT_URI,
-    DISCORD_TOKEN, OWNER_ID,
+    DISCORD_REDIRECT_URI, DISCORD_TOKEN, OWNER_ID,
 )
+from itsdangerous import URLSafeTimedSerializer
 from database.core import SessionLocal
 from database.models import (
     EconomyAccount, User, WebsiteAccount, WebsiteDiscordLink,
@@ -408,12 +409,17 @@ def discord_connect(account):
     if not DISCORD_CLIENT_ID or not DISCORD_CLIENT_SECRET:
         flash("Discord connection is not configured yet. The site owner must add Discord OAuth credentials.", "error")
         return redirect(url_for("marketplace.bot_dashboard"))
-    state = secrets.token_urlsafe(32)
-    session["discord_link_state"] = state
-    session["discord_link_account_id"] = int(account.id)
+    # Use the same signed state and callback as the main Discord login.
+    # The account id is protected by the signature and expires after 10 minutes.
+    serializer = URLSafeTimedSerializer(DISCORD_CLIENT_SECRET, salt="woodsclub-discord-oauth-v2")
+    state = serializer.dumps({
+        "flow": "link",
+        "account_id": int(account.id),
+        "nonce": secrets.token_urlsafe(32),
+    })
     params = {
         "client_id": DISCORD_CLIENT_ID,
-        "redirect_uri": DISCORD_LINK_REDIRECT_URI,
+        "redirect_uri": DISCORD_REDIRECT_URI,
         "response_type": "code",
         "scope": "identify guilds",
         "state": state,
