@@ -137,3 +137,67 @@ body{overscroll-behavior-x:none}
 @media(max-width:900px){
  .mp-links{overflow:visible;white-space:normal;flex-wrap:wrap}
 }
+
+
+/* WoodsClub marketplace — theme-aware neumorphism and responsive layouts */
+:root{
+ --neu-mp-raised:8px 8px 20px rgba(0,0,0,.48),-7px -7px 18px rgba(255,255,255,.035);
+ --neu-mp-inset:inset 5px 5px 11px rgba(0,0,0,.42),inset -4px -4px 10px rgba(255,255,255,.035);
+}
+body{background:radial-gradient(ellipse at 10% 0%,color-mix(in srgb,var(--wc-gold) 8%,transparent),transparent 38%),var(--wc-bg)}
+.mp-nav,.mp-card,.mp-form-card,.mp-price-card,.mp-hero-panel,.mp-sale-strip,.mp-selected-package,.mp-flash,.mp-footer,.mp-landing-bottom{
+ border:1px solid rgba(255,255,255,.055);
+ box-shadow:var(--neu-mp-raised);
+}
+.mp-nav{background:var(--wc-panel)}
+.mp-card,.mp-form-card,.mp-price-card,.mp-hero-panel{background:var(--wc-panel)}
+.mp-pill,.mp-btn,.mp-actions button,.mp-form button{box-shadow:5px 5px 12px rgba(0,0,0,.35),-3px -3px 9px rgba(255,255,255,.035)}
+.mp-form input,.mp-form textarea,.mp-form select,.mp-main input,.mp-main textarea,.mp-main select{
+ background:color-mix(in srgb,var(--wc-bg) 82%,#fff 2%);
+ box-shadow:var(--neu-mp-inset);border:1px solid rgba(255,255,255,.06)
+}
+.mp-form input:focus,.mp-form textarea:focus,.mp-form select:focus,.mp-main input:focus,.mp-main textarea:focus,.mp-main select:focus{
+ outline:none;border-color:var(--wc-gold);box-shadow:var(--neu-mp-inset),0 0 0 2px color-mix(in srgb,var(--wc-gold) 18%,transparent)
+}
+.mp-card,.mp-form-card,.mp-price-card{border-radius:20px}
+.mp-mobile-menu-toggle{box-shadow:var(--neu-mp-raised)}
+.mp-links a:focus-visible,.mp-nav a:focus-visible,.mp-main button:focus-visible,.mp-main input:focus-visible,.mp-main select:focus-visible,.mp-main textarea:focus-visible{outline:2px solid var(--wc-gold);outline-offset:3px}
+@media(min-width:1100px){
+ .mp-main{width:min(100% - 64px,1280px)}
+ .mp-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media(max-width:900px){
+ .mp-nav{position:sticky;top:0;z-index:90;min-height:66px}
+ .mp-main{width:calc(100% - 32px);min-width:0}
+ .mp-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .mp-hero{grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:600px){
+ html,body{width:100%;overflow-x:clip}
+ .mp-nav{padding:9px 13px;align-items:center}
+ .mp-brand{max-width:calc(100% - 58px);min-width:0;font-size:12px}
+ .mp-brand>span:last-child{min-width:0}
+ .mp-brand small{font-size:7px}
+ .mp-mobile-menu-toggle{flex:none}
+ .mp-links{padding:12px 0}
+ .mp-main{width:calc(100% - 24px);padding:18px 0 36px}
+ .mp-hero{padding:22px 0 18px;gap:14px}
+ .mp-hero h1{font-size:clamp(30px,9vw,44px);overflow-wrap:anywhere}
+ .mp-grid,.mp-two,.mp-stat-grid,.mp-theme-colors,.mp-pricing-grid,.mp-package-admin-list{grid-template-columns:minmax(0,1fr)!important}
+ .mp-card,.mp-form-card,.mp-hero-panel,.mp-price-card{padding:16px;border-radius:16px}
+ .mp-section-head{gap:10px}
+ .mp-actions{display:flex;flex-direction:column;align-items:stretch}
+ .mp-actions>*{width:100%;max-width:100%}
+ .mp-form button,.mp-main button{min-height:44px}
+ .mp-table-wrap{overflow-x:auto}
+ .mp-table{min-width:560px;table-layout:auto}
+ .mp-footer{gap:14px;overflow-wrap:anywhere}
+ .mp-footer nav{display:flex;flex-wrap:wrap;gap:10px}
+ .wc-landing-hero{padding:35px 0 55px}
+ .wc-landing-brand{min-height:280px}
+ .wc-brand-core{width:min(190px,58vw);height:min(190px,58vw)}
+ .wc-brand-ring{width:min(260px,78vw);height:min(260px,78vw)}
+ .wc-ring-b{width:min(300px,88vw);height:min(300px,88vw)}
+ .wc-landing-bottom{padding:18px;border-radius:16px}
+}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;scroll-behavior:auto!important}}
