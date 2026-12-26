@@ -1,0 +1,5 @@
+<section class="section compact"><div class="admin-request-list">
+{% for row in requests_rows %}
+<article class="admin-request"><div class="request-top"><div><span class="request-type">{{row.request_type|upper}}</span><h2>#{{row.id}} · {{row.subject}}</h2><small>{{row.username}} · {{row.created_at.strftime('%d %b %Y %H:%M UTC')}}</small></div><span class="badge">{{row.status}}</span></div><p>{{row.message}}</p>{% if row.guild_id %}<code>Server: {{row.guild_id}}</code>{% endif %}<form method="post" action="{{url_for('main.admin_support_update',request_id=row.id)}}" class="request-actions"><input type="hidden" name="csrf" value="{{csrf}}"><select name="status">{% for s in ['open','in-progress','resolved','closed'] %}<option value="{{s}}" {% if row.status==s %}selected{% endif %}>{{s|title}}</option>{% endfor %}</select><input name="staff_note" value="{{row.staff_note}}" placeholder="Internal staff note"><button class="btn small">Save</button></form></article>
+{% else %}<div class="empty">No support requests yet.</div>{% endfor %}
+</div></section>
