@@ -24,6 +24,7 @@ BOT_INVITE = env("BOT_INVITE", "")
 PERSONAL_SITE = env("PERSONAL_SITE", "https://himanshus-information.onrender.com/").rstrip("/")
 LOG_LEVEL = env("LOG_LEVEL", "INFO")
 SUPPORT_CHANNEL_ID = int(env("SUPPORT_CHANNEL_ID", "0") or 0)
+WEBSITE_SUPPORT_GUILD_ID = int(env("WEBSITE_SUPPORT_GUILD_ID", "0") or 0)
 
 # FRIDAY AI is bot-side only. Never expose these values to the website frontend.
 GROQ_API_KEY = env("GROQ_API_KEY")
