@@ -10,7 +10,7 @@ class SiteSetting(Base):
     """Persistent key/value settings shared by the website."""
     __tablename__ = "site_settings"
     key: Mapped[str] = mapped_column(String(80), primary_key=True)
-    value: Mapped[str] = mapped_column(String(120), default="")
+    value: Mapped[str] = mapped_column(Text, default="")
 
 
 class User(Base):
