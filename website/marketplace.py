@@ -383,7 +383,6 @@ def bot_dashboard(account):
             "id": int(link.discord_user_id),
             "username": link.display_name or link.discord_username,
             "avatar": link.avatar,
-            "guilds": link.guilds or [],
         }
         return redirect(url_for("main.dashboard"))
     return render_template("marketplace_bot_dashboard.html", **_context(account))
@@ -486,7 +485,7 @@ def discord_connect_callback():
 
     session["website_account_id"] = int(account_id)
     session["discord_user"] = {
-        "id": discord_id, "username": display_name, "avatar": avatar, "guilds": guilds,
+        "id": discord_id, "username": display_name, "avatar": avatar,
     }
     session.pop("discord_link_account_id", None)
     flash("Discord connected. Your eligible servers are ready to manage.", "success")
