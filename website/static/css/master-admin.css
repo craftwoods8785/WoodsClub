@@ -1,0 +1,8 @@
+/* Shared WoodsClub Master Admin navigation */
+.wc-master-admin-nav{display:flex;flex-wrap:wrap;gap:9px;margin:0 0 22px;padding:10px;border:1px solid rgba(212,175,55,.2);border-radius:16px;background:rgba(12,14,22,.82)}
+.wc-master-admin-nav a{display:inline-flex;align-items:center;min-height:40px;padding:9px 14px;border-radius:11px;color:var(--text,#eee);text-decoration:none;font-size:13px;font-weight:700;transition:background .2s ease,color .2s ease,transform .2s ease}
+.wc-master-admin-nav a:hover{background:rgba(212,175,55,.12);transform:translateY(-1px)}
+.wc-master-admin-nav a.active{background:linear-gradient(120deg,rgba(212,175,55,.22),rgba(139,92,246,.16));color:#f2d77a;border:1px solid rgba(212,175,55,.3)}
+.season-effects-toggle{display:flex!important;grid-template-columns:auto 1fr!important;align-items:center;gap:10px!important}
+.season-effects-toggle input{width:18px;height:18px;accent-color:#d4af37}
+@media(max-width:600px){.wc-master-admin-nav{display:grid;grid-template-columns:1fr}.wc-master-admin-nav a{width:100%}}
