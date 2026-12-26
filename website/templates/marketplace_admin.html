@@ -3,6 +3,8 @@
 {% block content %}
 <div class="mp-section-head"><div><div class="mp-eyebrow">PRIVATE ADMINISTRATION</div><h2>Marketplace Control</h2><p class="mp-muted">Manage customer accounts, services and requests. Pricing and payments remain in Discord.</p></div><span class="mp-status">OWNER ACCESS</span></div>
 <div class="mp-stat-grid"><div class="mp-card mp-stat"><span class="mp-muted">CUSTOMER ACCOUNTS</span><strong>{{account_count}}</strong></div><div class="mp-card mp-stat"><span class="mp-muted">OPEN / ACTIVE REQUESTS</span><strong>{{pending_count}}</strong></div><div class="mp-card mp-stat"><span class="mp-muted">ORDERS SHOWN</span><strong>{{orders|length}}</strong></div></div>
+<div class="mp-section-head"><div><div class="mp-eyebrow">WEBSITE SETTINGS</div><h2>Global configuration</h2></div></div>
+<section class="mp-card"><form method="post" action="{{url_for('marketplace.update_marketplace_settings')}}" class="mp-form"><input type="hidden" name="csrf" value="{{csrf}}"><label>Official Discord invite URL<input name="discord_invite" maxlength="120" value="{{site_settings.discord_invite}}" placeholder="https://discord.gg/your-invite"></label><label>Site announcement (optional)<input name="announcement" maxlength="120" value="{{site_settings.announcement}}" placeholder="Short message shown across the website"></label><button class="mp-button primary">Save website settings</button></form></section>
 
 <div class="mp-section-head"><div><div class="mp-eyebrow">SERVICE CATALOGUE</div><h2>Manage services</h2></div></div>
 <div class="mp-grid">
