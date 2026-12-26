@@ -217,13 +217,16 @@ def inject():
     try:
         with SessionLocal() as db:
             keys = ["marketplace_logo_url", "marketplace_favicon_url", "theme_bg",
-                    "theme_panel", "theme_accent", "theme_accent2", "theme_text", "theme_muted"]
+                    "theme_panel", "theme_accent", "theme_accent2", "theme_text", "theme_muted",
+                    "season_effects_enabled", "season_effects_intensity"]
             custom = {row.key: row.value for row in db.query(SiteSetting).filter(SiteSetting.key.in_(keys)).all()}
     except Exception:
         log.exception("Could not load global website branding settings")
     return {
         "brand": BRAND, "csrf": csrf_token(), "features": FEATURES,
         "season_theme": get_global_theme(), "season_themes": SEASON_THEMES,
+        "season_effects_enabled": custom.get("season_effects_enabled", "1") == "1",
+        "season_effects_intensity": custom.get("season_effects_intensity", "2"),
         "wc_brand_logo": custom.get("marketplace_logo_url", ""),
         "wc_brand_favicon": custom.get("marketplace_favicon_url", ""),
         "wc_theme": {
@@ -1365,6 +1368,20 @@ def admin_theme_update():
         db.commit()
         db.refresh(setting)
         saved_theme = setting.value
+
+        effects_enabled = "1" if request.form.get("season_effects_enabled") == "on" else "0"
+        try:
+            effects_intensity = str(max(1, min(3, int(request.form.get("season_effects_intensity", "2")))))
+        except (TypeError, ValueError):
+            abort(400, "Invalid seasonal effect intensity.")
+        for key, value in (("season_effects_enabled", effects_enabled),
+                           ("season_effects_intensity", effects_intensity)):
+            effect_setting = db.get(SiteSetting, key)
+            if effect_setting is None:
+                db.add(SiteSetting(key=key, value=value))
+            else:
+                effect_setting.value = value
+        db.commit()
 
     # Confirm the database stored exactly the selected, supported theme.
     if saved_theme != selected:
