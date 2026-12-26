@@ -1359,6 +1359,7 @@ def admin():
             if row.expires_at and ((row.expires_at.replace(tzinfo=timezone.utc) if row.expires_at.tzinfo is None else row.expires_at) > now_utc)
         )
         context["admin_free_count"] = max(0, context["admin_total_users"] - context["admin_premium_count"])
+        context["support_requests"] = db.query(SupportRequest).order_by(SupportRequest.created_at.desc()).limit(100).all()
     return render_template("admin.html", **context)
 
 
