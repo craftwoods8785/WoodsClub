@@ -4,7 +4,7 @@ from datetime import datetime, timezone, timedelta
 import discord
 from discord import app_commands
 from discord.ext import commands, tasks
-from shared.config import DISCORD_TOKEN, LOG_LEVEL, OWNER_ID, GROQ_API_KEY, AI_HELP_CHANNEL_ID, AI_HELP_GUILD_ID, WEB_URL
+from shared.config import DISCORD_TOKEN, LOG_LEVEL, OWNER_ID, GROQ_API_KEY, AI_HELP_CHANNEL_ID, AI_HELP_GUILD_ID, WEB_URL, WEBSITE_SUPPORT_GUILD_ID
 from database.core import init_db, SessionLocal
 from database.models import *
 from bot.services.ai_service import handle_message, moderation_suggestion, welcome_assistant, handle_woodsclub_helper
@@ -254,6 +254,64 @@ async def _announce_server_level(guild,member,fallback_channel,result):
             await member.send(text)
         except (discord.Forbidden,discord.HTTPException):
             pass
+
+
+
+
+
+def _attach_website_order_sync(guild_id, channel_id, user_id, content):
+    """Attach a website order reference to the opener's active Discord ticket."""
+    match = re.search(r"\\bWC-[A-F0-9]{8}\\b", str(content or "").upper())
+    if not match:
+        return None
+    if WEBSITE_SUPPORT_GUILD_ID and int(guild_id) != int(WEBSITE_SUPPORT_GUILD_ID):
+        return None
+
+    order_id = match.group(0)
+    with SessionLocal() as db:
+        ticket = db.query(Ticket).filter_by(
+            guild_id=int(guild_id),
+            channel_id=int(channel_id),
+            user_id=int(user_id),
+            status="open",
+        ).first()
+        if not ticket:
+            return None
+
+        order = db.get(WebsiteOrder, order_id)
+        if not order:
+            return None
+
+        link = db.get(WebsiteDiscordLink, int(user_id))
+        if not link:
+            return {"status": "unlinked"}
+
+        if int(order.account_id) != int(link.account_id):
+            return {"status": "not_owner"}
+
+        if order.status in {"cancelled", "completed"}:
+            return {"status": "closed"}
+
+        if order.discord_ticket_channel_id:
+            if int(order.discord_ticket_channel_id) == int(channel_id):
+                return {"status": "already_linked", "order_id": order_id}
+            return {"status": "linked_elsewhere"}
+
+        order.discord_ticket_channel_id = int(channel_id)
+        order.status = "ticket_created"
+        db.add(WebsiteOrderEvent(
+            order_id=order_id,
+            actor_account_id=int(link.account_id),
+            status="ticket_created",
+            note=f"Linked by the order owner in Discord ticket channel {int(channel_id)}.",
+        ))
+        db.commit()
+        return {
+            "status": "linked",
+            "order_id": order_id,
+            "service_name": order.service_name,
+            "project_title": (order.requirements or {}).get("project_title", "Project"),
+        }
 
 
 def money(n): return f"{n:,} WC"
@@ -1199,6 +1257,42 @@ class WoodsBot(commands.Bot):
                 blocked = any(word and word in content_lower for word in blocked_words)
                 blocked = blocked or (invite_filter and ("discord.gg/" in content_lower or "discord.com/invite/" in content_lower))
                 blocked = blocked or (anti_links and re.search(r"https?://", content_lower) is not None)
+                try:
+                    order_link = await asyncio.to_thread(
+                        _attach_website_order_sync,
+                        message.guild.id,
+                        message.channel.id,
+                        message.author.id,
+                        message.content,
+                    )
+                    if order_link:
+                        state = order_link.get("status")
+                        if state == "linked":
+                            await message.channel.send(
+                                f"✅ **Website order linked:** {order_link['order_id']}\\n"
+                                f"**Service:** {order_link['service_name']}\\n"
+                                f"**Project:** {order_link['project_title']}\\n"
+                                "The WoodsClub team can now review your order details.",
+                                allowed_mentions=discord.AllowedMentions.none(),
+                            )
+                        elif state == "unlinked":
+                            await message.channel.send(
+                                "To verify this website order, first connect your Discord account to your WoodsClub website account, then post the order reference again.",
+                                allowed_mentions=discord.AllowedMentions.none(),
+                            )
+                        elif state == "not_owner":
+                            await message.channel.send(
+                                "That order is linked to a different WoodsClub account. Use the Discord account connected to the account that created the order.",
+                                allowed_mentions=discord.AllowedMentions.none(),
+                            )
+                        elif state == "linked_elsewhere":
+                            await message.channel.send(
+                                "That order is already attached to another Discord ticket. Please continue in the existing ticket.",
+                                allowed_mentions=discord.AllowedMentions.none(),
+                            )
+                except Exception:
+                    log.exception("Website order ticket linking failed guild=%s channel=%s", message.guild.id, message.channel.id)
+
                 now_ts = datetime.now(timezone.utc).timestamp()
                 key = (message.guild.id, message.author.id)
                 q = _spam_tracker[key]
