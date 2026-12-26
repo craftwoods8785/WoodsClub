@@ -1348,6 +1348,16 @@ def admin():
     # Load the existing commerce models and controls into the same owner-only page.
     from .marketplace import _account, admin_dashboard_context
     context.update(admin_dashboard_context(_account()))
+    with SessionLocal() as db:
+        context["notification_count"] = db.query(AppNotification).count()
+        context["recent_notifications"] = db.query(AppNotification).order_by(AppNotification.created_at.desc()).limit(20).all()
+        context["admin_total_users"] = db.query(User).count()
+        now_utc = datetime.now(timezone.utc)
+        context["admin_premium_count"] = sum(
+            1 for row in db.query(PremiumUser).all()
+            if row.expires_at and ((row.expires_at.replace(tzinfo=timezone.utc) if row.expires_at.tzinfo is None else row.expires_at) > now_utc)
+        )
+        context["admin_free_count"] = max(0, context["admin_total_users"] - context["admin_premium_count"])
     return render_template("admin.html", **context)
 
 
@@ -1442,7 +1452,7 @@ def admin_notifications_send():
 
     if not title or not message:
         flash("Notification title and message are required.", "error")
-        return redirect(url_for("main.admin_notifications", audience=audience))
+        return redirect(url_for("main.admin"))
 
     try:
         notification_id, recipients, pushed = create_notification(
@@ -1461,7 +1471,7 @@ def admin_notifications_send():
     except Exception:
         log.exception("Owner notification send failed")
         flash("The notification could not be sent. Check the server log.", "error")
-    return redirect(url_for("main.admin_notifications", audience=audience))
+    return redirect(url_for("main.admin"))
 
 
 @bp.get("/admin/support")
