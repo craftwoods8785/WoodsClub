@@ -1344,7 +1344,11 @@ def admin():
     if int(current_user()["id"]) != OWNER_ID: abort(403)
     with SessionLocal() as db:
         users=db.query(User).count(); premium=db.query(PremiumUser).count(); accounts=db.query(EconomyAccount).count(); items=db.query(ShopItem).order_by(ShopItem.name).all(); balance=sum(x.balance for x in db.query(EconomyAccount).all())
-    return render_template("admin.html", **base_context(users=users,premium_count=premium,accounts=accounts,items=items,total_balance=balance))
+    context = base_context(users=users,premium_count=premium,accounts=accounts,items=items,total_balance=balance)
+    # Load the existing commerce models and controls into the same owner-only page.
+    from .marketplace import _account, admin_dashboard_context
+    context.update(admin_dashboard_context(_account()))
+    return render_template("admin.html", **context)
 
 
 @bp.post("/admin/theme")
