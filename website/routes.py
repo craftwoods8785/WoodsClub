@@ -374,7 +374,6 @@ def discord_login():
     if not DISCORD_CLIENT_ID or not DISCORD_CLIENT_SECRET:
         return "Discord OAuth is not configured. Add DISCORD_CLIENT_ID and DISCORD_CLIENT_SECRET to .env.", 503
     state = secrets.token_urlsafe(32)
-    session["oauth_state"] = state
     params = {
         "client_id": DISCORD_CLIENT_ID,
         "redirect_uri": DISCORD_REDIRECT_URI,
@@ -382,12 +381,23 @@ def discord_login():
         "scope": "identify guilds",
         "state": state,
     }
-    return redirect("https://discord.com/oauth2/authorize?" + urlencode(params))
+    response = redirect("https://discord.com/oauth2/authorize?" + urlencode(params))
+    # Keep OAuth state in its own short-lived cookie. Flask's default session
+    # cookie can grow or be lost independently of the Discord redirect flow.
+    response.set_cookie(
+        "wc_oauth_state", state, max_age=600, httponly=True,
+        secure=True, samesite="Lax", path="/",
+    )
+    return response
 
 
 @bp.get("/auth/callback")
 def callback():
-    if request.args.get("state") != session.pop("oauth_state", None): abort(400, "Invalid OAuth state")
+    returned_state = request.args.get("state", "")
+    stored_state = request.cookies.get("wc_oauth_state", "")
+    if not returned_state or not stored_state or not secrets.compare_digest(returned_state, stored_state):
+        abort(400, "Invalid OAuth state. Please restart Discord login.")
+    session.pop("oauth_state", None)
     code = request.args.get("code")
     if not code: abort(400, "Missing OAuth code")
     token = requests.post("https://discord.com/api/oauth2/token", data={
@@ -424,8 +434,11 @@ def callback():
     # Return to the protected page that initiated Discord OAuth, if any.
     next_url = session.pop("oauth_next", None)
     if isinstance(next_url, str) and next_url.startswith("/") and not next_url.startswith("//"):
-        return redirect(next_url)
-    return redirect(url_for("main.dashboard"))
+        response = redirect(next_url)
+    else:
+        response = redirect(url_for("main.dashboard"))
+    response.delete_cookie("wc_oauth_state", path="/", secure=True, httponly=True, samesite="Lax")
+    return response
 
 
 @bp.get("/logout")
