@@ -2,6 +2,31 @@
 {% block title %}WoodsClub — Digital Studio{% endblock %}
 {% block content %}
 <section class="mp-hero"><div><div class="mp-eyebrow">THE WOODSCLUB DIGITAL STUDIO</div><h1>Build something <em>extraordinary.</em></h1><p>Websites, applications, Discord bots and complete Minecraft experiences — designed and developed around your project.</p><div class="mp-actions"><a class="mp-button primary" href="#services">Explore Services</a><a class="mp-button subtle" href="{{url_for('marketplace.my_orders')}}">View My Orders</a></div></div><aside class="mp-hero-panel"><div class="mp-eyebrow">YOUR WOODSCLUB ACCOUNT</div><h2>Welcome, {{account.first_name}}.</h2><p class="mp-muted">Choose a service, compare packages and submit your project. Final discussion and payment stay in Discord.</p><div class="mp-actions"><a class="mp-button" href="{{url_for('marketplace.bot_dashboard')}}">WoodsClub Bot ↗</a></div></aside></section>
+<section class="wc-master-card" aria-label="WoodsClub server control panel">
+  <a class="wc-master-card-link" href="{{url_for('marketplace.bot_dashboard')}}">
+    <div class="wc-master-card-art" aria-hidden="true"><span>W</span><i>✦</i></div>
+    <div class="wc-master-card-copy">
+      <div class="mp-eyebrow">MASTER CONTROL PANEL · 01</div>
+      <h2>WoodsClub</h2>
+      <p>Connect your Discord account, choose a server you manage, and configure moderation, welcome messages, tickets, automod, security, FRIDAY AI and more — all from one dashboard.</p>
+      <span class="wc-master-card-cta">Open WoodsClub Dashboard <b>↗</b></span>
+    </div>
+    <div class="wc-master-card-arrow" aria-hidden="true">↗</div>
+  </a>
+</section>
+<style>
+.wc-master-card{margin:0 0 34px}
+.wc-master-card-link{position:relative;isolation:isolate;overflow:hidden;display:grid;grid-template-columns:150px minmax(0,1fr) auto;align-items:center;gap:26px;padding:30px;border:1px solid rgba(212,175,55,.42);border-radius:25px;text-decoration:none;color:var(--wc-text);background:radial-gradient(ellipse at 10% 50%,rgba(139,92,246,.25),transparent 42%),linear-gradient(115deg,rgba(212,175,55,.11),rgba(17,19,27,.98) 52%,rgba(40,25,65,.72));box-shadow:0 22px 65px rgba(0,0,0,.25);transition:transform .2s,border-color .2s,box-shadow .2s}
+.wc-master-card-link:hover{transform:translateY(-3px);border-color:var(--wc-gold2);box-shadow:0 26px 75px rgba(0,0,0,.36)}
+.wc-master-card-art{position:relative;width:132px;height:132px;border-radius:28px;display:grid;place-items:center;background:linear-gradient(145deg,#24183f,#10131d 65%);border:1px solid rgba(212,175,55,.35);box-shadow:inset 0 0 35px rgba(139,92,246,.18),0 12px 35px rgba(0,0,0,.3)}
+.wc-master-card-art span{font:800 76px Manrope, sans-serif;background:linear-gradient(135deg,#fff0b3,#d4af37 55%,#8b5cf6);color:transparent;background-clip:text}
+.wc-master-card-art i{position:absolute;right:15px;top:12px;color:#f2d77a;font-style:normal;font-size:22px}
+.wc-master-card-copy h2{font:800 clamp(28px,4vw,42px) Manrope,sans-serif;margin:8px 0}
+.wc-master-card-copy p{max-width:720px;color:var(--wc-muted);line-height:1.7;margin:0 0 18px}
+.wc-master-card-cta{display:inline-flex;align-items:center;gap:12px;padding:11px 16px;border-radius:12px;background:linear-gradient(110deg,#d4af37,#f2d77a);color:#17120a;font-weight:800;font-size:13px}
+.wc-master-card-arrow{font-size:35px;color:var(--wc-gold2);padding:0 8px}
+@media(max-width:650px){.wc-master-card-link{grid-template-columns:64px minmax(0,1fr);gap:15px;padding:17px;border-radius:19px}.wc-master-card-art{width:64px;height:64px;border-radius:17px}.wc-master-card-art span{font-size:38px}.wc-master-card-art i{font-size:13px;right:8px;top:6px}.wc-master-card-copy p{font-size:13px}.wc-master-card-arrow{display:none}.wc-master-card-cta{font-size:11px;padding:10px 12px}}
+</style>
 {% if active_sales %}<section class="mp-sale-strip"><div><span class="mp-eyebrow">LIMITED-TIME OFFERS</span><h2>Seasonal savings are live</h2><p>Explore eligible packages to see discounts applied automatically.</p></div><div class="mp-sale-tags">{% for sale in active_sales %}<span class="mp-sale-tag">{{sale.banner_text or sale.name}}</span>{% endfor %}</div></section>{% endif %}
 <section id="services"><div class="mp-section-head"><div><div class="mp-eyebrow">OUR SERVICES</div><h2>What would you like to build?</h2></div><span class="mp-muted">Choose a service to view packages and prices.</span></div>
 <div class="mp-grid">{% for slug,title,description,icon,logo_url,animation in services %}<a class="mp-card mp-service-card anim-{{animation}}" href="{{url_for('marketplace.service_pricing',slug=slug)}}"><div class="mp-service-logo">{% if logo_url %}<img src="{{logo_url}}" alt="{{title}} logo" loading="lazy">{% else %}<span>{{icon}}</span>{% endif %}</div><h3>{{title}}</h3><p>{{description}}</p><span class="mp-card-link">View packages & pricing →</span></a>{% endfor %}</div></section>
