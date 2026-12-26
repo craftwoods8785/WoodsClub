@@ -629,6 +629,18 @@ def update_marketplace_settings(account):
         "theme_text": request.form.get("theme_text", "#f4f3ef").strip()[:7],
         "theme_muted": request.form.get("theme_muted", "#a3a5b1").strip()[:7],
     }
+    presets = {
+        "luxury": ("Luxury Gold", "#07080d", "#11131b", "#d4af37", "#f2d77a", "#f4f3ef", "#a3a5b1"),
+        "winter": ("Winter Frost", "#101b2a", "#1b293a", "#60a5fa", "#dceeff", "#f4f7fb", "#aab7c4"),
+        "diwali": ("Diwali Festival", "#160e24", "#28163b", "#f59e0b", "#ffd166", "#fff4dc", "#d6b88a"),
+        "violet": ("Neon Violet", "#0d0a18", "#1b1430", "#8b5cf6", "#c4b5fd", "#f5f3ff", "#aaa3c2"),
+        "ocean": ("Ocean Blue", "#06141c", "#0e2733", "#06b6d4", "#67e8f9", "#ecfeff", "#9cbcc4"),
+    }
+    selected_preset = request.form.get("theme_preset", "custom")
+    if selected_preset in presets:
+        values = presets[selected_preset]
+        for key, value in zip(("theme_name", "theme_bg", "theme_panel", "theme_accent", "theme_accent2", "theme_text", "theme_muted"), values):
+            theme_values[key] = value
     if any(not re.fullmatch(r"#[0-9a-fA-F]{6}", theme_values[k]) for k in ("theme_bg","theme_panel","theme_accent","theme_accent2","theme_text","theme_muted")):
         flash("Theme colours must be valid six-digit hex values.", "error")
         return redirect(url_for("marketplace.marketplace_admin"))
