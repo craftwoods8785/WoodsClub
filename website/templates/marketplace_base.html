@@ -16,12 +16,12 @@
 {% if is_admin|default(false) %}<a href="{{url_for('marketplace.marketplace_admin')}}">Admin</a>{% endif %}
 <span>{{account.username}}</span><a class="mp-pill" href="{{url_for('marketplace.account_logout')}}">Logout</a>
 {% else %}
-<a href="https://discord.gg/mXhtdxzkJ8" target="_blank" rel="noopener">Discord</a><a href="{{url_for('main.login')}}">Login</a><a class="mp-pill" href="{{url_for('main.register')}}">Create Account</a>
+<a href="{{discord_invite|default('https://discord.gg/mXhtdxzkJ8')}}" target="_blank" rel="noopener">Discord</a><a href="{{url_for('main.login')}}">Login</a><a class="mp-pill" href="{{url_for('main.register')}}">Create Account</a>
 {% endif %}
 </nav>
 </header>
 {% if announcement %}<div class="mp-main"><div class="mp-flash">{{announcement}}</div></div>{% endif %}
 {% with messages=get_flashed_messages(with_categories=true) %}{% if messages %}<div class="mp-main mp-flashes">{% for category,message in messages %}<div class="mp-flash {{category}}">{{message}}</div>{% endfor %}</div>{% endif %}{% endwith %}
 <main class="mp-main">{% block content %}{% endblock %}</main>
-<footer class="mp-footer"><div><strong>WoodsClub</strong><br>© 2026 • Made by Himanshu</div><nav><a href="/privacy">Privacy Policy</a><a href="/terms">Terms of Service</a><a href="https://discord.gg/mXhtdxzkJ8" target="_blank" rel="noopener">Official Discord ↗</a></nav></footer>
+<footer class="mp-footer"><div><strong>WoodsClub</strong><br>© 2026 • Made by Himanshu</div><nav><a href="/privacy">Privacy Policy</a><a href="/terms">Terms of Service</a><a href="{{discord_invite|default('https://discord.gg/mXhtdxzkJ8')}}" target="_blank" rel="noopener">Official Discord ↗</a></nav></footer>
 </body></html>
