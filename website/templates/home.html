@@ -1,97 +1,26 @@
-{% extends 'base.html' %}
-{% block title %}Woods Club — Global • AI • economy{% endblock %}
+{% extends 'marketplace_base.html' %}
+{% block title %}WoodsClub — Build. Develop. Create.{% endblock %}
 {% block content %}
-<div class="wc-public-home">
-  <section class="wc-public-hero">
-    <div class="wc-public-orb wc-public-orb-left"></div>
-    <div class="wc-public-orb wc-public-orb-right"></div>
-    <div class="wc-public-brand-stage">
-      <div class="wc-public-logo-frame">
-        <span class="wc-public-ring ring-one"></span>
-        <span class="wc-public-ring ring-two"></span>
-        <img src="{{url_for('static',filename='img/woodsclub-logo.jpg')}}" alt="Woods Club">
-      </div>
-      <div class="wc-public-title">WOODS CLUB</div>
-      <div class="wc-public-tagline">GLOBAL <i>•</i> AI <i>•</i> ECONOMY</div>
-      <div class="wc-public-divider"><span></span><b>PREMIUM DISCORD INFRASTRUCTURE</b><span></span></div>
-    </div>
-
-    <div class="wc-public-intro">
-      <div>
-        <div class="eyebrow gold-text">WELCOME TO WOODS CLUB</div>
-        <h1>One cinematic home for your <em>entire community.</em></h1>
-        <p>Manage Discord servers, global economy, moderation, tickets, security, levels, analytics and FRIDAY AI through one premium command center.</p>
-      </div>
-      <div class="wc-public-actions">
-        <a class="btn gold-btn" href="{{url_for('main.login')}}">Enter Woods Club ↗</a>
-        <a class="btn glass" href="#systems">Explore Systems</a>
-      </div>
-    </div>
-
-    <div class="wc-public-trust">
-      <span><b>01</b> Website-first control</span>
-      <span><b>02</b> Global economy</span>
-      <span><b>03</b> User-based Premium</span>
-      <span><b>04</b> FRIDAY AI</span>
-    </div>
-  </section>
-
-  <section class="wc-public-section" id="systems">
-    <div class="wc-public-section-head">
-      <div>
-        <div class="eyebrow">THE WOODS CLUB ECOSYSTEM</div>
-        <h2>Everything connected.<br><em>Nothing ordinary.</em></h2>
-      </div>
-      <p>Server tools, global systems and premium capabilities work together while your existing Discord workflow stays familiar.</p>
-    </div>
-
-    <div class="wc-public-system-grid">
-      {% for key,title,desc in features %}
-      <article class="wc-public-system-card">
-        <div class="wc-card-number">0{{loop.index}}</div>
-        <div class="wc-system-icon">✦</div>
-        <h3>{{title}}</h3>
-        <p>{{desc}}</p>
-        <span class="wc-card-line"></span>
-      </article>
-      {% endfor %}
-    </div>
-  </section>
-
-  <section class="wc-public-section">
-    <div class="wc-public-global">
-      <div class="wc-global-glow"></div>
-      <div class="wc-global-copy">
-        <div class="eyebrow gold-text">GLOBAL BY DESIGN</div>
-        <h2>One identity.<br><em>Every community.</em></h2>
-        <p>Your Woods Club economy follows your Discord identity. Wallet, bank, inventory and rank can stay persistent instead of resetting every time you move between servers.</p>
-        <div class="wc-global-actions">
-          <a class="btn gold-btn" href="{{url_for('main.login')}}">Open Dashboard</a>
-          <a class="btn glass" href="/docs">Read Documentation</a>
-        </div>
-      </div>
-      <div class="wc-global-mark">
-        <div class="wc-mark-ring"></div>
-        <img src="{{url_for('static',filename='img/woodsclub-logo.jpg')}}" alt="">
-        <span>∞</span>
-      </div>
-    </div>
-  </section>
-
-
-
-  <section class="wc-public-section wc-public-final">
-    <div class="wc-public-final-card">
-      <div>
-        <div class="eyebrow">WOODS CLUB • 2026</div>
-        <h2>Ready to enter the <em>control center?</em></h2>
-        <p>Sign in with Discord and manage the communities you have permission to configure.</p>
-      </div>
-      <div class="wc-public-actions">
-        <a class="btn gold-btn" href="{{url_for('main.login')}}">Login with Discord ↗</a>
-        <a class="btn glass" href="https://discord.gg/mXhtdxzkJ8" target="_blank" rel="noopener">Join Discord</a>
-      </div>
-    </div>
-  </section>
-</div>
+<section class="mp-hero">
+  <div>
+    <div class="mp-eyebrow">WOODSCLUB DIGITAL STUDIO</div>
+    <h1>Ideas into <em>reality.</em></h1>
+    <p>We build websites, mobile applications, Discord bots and complete Minecraft experiences. Tell us what you want to create and our team will take it from concept to delivery.</p>
+    <div class="mp-actions"><a class="mp-button primary" href="{{url_for('main.register')}}">Create your account</a><a class="mp-button subtle" href="{{url_for('main.login')}}">Login</a></div>
+  </div>
+  <aside class="mp-hero-panel"><div class="mp-eyebrow">ONE PLACE. MANY POSSIBILITIES.</div><h2>Development that fits your vision.</h2><p class="mp-muted">Choose a service, describe your requirements and continue with our team through an official Discord ticket.</p><a class="mp-button" href="https://discord.gg/mXhtdxzkJ8" target="_blank" rel="noopener">Join our Discord ↗</a></aside>
+</section>
+<section><div class="mp-section-head"><div><div class="mp-eyebrow">WHAT WE BUILD</div><h2>Explore our services</h2></div><p class="mp-muted">Sign in to submit a project request.</p></div>
+<div class="mp-grid">
+<a class="mp-card" href="{{url_for('main.register')}}"><div class="mp-icon">WEB</div><h3>Website Development</h3><p>Business websites, portfolios, stores and custom dashboards.</p><span class="mp-card-link">Get started →</span></a>
+<a class="mp-card" href="{{url_for('main.register')}}"><div class="mp-icon">APP</div><h3>Application Development</h3><p>Android applications and custom digital products.</p><span class="mp-card-link">Get started →</span></a>
+<a class="mp-card" href="{{url_for('main.register')}}"><div class="mp-icon">BOT</div><h3>Discord Bot Development</h3><p>Custom bots, automation, integrations and community tools.</p><span class="mp-card-link">Get started →</span></a>
+<a class="mp-card" href="{{url_for('main.register')}}"><div class="mp-icon">MC</div><h3>Minecraft Servers</h3><p>Server configuration, optimization and launch assistance.</p><span class="mp-card-link">Get started →</span></a>
+<a class="mp-card" href="{{url_for('main.register')}}"><div class="mp-icon">PLG</div><h3>Minecraft Plugins</h3><p>Custom Paper plugins, gameplay systems and integrations.</p><span class="mp-card-link">Get started →</span></a>
+<a class="mp-card" href="{{url_for('main.register')}}"><div class="mp-icon">SET</div><h3>Minecraft Setups</h3><p>Complete server modes, configurations and ready-to-run setups.</p><span class="mp-card-link">Get started →</span></a>
+<a class="mp-card" href="{{url_for('main.register')}}"><div class="mp-icon">DEV</div><h3>Minecraft Development</h3><p>Custom mechanics, features and server-side development.</p><span class="mp-card-link">Get started →</span></a>
+<a class="mp-card" href="{{url_for('main.register')}}"><div class="mp-icon">DS</div><h3>Discord Server Development</h3><p>Community structure, roles, channels, security and automation.</p><span class="mp-card-link">Get started →</span></a>
+<a class="mp-card" href="{{url_for('main.register')}}"><div class="mp-icon">+</div><h3>Other Projects</h3><p>Have a different idea? Tell us about it and we'll discuss it.</p><span class="mp-card-link">Get started →</span></a>
+</div></section>
+<section><div class="mp-section-head"><div><div class="mp-eyebrow">WOODSCLUB BOT</div><h2>Already using our Discord bot?</h2></div></div><div class="mp-card"><h3>One website account, separate Discord connection.</h3><p>Register with your email and password. Connect Discord only when you want to manage servers through the WoodsClub bot dashboard.</p><a class="mp-button" href="{{url_for('main.register')}}">Create account →</a></div></section>
 {% endblock %}
