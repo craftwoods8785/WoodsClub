@@ -624,3 +624,7 @@ th,td{overflow-wrap:anywhere;word-break:break-word}
  .admin-edit>*{width:100%;min-width:0}
  .error-page{margin:38px auto}
 }
+
+@media(max-width:900px){
+ .nav #wc-primary-nav{overflow:visible;flex-wrap:wrap;white-space:normal}
+}
