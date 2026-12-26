@@ -8,14 +8,12 @@
     <div class="wc-sidebar-label">MAIN</div>
     <a class="{% if request.path == '/dashboard' %}active{% endif %}" href="{{url_for('main.dashboard')}}"><span>⌂</span> Home</a>
     <a href="{{url_for('main.dashboard')}}#servers"><span>◈</span> Servers</a>
-    <a href="{{url_for('main.global_shop')}}"><span>◉</span> Economy</a>
     <a href="{{url_for('main.global_shop')}}"><span>▣</span> Shop</a>
     <a href="{{url_for('main.global_shop')}}#inventory"><span>◇</span> Inventory</a>
     <a class="{% if request.path == '/gamepedia' %}active{% endif %}" href="/gamepedia"><span>📚</span> Gamepedia</a>
     <a href="{{url_for('main.premium')}}"><span>✦</span> Premium</a>
-    <a href="/support"><span>◌</span> Tickets</a>
     <a href="{{url_for('main.global_leaderboard')}}"><span>≡</span> Leaderboard</a>
-    {% if owner %}<div class="wc-sidebar-label">MASTER ADMIN</div><a href="{{url_for('main.admin')}}"><span>⚙</span> Master Admin</a><a href="{{url_for('main.admin_notifications',audience='all')}}"><span>●</span> Notifications</a>{% endif %}
+    {% if owner %}<div class="wc-sidebar-label">MASTER ADMIN</div><a href="{{url_for('main.admin')}}#notifications"><span>⚙</span> Master Admin</a>{% endif %}
     <div class="wc-sidebar-label">ACCOUNT</div>
     <a href="/support"><span>?</span> Support</a>
     <a href="{{url_for('main.logout')}}"><span>↪</span> Logout</a>
