@@ -509,6 +509,16 @@ def marketplace_admin(account):
             "discord_invite": invite_setting.value if invite_setting and invite_setting.value else DISCORD_INVITE,
             "announcement": announcement_setting.value if announcement_setting else "",
         }
+        for key, default in [
+            ("marketplace_logo_url", ""), ("marketplace_favicon_url", ""),
+            ("theme_name", "Luxury Gold"), ("theme_bg", "#07080d"),
+            ("theme_panel", "#11131b"), ("theme_accent", "#d4af37"),
+            ("theme_accent2", "#f2d77a"), ("theme_text", "#f4f3ef"),
+            ("theme_muted", "#a3a5b1"),
+        ]:
+            setting = db.get(SiteSetting, key)
+            field = {"marketplace_logo_url": "logo_url", "marketplace_favicon_url": "favicon_url"}.get(key, key)
+            site_settings[field] = setting.value if setting else default
         account_count = db.query(WebsiteAccount).count()
         pending_count = db.query(WebsiteOrder).filter(WebsiteOrder.status.in_([
             "awaiting_discord_ticket", "ticket_created", "discussion", "payment_pending"
