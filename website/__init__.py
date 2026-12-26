@@ -1,6 +1,6 @@
 import logging
 import os
-from flask import Flask
+from flask import Flask, render_template
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from shared.config import SESSION_SECRET
@@ -45,6 +45,28 @@ def create_app():
             init_db()
         except Exception:
             logger.exception("Database initialization failed during web startup")
+
+    @app.errorhandler(404)
+    def handle_not_found(error):
+        return render_template(
+            "error.html", code=404, title="Page not found",
+            message="The requested page could not be found."
+        ), 404
+
+    @app.errorhandler(403)
+    def handle_forbidden(error):
+        return render_template(
+            "error.html", code=403, title="Access denied",
+            message="You do not have permission to view this page."
+        ), 403
+
+    @app.errorhandler(500)
+    def handle_server_error(error):
+        logger.exception("Unhandled WoodsClub website error", exc_info=error)
+        return render_template(
+            "error.html", code=500, title="Something went wrong",
+            message="The request could not be completed. Please try again later."
+        ), 500
 
     return app
 
