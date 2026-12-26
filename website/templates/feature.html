@@ -5,7 +5,7 @@
   {% if automod_error %}<div class="empty">Discord AutoMod rules could not be loaded: {{automod_error}}</div>{% endif %}
   <div class="info-grid">
     <div><b>{{automod_rules|length}}</b><span>Native rules in this server</span></div>
-    <div><b>{{automod_rules|selectattr('name','search','WoodsClub')|list|length}}</b><span>WoodsClub-managed rules</span></div>
+    <div><b>{{(automod_rules|selectattr('name','equalto','WoodsClub • Spam protection')|list|length) + (automod_rules|selectattr('name','equalto','WoodsClub • Link protection')|list|length) + (automod_rules|selectattr('name','equalto','WoodsClub • Keyword filter')|list|length) + (automod_rules|selectattr('name','equalto','WoodsClub • Mention limit')|list|length)}}</b><span>WoodsClub-managed rules</span></div>
   </div>
   <label class="switch-line"><input type="checkbox" name="native_spam" {% if automod_rules|selectattr('name','equalto','WoodsClub • Spam protection')|list %}checked{% endif %}><span>Spam protection — Discord detects spam messages</span></label>
   <label class="switch-line"><input type="checkbox" name="native_links" {% if automod_rules|selectattr('name','equalto','WoodsClub • Link protection')|list %}checked{% endif %}><span>Link protection — block URLs and Discord invites</span></label>
