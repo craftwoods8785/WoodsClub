@@ -27,4 +27,4 @@
 {% with messages=get_flashed_messages(with_categories=true) %}{% if messages %}<div class="mp-main mp-flashes" role="status" aria-live="polite" aria-atomic="false">{% for category,message in messages %}<div class="mp-flash {{category}}">{{message}}</div>{% endfor %}</div>{% endif %}{% endwith %}
 <main class="mp-main">{% block content %}{% endblock %}</main>
 <footer class="mp-footer"><div><strong>WoodsClub</strong><br>© <span data-current-year>2026</span> • Made by Himanshu</div><nav><a href="/privacy">Privacy Policy</a><a href="/terms">Terms of Service</a><a href="{{discord_invite|default('https://discord.gg/mXhtdxzkJ8')}}" target="_blank" rel="noopener">Official Discord ↗</a></nav></footer>
-<script src="{{url_for('static',filename='js/seasonal-effects.js',v='20261226-1')}}" defer></script></body></html>
+<script src="{{url_for('static',filename='js/seasonal-effects.js',v='20261226-1')}}" defer></script><script src="/static/js/app.js?v=20261226-4" defer></script></body></html>
