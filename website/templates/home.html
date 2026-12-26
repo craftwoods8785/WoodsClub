@@ -1,26 +1,40 @@
 {% extends 'marketplace_base.html' %}
-{% block title %}WoodsClub — Build. Develop. Create.{% endblock %}
+{% block title %}WoodsClub — Enter the Studio{% endblock %}
 {% block content %}
-<section class="mp-hero">
-  <div>
-    <div class="mp-eyebrow">WOODSCLUB DIGITAL STUDIO</div>
-    <h1>Ideas into <em>reality.</em></h1>
-    <p>We build websites, mobile applications, Discord bots and complete Minecraft experiences. Tell us what you want to create and our team will take it from concept to delivery.</p>
-    <div class="mp-actions"><a class="mp-button primary" href="{{url_for('main.register')}}">Create your account</a><a class="mp-button subtle" href="{{url_for('main.login')}}">Login</a></div>
+<div class="wc-intro-screen" aria-hidden="true">
+  <div class="wc-intro-orbit"></div>
+  {% if wc_brand_logo %}<img src="{{wc_brand_logo}}" alt="">{% else %}<span class="wc-intro-mark">W</span>{% endif %}
+  <span>WOODsCLUB</span><small>BUILD · DEVELOP · CREATE</small>
+</div>
+<section class="wc-landing-hero">
+  <div class="wc-landing-glow wc-glow-one"></div><div class="wc-landing-glow wc-glow-two"></div>
+  <div class="wc-landing-copy">
+    <div class="mp-eyebrow wc-reveal wc-delay-1">WELCOME TO THE WOODSCLUB DIGITAL UNIVERSE</div>
+    <h1 class="wc-reveal wc-delay-2">Your ideas.<br><em>Our world to build.</em></h1>
+    <p class="wc-reveal wc-delay-3">From powerful Discord communities to custom websites, applications and Minecraft experiences — bring your next big idea to life with WoodsClub.</p>
+    <div class="mp-actions wc-reveal wc-delay-4"><a class="mp-button primary wc-main-cta" href="{{url_for('main.register')}}">Start your journey <span>↗</span></a><a class="mp-button subtle" href="{{url_for('main.login')}}">Sign in</a></div>
+    <div class="wc-landing-proof wc-reveal wc-delay-4"><span><i></i> Built around your vision</span><span>✦ Digital development studio</span></div>
   </div>
-  <aside class="mp-hero-panel"><div class="mp-eyebrow">ONE PLACE. MANY POSSIBILITIES.</div><h2>Development that fits your vision.</h2><p class="mp-muted">Choose a service, describe your requirements and continue with our team through an official Discord ticket.</p><a class="mp-button" href="{{discord_invite|default('https://discord.gg/mXhtdxzkJ8')}}" target="_blank" rel="noopener">Join our Discord ↗</a></aside>
+  <div class="wc-landing-brand wc-reveal wc-delay-3">
+    <div class="wc-brand-ring wc-ring-a"></div><div class="wc-brand-ring wc-ring-b"></div>
+    <div class="wc-brand-core">
+      {% if wc_brand_logo %}<img src="{{wc_brand_logo}}" alt="WoodsClub logo">{% else %}<span class="wc-brand-fallback">W</span>{% endif %}
+    </div>
+    <div class="wc-brand-caption"><span>WOODsCLUB</span><small>BUILD · DEVELOP · CREATE</small></div>
+    <span class="wc-brand-spark wc-spark-a">✦</span><span class="wc-brand-spark wc-spark-b">✧</span>
+  </div>
+  <div class="wc-scroll-cue"><span></span> SCROLL TO EXPLORE</div>
 </section>
-<section><div class="mp-section-head"><div><div class="mp-eyebrow">WHAT WE BUILD</div><h2>Explore our services</h2></div><p class="mp-muted">Sign in to submit a project request.</p></div>
-<div class="mp-grid">
-<a class="mp-card" href="{{url_for('main.register')}}"><div class="mp-icon">WEB</div><h3>Website Development</h3><p>Business websites, portfolios, stores and custom dashboards.</p><span class="mp-card-link">Get started →</span></a>
-<a class="mp-card" href="{{url_for('main.register')}}"><div class="mp-icon">APP</div><h3>Application Development</h3><p>Android applications and custom digital products.</p><span class="mp-card-link">Get started →</span></a>
-<a class="mp-card" href="{{url_for('main.register')}}"><div class="mp-icon">BOT</div><h3>Discord Bot Development</h3><p>Custom bots, automation, integrations and community tools.</p><span class="mp-card-link">Get started →</span></a>
-<a class="mp-card" href="{{url_for('main.register')}}"><div class="mp-icon">MC</div><h3>Minecraft Servers</h3><p>Server configuration, optimization and launch assistance.</p><span class="mp-card-link">Get started →</span></a>
-<a class="mp-card" href="{{url_for('main.register')}}"><div class="mp-icon">PLG</div><h3>Minecraft Plugins</h3><p>Custom Paper plugins, gameplay systems and integrations.</p><span class="mp-card-link">Get started →</span></a>
-<a class="mp-card" href="{{url_for('main.register')}}"><div class="mp-icon">SET</div><h3>Minecraft Setups</h3><p>Complete server modes, configurations and ready-to-run setups.</p><span class="mp-card-link">Get started →</span></a>
-<a class="mp-card" href="{{url_for('main.register')}}"><div class="mp-icon">DEV</div><h3>Minecraft Development</h3><p>Custom mechanics, features and server-side development.</p><span class="mp-card-link">Get started →</span></a>
-<a class="mp-card" href="{{url_for('main.register')}}"><div class="mp-icon">DS</div><h3>Discord Server Development</h3><p>Community structure, roles, channels, security and automation.</p><span class="mp-card-link">Get started →</span></a>
-<a class="mp-card" href="{{url_for('main.register')}}"><div class="mp-icon">+</div><h3>Other Projects</h3><p>Have a different idea? Tell us about it and we'll discuss it.</p><span class="mp-card-link">Get started →</span></a>
-</div></section>
-<section><div class="mp-section-head"><div><div class="mp-eyebrow">WOODSCLUB BOT</div><h2>Already using our Discord bot?</h2></div></div><div class="mp-card"><h3>One website account, separate Discord connection.</h3><p>Register with your email and password. Connect Discord only when you want to manage servers through the WoodsClub bot dashboard.</p><a class="mp-button" href="{{url_for('main.register')}}">Create account →</a></div></section>
+<section class="wc-landing-services">
+  <div class="mp-section-head"><div><div class="mp-eyebrow">WHAT WE CREATE</div><h2>One studio. Endless possibilities.</h2></div><p class="mp-muted">Create an account to start your project.</p></div>
+  <div class="mp-grid">
+    <a class="mp-card" href="{{url_for('main.register')}}"><div class="mp-icon">WEB</div><h3>Website Development</h3><p>Business websites, portfolios, stores and custom dashboards.</p><span class="mp-card-link">Explore →</span></a>
+    <a class="mp-card" href="{{url_for('main.register')}}"><div class="mp-icon">APP</div><h3>Application Development</h3><p>Android applications and custom digital products.</p><span class="mp-card-link">Explore →</span></a>
+    <a class="mp-card" href="{{url_for('main.register')}}"><div class="mp-icon">BOT</div><h3>Discord Bot Development</h3><p>Custom bots, automation, integrations and community tools.</p><span class="mp-card-link">Explore →</span></a>
+    <a class="mp-card" href="{{url_for('main.register')}}"><div class="mp-icon">MC</div><h3>Minecraft Servers</h3><p>Server configuration, optimization and launch assistance.</p><span class="mp-card-link">Explore →</span></a>
+    <a class="mp-card" href="{{url_for('main.register')}}"><div class="mp-icon">PLG</div><h3>Minecraft Plugins</h3><p>Custom Paper plugins, gameplay systems and integrations.</p><span class="mp-card-link">Explore →</span></a>
+    <a class="mp-card" href="{{url_for('main.register')}}"><div class="mp-icon">DS</div><h3>Discord Server Development</h3><p>Community structure, roles, channels, security and automation.</p><span class="mp-card-link">Explore →</span></a>
+  </div>
+</section>
+<section class="wc-landing-bottom"><div><div class="mp-eyebrow">READY WHEN YOU ARE</div><h2>Let's build something remarkable.</h2><p>Register for your WoodsClub account and take the first step.</p></div><a class="mp-button primary" href="{{url_for('main.register')}}">Create your account ↗</a></section>
 {% endblock %}
