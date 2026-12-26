@@ -376,7 +376,7 @@ def discord_login():
         return "Discord OAuth is not configured. Add DISCORD_CLIENT_ID and DISCORD_CLIENT_SECRET to .env.", 503
     # A signed, time-limited state token avoids relying on browser cookies
     # surviving Discord's external-app / browser redirect on mobile.
-    serializer = URLSafeTimedSerializer(SESSION_SECRET, salt="woodsclub-discord-oauth")
+    serializer = URLSafeTimedSerializer(DISCORD_CLIENT_SECRET, salt="woodsclub-discord-oauth-v2")
     state = serializer.dumps({"nonce": secrets.token_urlsafe(32)})
     params = {
         "client_id": DISCORD_CLIENT_ID,
@@ -391,7 +391,7 @@ def discord_login():
 @bp.get("/auth/callback")
 def callback():
     returned_state = request.args.get("state", "")
-    serializer = URLSafeTimedSerializer(SESSION_SECRET, salt="woodsclub-discord-oauth")
+    serializer = URLSafeTimedSerializer(DISCORD_CLIENT_SECRET, salt="woodsclub-discord-oauth-v2")
     try:
         payload = serializer.loads(returned_state, max_age=600)
         if not isinstance(payload, dict) or not payload.get("nonce"):
