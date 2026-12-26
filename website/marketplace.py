@@ -16,7 +16,7 @@ from shared.config import (
 from database.core import SessionLocal
 from database.models import (
     EconomyAccount, User, WebsiteAccount, WebsiteDiscordLink,
-    WebsiteOrder, WebsiteOrderEvent,
+    WebsiteOrder, WebsiteOrderEvent, WebsiteService,
 )
 
 marketplace_bp = Blueprint("marketplace", __name__)
@@ -64,7 +64,23 @@ def _account():
 
 
 def _context(account=None, **extra):
-    return dict(account=account, csrf=csrf_token(), services=SERVICES, discord_invite=DISCORD_INVITE, **extra)
+    context = dict(
+        account=account, csrf=csrf_token(), services=SERVICES,
+        discord_invite=DISCORD_INVITE,
+        is_admin=_is_admin(account) if account else False,
+    )
+    context.update(extra)
+    return context
+
+
+def _ensure_services(db):
+    if db.query(WebsiteService).count() == 0:
+        for index, (slug, name, description, icon) in enumerate(SERVICES):
+            db.add(WebsiteService(
+                slug=slug, name=name, description=description,
+                icon=icon, enabled=True, sort_order=index,
+            ))
+        db.commit()
 
 
 def account_required(view):
@@ -180,11 +196,14 @@ def account_logout():
 @account_required
 def portal(account):
     with SessionLocal() as db:
+        _ensure_services(db)
         orders = db.query(WebsiteOrder).filter_by(account_id=account.id).order_by(WebsiteOrder.created_at.desc()).limit(6).all()
         link = db.query(WebsiteDiscordLink).filter_by(account_id=account.id).first()
+        service_rows = db.query(WebsiteService).filter_by(enabled=True).order_by(WebsiteService.sort_order.asc()).all()
+        visible_services = [(x.slug, x.name, x.description, x.icon) for x in service_rows]
     return render_template("marketplace_portal.html", **_context(
         account, orders=orders, order_statuses=ORDER_STATUSES, discord_link=link,
-        is_admin=_is_admin(account),
+        services=visible_services,
     ))
 
 
@@ -199,9 +218,12 @@ def my_orders(account):
 @marketplace_bp.route("/orders/new/<slug>", methods=["GET", "POST"])
 @account_required
 def create_order(account, slug):
-    service = SERVICE_MAP.get(slug)
-    if not service:
-        abort(404)
+    with SessionLocal() as db:
+        _ensure_services(db)
+        service_row = db.get(WebsiteService, slug)
+        if not service_row or not service_row.enabled:
+            abort(404)
+        service = (service_row.slug, service_row.name, service_row.description, service_row.icon)
     if request.method == "POST":
         if request.form.get("csrf") != csrf_token():
             abort(400)
@@ -377,7 +399,10 @@ def discord_connect_callback():
 @admin_required
 def marketplace_admin(account):
     with SessionLocal() as db:
+        _ensure_services(db)
         orders = db.query(WebsiteOrder).order_by(WebsiteOrder.created_at.desc()).limit(200).all()
+        accounts = db.query(WebsiteAccount).order_by(WebsiteAccount.created_at.desc()).limit(100).all()
+        services = db.query(WebsiteService).order_by(WebsiteService.sort_order.asc()).all()
         account_count = db.query(WebsiteAccount).count()
         pending_count = db.query(WebsiteOrder).filter(WebsiteOrder.status.in_([
             "awaiting_discord_ticket", "ticket_created", "discussion", "payment_pending"
@@ -385,6 +410,7 @@ def marketplace_admin(account):
     return render_template("marketplace_admin.html", **_context(
         account, orders=orders, order_statuses=ORDER_STATUSES,
         account_count=account_count, pending_count=pending_count,
+        accounts=accounts, service_rows=services,
     ))
 
 
@@ -409,4 +435,48 @@ def update_marketplace_order(account, order_id):
         ))
         db.commit()
     flash(f"Order {order_id} updated.", "success")
+    return redirect(url_for("marketplace.marketplace_admin"))
+
+
+
+@marketplace_bp.post("/admin/marketplace/users/<int:account_id>/toggle")
+@admin_required
+def toggle_marketplace_user(account, account_id):
+    if request.form.get("csrf") != csrf_token():
+        abort(400)
+    if int(account.id) == int(account_id):
+        flash("You cannot suspend your own administrator account.", "error")
+        return redirect(url_for("marketplace.marketplace_admin"))
+    with SessionLocal() as db:
+        target = db.get(WebsiteAccount, int(account_id))
+        if not target:
+            abort(404)
+        target.is_active = not bool(target.is_active)
+        db.commit()
+        state = "restored" if target.is_active else "suspended"
+    flash(f"Customer account #{account_id} {state}.", "success")
+    return redirect(url_for("marketplace.marketplace_admin"))
+
+
+@marketplace_bp.post("/admin/marketplace/services/<slug>")
+@admin_required
+def update_marketplace_service(account, slug):
+    if request.form.get("csrf") != csrf_token():
+        abort(400)
+    with SessionLocal() as db:
+        service = db.get(WebsiteService, slug)
+        if not service:
+            abort(404)
+        name = request.form.get("name", "").strip()
+        description = request.form.get("description", "").strip()
+        icon = request.form.get("icon", "").strip()
+        if not name or len(name) > 120:
+            flash("Service name is required and must be under 120 characters.", "error")
+            return redirect(url_for("marketplace.marketplace_admin"))
+        service.name = name
+        service.description = description[:500]
+        service.icon = (icon or "MORE")[:20]
+        service.enabled = request.form.get("enabled") == "on"
+        db.commit()
+    flash(f"{service.name} settings saved.", "success")
     return redirect(url_for("marketplace.marketplace_admin"))
