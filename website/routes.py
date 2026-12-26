@@ -717,12 +717,20 @@ def feature(gid, feature):
     if feature not in SECTION_FIELDS: abort(404)
     channels, ch_err = guild_channels(gid)
     roles, role_err = guild_roles(gid)
+
+    # Check request security and Premium status before opening the main
+    # configuration session. With a one-connection PostgreSQL pool, calling
+    # is_premium() from inside this session would deadlock waiting for a
+    # second connection held by the same request.
+    prem = False
+    if request.method == "POST":
+        if request.form.get("csrf") != csrf_token(): abort(400)
+        prem = is_premium(current_user()["id"])
+
     with SessionLocal() as db:
         c = db.get(ServerConfig, gid) or ServerConfig(guild_id=gid)
         sec = db.get(SecurityConfig, gid) or SecurityConfig(guild_id=gid)
         if request.method == "POST":
-            if request.form.get("csrf") != csrf_token(): abort(400)
-            prem = is_premium(current_user()["id"])
             if feature == "welcome":
                 c.welcome_enabled = "enabled" in request.form
                 c.welcome_channel = int(request.form["channel"]) if request.form.get("channel", "").isdigit() else c.welcome_channel
