@@ -229,10 +229,14 @@ def health():
 
 @bp.get("/auth/login")
 def login():
+    if session.get("website_account_id"):
+        return redirect(url_for("marketplace.portal"))
     return render_template("login.html", **base_context())
 
 @bp.get("/auth/register")
 def register():
+    if session.get("website_account_id"):
+        return redirect(url_for("marketplace.portal"))
     return render_template("register.html", **base_context())
 
 @bp.get("/auth/discord")
