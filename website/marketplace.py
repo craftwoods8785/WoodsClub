@@ -1,4 +1,6 @@
 from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+import json
 from functools import wraps
 import re
 import secrets
@@ -17,6 +19,7 @@ from database.core import SessionLocal
 from database.models import (
     EconomyAccount, User, WebsiteAccount, WebsiteDiscordLink,
     WebsiteOrder, WebsiteOrderEvent, WebsiteService, SiteSetting,
+    WebsitePackage, SeasonalSale,
 )
 
 marketplace_bp = Blueprint("marketplace", __name__)
@@ -65,13 +68,29 @@ def _account():
 
 def _context(account=None, **extra):
     with SessionLocal() as db:
-        invite_row = db.get(SiteSetting, "marketplace_discord_invite")
-        announcement_row = db.get(SiteSetting, "marketplace_announcement")
-        invite = invite_row.value if invite_row and invite_row.value else DISCORD_INVITE
-        announcement = announcement_row.value if announcement_row else ""
+        rows = db.query(SiteSetting).filter(SiteSetting.key.in_([
+            "marketplace_discord_invite", "marketplace_announcement",
+            "marketplace_logo_url", "marketplace_favicon_url",
+            "theme_bg", "theme_panel", "theme_accent", "theme_accent2",
+            "theme_text", "theme_muted", "theme_name",
+        ])).all()
+        settings = {row.key: row.value for row in rows}
+        invite = settings.get("marketplace_discord_invite") or DISCORD_INVITE
+        announcement = settings.get("marketplace_announcement", "")
     context = dict(
         account=account, csrf=csrf_token(), services=SERVICES,
         discord_invite=invite, announcement=announcement,
+        brand_logo=settings.get("marketplace_logo_url", ""),
+        brand_favicon=settings.get("marketplace_favicon_url", ""),
+        theme={
+            "bg": settings.get("theme_bg", "#07080d"),
+            "panel": settings.get("theme_panel", "#11131b"),
+            "accent": settings.get("theme_accent", "#d4af37"),
+            "accent2": settings.get("theme_accent2", "#f2d77a"),
+            "text": settings.get("theme_text", "#f4f3ef"),
+            "muted": settings.get("theme_muted", "#a3a5b1"),
+            "name": settings.get("theme_name", "Luxury Gold"),
+        },
         is_admin=_is_admin(account) if account else False,
     )
     context.update(extra)
@@ -86,6 +105,51 @@ def _ensure_services(db):
                 icon=icon, enabled=True, sort_order=index,
             ))
         db.commit()
+
+
+
+PACKAGE_STARTERS = {
+    "website-development": [("Landing Page", "Single-page responsive landing page", 299), ("Basic Website", "Compact multi-section website", 599), ("Business Website", "Business website with core pages", 999), ("Premium Website", "Polished multi-page website", 1499), ("Advanced / Custom", "Larger custom website scope", 2499)],
+    "app-development": [("Basic App", "Small Android application", 499), ("Standard App", "App with multiple screens", 999), ("Advanced App", "Advanced features and integrations", 1999)],
+    "discord-bot-development": [("Basic Bot", "Simple commands and responses", 199), ("Moderation Bot", "Moderation and server utilities", 399), ("Advanced Bot", "Advanced commands and integrations", 699), ("Custom Bot", "Custom bot functionality", 999), ("Large Custom Project", "Large multi-system bot", 1999)],
+    "minecraft-plugin": [("Small Plugin", "Focused lightweight plugin", 149), ("Basic Plugin", "Core custom plugin features", 299), ("Advanced Plugin", "Multiple mechanics and configuration", 599), ("Custom Plugin", "Custom plugin development", 999), ("Large Plugin", "Large or complex plugin", 1499)],
+    "minecraft-server": [("Basic Setup", "Essential server configuration", 199), ("Plugin Setup", "Install and configure plugins", 399), ("Custom Setup", "Custom server configuration", 699), ("Complete Setup", "Full server setup and polish", 999)],
+    "minecraft-setup": [("Basic Setup", "Essential setup and configuration", 199), ("Plugin Setup", "Install and configure plugins", 399), ("Custom Setup", "Custom mode and configuration", 699), ("Complete Setup", "Complete ready-to-run setup", 999)],
+    "minecraft-development": [("Small Feature", "One focused gameplay feature", 299), ("Advanced Feature", "More involved gameplay system", 699), ("Custom Development", "Custom mechanics and integrations", 999)],
+    "discord-server-development": [("Basic Setup", "Basic channels and roles", 99), ("Professional Setup", "Organized community structure", 249), ("Advanced Setup", "Advanced roles, automation and layout", 499)],
+}
+def _ensure_packages(db):
+    if db.query(WebsitePackage).count():
+        return
+    for slug, entries in PACKAGE_STARTERS.items():
+        for index, (name, description, price) in enumerate(entries):
+            db.add(WebsitePackage(service_slug=slug, name=name, description=description,
+                price=Decimal(str(price)), enabled=True, sort_order=index,
+                badge="Best Value" if name in {"Business Website", "Moderation Bot", "Advanced Plugin"} else ""))
+    db.commit()
+
+
+def _active_sale(db, slug, package_id):
+    now = datetime.now(timezone.utc)
+    matches = []
+    for sale in db.query(SeasonalSale).filter_by(enabled=True).all():
+        if sale.starts_at and sale.starts_at > now: continue
+        if sale.ends_at and sale.ends_at < now: continue
+        if sale.service_slugs and slug not in sale.service_slugs: continue
+        if sale.package_ids and int(package_id) not in [int(x) for x in sale.package_ids]: continue
+        matches.append(sale)
+    return max(matches, key=lambda x: (1 if x.discount_type == "percent" else 0, float(x.discount_value)), default=None)
+
+
+def _price_quote(db, slug, package):
+    sale = _active_sale(db, slug, package.id)
+    original = Decimal(str(package.price)).quantize(Decimal("0.01"))
+    discount = Decimal("0.00")
+    if sale:
+        amount = Decimal(str(sale.discount_value))
+        discount = original * amount / Decimal("100") if sale.discount_type == "percent" else amount
+        discount = min(original, max(Decimal("0.00"), discount)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    return {"original": original, "discount": discount, "final": original - discount, "sale": sale}
 
 
 def account_required(view):
@@ -202,13 +266,22 @@ def account_logout():
 def portal(account):
     with SessionLocal() as db:
         _ensure_services(db)
+        _ensure_packages(db)
         orders = db.query(WebsiteOrder).filter_by(account_id=account.id).order_by(WebsiteOrder.created_at.desc()).limit(6).all()
         link = db.query(WebsiteDiscordLink).filter_by(account_id=account.id).first()
         service_rows = db.query(WebsiteService).filter_by(enabled=True).order_by(WebsiteService.sort_order.asc()).all()
-        visible_services = [(x.slug, x.name, x.description, x.icon) for x in service_rows]
+        visible_services = []
+        for x in service_rows:
+            row = db.get(SiteSetting, "service_branding:" + x.slug)
+            try: brand = json.loads(row.value) if row and row.value else {}
+            except (TypeError, ValueError): brand = {}
+            visible_services.append((x.slug, x.name, x.description, x.icon, brand.get("logo_url", ""), brand.get("animation", "lift")))
+        now = datetime.now(timezone.utc)
+        active_sales = [sale for sale in db.query(SeasonalSale).filter_by(enabled=True).all()
+            if (not sale.starts_at or sale.starts_at <= now) and (not sale.ends_at or sale.ends_at >= now)]
     return render_template("marketplace_portal.html", **_context(
         account, orders=orders, order_statuses=ORDER_STATUSES, discord_link=link,
-        services=visible_services,
+        services=visible_services, active_sales=active_sales,
     ))
 
 
@@ -220,18 +293,36 @@ def my_orders(account):
     return render_template("marketplace_orders.html", **_context(account, orders=orders, order_statuses=ORDER_STATUSES))
 
 
+@marketplace_bp.get("/services/<slug>")
+@account_required
+def service_pricing(account, slug):
+    with SessionLocal() as db:
+        _ensure_services(db)
+        _ensure_packages(db)
+        service = db.get(WebsiteService, slug)
+        if not service or not service.enabled: abort(404)
+        packages = db.query(WebsitePackage).filter_by(service_slug=slug, enabled=True).order_by(WebsitePackage.sort_order.asc(), WebsitePackage.id.asc()).all()
+        quotes = {p.id: _price_quote(db, slug, p) for p in packages}
+    return render_template("marketplace_pricing.html", **_context(account, service=service, packages=packages, quotes=quotes))
+
+
 @marketplace_bp.route("/orders/new/<slug>", methods=["GET", "POST"])
 @account_required
 def create_order(account, slug):
+    package_id = request.values.get("package_id", type=int)
     with SessionLocal() as db:
         _ensure_services(db)
+        _ensure_packages(db)
         service_row = db.get(WebsiteService, slug)
-        if not service_row or not service_row.enabled:
-            abort(404)
+        if not service_row or not service_row.enabled: abort(404)
         service = (service_row.slug, service_row.name, service_row.description, service_row.icon)
+        package = db.get(WebsitePackage, package_id) if package_id else None
+        if package and (package.service_slug != slug or not package.enabled): abort(404)
+        if not package and slug != "other":
+            return redirect(url_for("marketplace.service_pricing", slug=slug))
+        quote = _price_quote(db, slug, package) if package else None
     if request.method == "POST":
-        if request.form.get("csrf") != csrf_token():
-            abort(400)
+        if request.form.get("csrf") != csrf_token(): abort(400)
         project_title = request.form.get("project_title", "").strip()[:160]
         platform = request.form.get("platform", "").strip()[:120]
         version = request.form.get("version", "").strip()[:80]
@@ -239,30 +330,24 @@ def create_order(account, slug):
         requirements = request.form.get("requirements", "").strip()[:8000]
         if not project_title or not requirements:
             flash("Project title and requirements are required.", "error")
-            return redirect(url_for("marketplace.create_order", slug=slug))
+            return redirect(url_for("marketplace.create_order", slug=slug, package_id=package_id))
         order_id = "WC-" + secrets.token_hex(4).upper()
-        payload = {
-            "project_title": project_title,
-            "platform": platform,
-            "version": version,
-            "budget": budget,
-            "requirements": requirements,
-        }
+        payload = {"project_title": project_title, "platform": platform, "version": version,
+                   "budget": budget, "requirements": requirements}
+        if package and quote:
+            payload["package"] = {"id": package.id, "name": package.name,
+                "original_price": str(quote["original"]), "discount_amount": str(quote["discount"]),
+                "final_price": str(quote["final"]), "currency": "INR",
+                "sale_name": quote["sale"].name if quote["sale"] else ""}
         with SessionLocal() as db:
-            db.add(WebsiteOrder(
-                id=order_id, account_id=account.id, service_slug=slug,
-                service_name=service[1], requirements=payload,
+            db.add(WebsiteOrder(id=order_id, account_id=account.id, service_slug=slug,
+                service_name=service[1], requirements=payload, status="awaiting_discord_ticket"))
+            db.add(WebsiteOrderEvent(order_id=order_id, actor_account_id=account.id,
                 status="awaiting_discord_ticket",
-            ))
-            db.add(WebsiteOrderEvent(
-                order_id=order_id, actor_account_id=account.id,
-                status="awaiting_discord_ticket",
-                note="Order submitted on the WoodsClub website.",
-            ))
+                note="Order submitted on WoodsClub. Package price was snapshotted at submission."))
             db.commit()
         return redirect(url_for("marketplace.order_detail", order_id=order_id))
-
-    return render_template("marketplace_order_form.html", **_context(account, service=service))
+    return render_template("marketplace_order_form.html", **_context(account, service=service, package=package, quote=quote))
 
 
 @marketplace_bp.get("/orders/<order_id>")
@@ -410,6 +495,14 @@ def marketplace_admin(account):
         orders = db.query(WebsiteOrder).order_by(WebsiteOrder.created_at.desc()).limit(200).all()
         accounts = db.query(WebsiteAccount).order_by(WebsiteAccount.created_at.desc()).limit(100).all()
         services = db.query(WebsiteService).order_by(WebsiteService.sort_order.asc()).all()
+        _ensure_packages(db)
+        packages = db.query(WebsitePackage).order_by(WebsitePackage.service_slug.asc(), WebsitePackage.sort_order.asc()).all()
+        sales = db.query(SeasonalSale).order_by(SeasonalSale.created_at.desc()).all()
+        branding = {}
+        for svc in services:
+            row = db.get(SiteSetting, "service_branding:" + svc.slug)
+            try: branding[svc.slug] = json.loads(row.value) if row and row.value else {}
+            except (TypeError, ValueError): branding[svc.slug] = {}
         invite_setting = db.get(SiteSetting, "marketplace_discord_invite")
         announcement_setting = db.get(SiteSetting, "marketplace_announcement")
         site_settings = {
@@ -424,6 +517,7 @@ def marketplace_admin(account):
         account, orders=orders, order_statuses=ORDER_STATUSES,
         account_count=account_count, pending_count=pending_count,
         accounts=accounts, service_rows=services, site_settings=site_settings,
+        packages=packages, sales=sales, service_branding=branding,
     ))
 
 
@@ -490,6 +584,12 @@ def update_marketplace_service(account, slug):
         service.description = description[:500]
         service.icon = (icon or "MORE")[:20]
         service.enabled = request.form.get("enabled") == "on"
+        brand = {"logo_url": request.form.get("logo_url", "").strip()[:500],
+                 "animation": request.form.get("animation", "lift").strip()[:20]}
+        brand_key = "service_branding:" + slug
+        brand_row = db.get(SiteSetting, brand_key)
+        if brand_row: brand_row.value = json.dumps(brand)
+        else: db.add(SiteSetting(key=brand_key, value=json.dumps(brand)))
         db.commit()
     flash(f"{service.name} settings saved.", "success")
     return redirect(url_for("marketplace.marketplace_admin"))
@@ -502,6 +602,20 @@ def update_marketplace_settings(account):
         abort(400)
     invite = request.form.get("discord_invite", "").strip()[:120]
     announcement = request.form.get("announcement", "").strip()[:120]
+    theme_values = {
+        "marketplace_logo_url": request.form.get("logo_url", "").strip()[:500],
+        "marketplace_favicon_url": request.form.get("favicon_url", "").strip()[:500],
+        "theme_name": request.form.get("theme_name", "Custom").strip()[:60],
+        "theme_bg": request.form.get("theme_bg", "#07080d").strip()[:7],
+        "theme_panel": request.form.get("theme_panel", "#11131b").strip()[:7],
+        "theme_accent": request.form.get("theme_accent", "#d4af37").strip()[:7],
+        "theme_accent2": request.form.get("theme_accent2", "#f2d77a").strip()[:7],
+        "theme_text": request.form.get("theme_text", "#f4f3ef").strip()[:7],
+        "theme_muted": request.form.get("theme_muted", "#a3a5b1").strip()[:7],
+    }
+    if any(not re.fullmatch(r"#[0-9a-fA-F]{6}", theme_values[k]) for k in ("theme_bg","theme_panel","theme_accent","theme_accent2","theme_text","theme_muted")):
+        flash("Theme colours must be valid six-digit hex values.", "error")
+        return redirect(url_for("marketplace.marketplace_admin"))
     if invite and not (invite.startswith("https://discord.gg/") or invite.startswith("https://discord.com/invite/")):
         flash("Enter a valid HTTPS Discord invite URL.", "error")
         return redirect(url_for("marketplace.marketplace_admin"))
@@ -515,6 +629,112 @@ def update_marketplace_settings(account):
                 row.value = value
             else:
                 db.add(SiteSetting(key=key, value=value))
+        for key, value in theme_values.items():
+            row = db.get(SiteSetting, key)
+            if row: row.value = value
+            else: db.add(SiteSetting(key=key, value=value))
         db.commit()
     flash("Marketplace website settings saved.", "success")
+    return redirect(url_for("marketplace.marketplace_admin"))
+
+@marketplace_bp.post("/admin/marketplace/packages")
+@admin_required
+def create_marketplace_package(account):
+    if request.form.get("csrf") != csrf_token(): abort(400)
+    slug = request.form.get("service_slug", "").strip()
+    name = request.form.get("name", "").strip()[:120]
+    try: price = Decimal(request.form.get("price", "0")).quantize(Decimal("0.01"))
+    except (InvalidOperation, ValueError): price = Decimal("-1")
+    if not name or price < 0 or price > Decimal("99999999"):
+        flash("Enter a package name and valid non-negative price.", "error")
+        return redirect(url_for("marketplace.marketplace_admin"))
+    with SessionLocal() as db:
+        if not db.get(WebsiteService, slug): abort(404)
+        db.add(WebsitePackage(service_slug=slug, name=name,
+            description=request.form.get("description", "").strip()[:1000], price=price,
+            badge=request.form.get("badge", "").strip()[:40],
+            enabled=request.form.get("enabled") == "on",
+            sort_order=request.form.get("sort_order", 0, type=int)))
+        db.commit()
+    flash("Package added.", "success")
+    return redirect(url_for("marketplace.marketplace_admin"))
+
+
+@marketplace_bp.post("/admin/marketplace/packages/<int:package_id>")
+@admin_required
+def update_marketplace_package(account, package_id):
+    if request.form.get("csrf") != csrf_token(): abort(400)
+    try: price = Decimal(request.form.get("price", "0")).quantize(Decimal("0.01"))
+    except (InvalidOperation, ValueError): price = Decimal("-1")
+    if price < 0 or price > Decimal("99999999"):
+        flash("Enter a valid non-negative package price.", "error")
+        return redirect(url_for("marketplace.marketplace_admin"))
+    with SessionLocal() as db:
+        p = db.get(WebsitePackage, package_id)
+        if not p: abort(404)
+        p.name = request.form.get("name", "").strip()[:120] or p.name
+        p.description = request.form.get("description", "").strip()[:1000]
+        p.price = price
+        p.badge = request.form.get("badge", "").strip()[:40]
+        p.enabled = request.form.get("enabled") == "on"
+        p.sort_order = request.form.get("sort_order", 0, type=int)
+        db.commit()
+    flash("Package updated.", "success")
+    return redirect(url_for("marketplace.marketplace_admin"))
+
+
+@marketplace_bp.post("/admin/marketplace/sales")
+@admin_required
+def create_seasonal_sale(account):
+    if request.form.get("csrf") != csrf_token(): abort(400)
+    name = request.form.get("name", "").strip()[:120]
+    kind = request.form.get("discount_type", "percent")
+    try: value = Decimal(request.form.get("discount_value", "0")).quantize(Decimal("0.01"))
+    except (InvalidOperation, ValueError): value = Decimal("-1")
+    if not name or kind not in {"percent","fixed"} or value <= 0 or (kind == "percent" and value > 100):
+        flash("Enter a valid sale name and discount. Percentage discounts cannot exceed 100%.", "error")
+        return redirect(url_for("marketplace.marketplace_admin"))
+    def parse_date(raw):
+        return datetime.fromisoformat(raw).replace(tzinfo=timezone.utc) if raw else None
+    try:
+        start, end = parse_date(request.form.get("starts_at","")), parse_date(request.form.get("ends_at",""))
+        if start and end and end <= start: raise ValueError()
+    except ValueError:
+        flash("Invalid campaign dates. End must be after start; entered dates use UTC.", "error")
+        return redirect(url_for("marketplace.marketplace_admin"))
+    with SessionLocal() as db:
+        db.add(SeasonalSale(name=name, description=request.form.get("description","").strip()[:500],
+            discount_type=kind, discount_value=value, starts_at=start, ends_at=end,
+            service_slugs=request.form.getlist("service_slugs"),
+            package_ids=[int(x) for x in request.form.getlist("package_ids") if x.isdigit()],
+            banner_text=request.form.get("banner_text","").strip()[:240],
+            enabled=request.form.get("enabled") == "on"))
+        db.commit()
+    flash("Seasonal campaign created.", "success")
+    return redirect(url_for("marketplace.marketplace_admin"))
+
+
+@marketplace_bp.post("/admin/marketplace/sales/<int:sale_id>/toggle")
+@admin_required
+def toggle_seasonal_sale(account, sale_id):
+    if request.form.get("csrf") != csrf_token(): abort(400)
+    with SessionLocal() as db:
+        sale = db.get(SeasonalSale, sale_id)
+        if not sale: abort(404)
+        sale.enabled = not sale.enabled
+        db.commit()
+    flash("Campaign status updated.", "success")
+    return redirect(url_for("marketplace.marketplace_admin"))
+
+
+@marketplace_bp.post("/admin/marketplace/sales/<int:sale_id>/delete")
+@admin_required
+def delete_seasonal_sale(account, sale_id):
+    if request.form.get("csrf") != csrf_token(): abort(400)
+    with SessionLocal() as db:
+        sale = db.get(SeasonalSale, sale_id)
+        if not sale: abort(404)
+        db.delete(sale)
+        db.commit()
+    flash("Campaign deleted.", "success")
     return redirect(url_for("marketplace.marketplace_admin"))
