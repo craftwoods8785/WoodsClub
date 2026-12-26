@@ -23,13 +23,13 @@ The signed-in portal includes:
 - Discord server development
 - Other custom projects
 
-Customers submit project requirements on the website and receive a unique order reference. Pricing, payment and support continue in the official Discord ticket system. The website does not process payments.
+Customers submit project requirements on the website and receive a unique order reference. They connect Discord to their WoodsClub account, join the official Discord, open a support ticket and post the reference. The bot verifies the linked account and attaches the order to that active ticket. Pricing, payment and support continue in Discord. The website does not process payments.
 
 ## Admin dashboard
 
 The private marketplace admin dashboard is available at `/admin/marketplace`. Access is restricted to the website account linked to the configured Discord `OWNER_ID`.
 
-The initial admin workflow includes order review and status updates. Orders and status events are stored in PostgreSQL.
+The owner dashboard includes customer account suspension/restoration, service catalogue editing and enable/disable controls, global Discord invite and announcement settings, order review and status updates. Orders and status events are stored in PostgreSQL.
 
 ## Existing Discord bot and Premium
 
@@ -60,6 +60,8 @@ Connect this repository to Vercel and configure these environment variables:
 - `DISCORD_CLIENT_ID` and `DISCORD_CLIENT_SECRET`
 - `DISCORD_LINK_REDIRECT_URI`: `WEB_URL/account/discord/callback`
 - `OWNER_ID`: WoodsClub owner Discord user ID
+- `WEBSITE_SUPPORT_GUILD_ID`: optional official support server ID used to restrict automatic order-ticket linking
+- `FLASK_SECURE_COOKIE=1`: enable secure session cookies on HTTPS
 - `DISCORD_TOKEN`: bot token only where the server-side bot integration requires it
 
 Register the Discord OAuth callback URL in the Discord Developer Portal. Keep secrets in Vercel Environment Variables and the VPS environment; never commit them to Git.
