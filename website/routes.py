@@ -346,6 +346,10 @@ def callback():
             ))
         db.commit()
     ensure_account(uid)
+    # Return to the protected page that initiated Discord OAuth, if any.
+    next_url = session.pop("oauth_next", None)
+    if isinstance(next_url, str) and next_url.startswith("/") and not next_url.startswith("//"):
+        return redirect(next_url)
     return redirect(url_for("main.dashboard"))
 
 
@@ -1339,8 +1343,12 @@ def manage(gid,feature):
 
 @bp.get("/admin")
 def admin():
-    r=require_login()
-    if r:return r
+    # Admin access requires the Discord owner identity, not just a marketplace
+    # email/password session. Send unauthenticated visitors directly through
+    # Discord OAuth and restore /admin after the callback.
+    if not logged_in():
+        session["oauth_next"] = url_for("main.admin")
+        return redirect(url_for("main.discord_login"))
     if int(current_user()["id"]) != OWNER_ID: abort(403)
     with SessionLocal() as db:
         users=db.query(User).count(); premium=db.query(PremiumUser).count(); accounts=db.query(EconomyAccount).count(); items=db.query(ShopItem).order_by(ShopItem.name).all(); balance=sum(x.balance for x in db.query(EconomyAccount).all())
