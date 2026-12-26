@@ -133,3 +133,7 @@ body{overscroll-behavior-x:none}
  .mp-table th,.mp-table td{padding:7px 4px}
  .mp-footer{overflow-wrap:anywhere}
 }
+
+@media(max-width:900px){
+ .mp-links{overflow:visible;white-space:normal;flex-wrap:wrap}
+}
