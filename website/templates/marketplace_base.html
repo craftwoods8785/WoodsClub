@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#07080d"><meta name="description" content="WoodsClub digital development services and Discord community platform.">
+<title>{% block title %}WoodsClub{% endblock %}</title>
+<link rel="icon" href="{{url_for('static',filename='img/woodsclub-logo.jpg')}}">
+<link rel="stylesheet" href="{{url_for('static',filename='css/marketplace.css',v='20261226-1')}}">
+</head>
+<body>
+<header class="mp-nav">
+<a class="mp-brand" href="{{url_for('main.home')}}"><img src="{{url_for('static',filename='img/woodsclub-logo.jpg')}}" alt="WoodsClub"><span>WOODsCLUB<small>BUILD • DEVELOP • CREATE</small></span></a>
+<nav class="mp-links">
+{% if account %}
+<a href="{{url_for('marketplace.portal')}}">Home</a><a href="{{url_for('marketplace.my_orders')}}">My Orders</a><a href="{{url_for('marketplace.bot_dashboard')}}">WoodsClub Bot</a>
+{% if is_admin|default(false) %}<a href="{{url_for('marketplace.marketplace_admin')}}">Admin</a>{% endif %}
+<span>{{account.username}}</span><a class="mp-pill" href="{{url_for('marketplace.account_logout')}}">Logout</a>
+{% else %}
+<a href="https://discord.gg/mXhtdxzkJ8" target="_blank" rel="noopener">Discord</a><a href="{{url_for('main.login')}}">Login</a><a class="mp-pill" href="{{url_for('main.register')}}">Create Account</a>
+{% endif %}
+</nav>
+</header>
+{% with messages=get_flashed_messages(with_categories=true) %}{% if messages %}<div class="mp-main mp-flashes">{% for category,message in messages %}<div class="mp-flash {{category}}">{{message}}</div>{% endfor %}</div>{% endif %}{% endwith %}
+<main class="mp-main">{% block content %}{% endblock %}</main>
+<footer class="mp-footer"><div><strong>WoodsClub</strong><br>© 2026 • Made by Himanshu</div><nav><a href="/privacy">Privacy Policy</a><a href="/terms">Terms of Service</a><a href="https://discord.gg/mXhtdxzkJ8" target="_blank" rel="noopener">Official Discord ↗</a></nav></footer>
+</body></html>
