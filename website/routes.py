@@ -850,7 +850,10 @@ def feature(gid, feature):
                     flash(native_error or "Discord AutoMod could not be updated.", "error")
                 else:
                     flash("Discord native AutoMod rules were updated successfully.", "success")
-                    c.automod_enabled = "enabled" in request.form
+                    automod_rules, automod_error = bot_request(f"/guilds/{gid}/auto-moderation/rules")
+                    if not isinstance(automod_rules, list):
+                        automod_rules = []
+                    c.automod_enabled = bool(automod_rules)
                     c.anti_spam = "native_spam" in request.form
                     c.anti_links = "native_links" in request.form
             elif feature == "security":
