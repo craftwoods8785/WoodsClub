@@ -1,14 +1,9 @@
-/* WoodsClub seasonal snow overlay — visual-only, lightweight, and accessible. */
-#wc-snow-layer {
-  position: fixed;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-  z-index: 9990;
-  overflow: hidden;
-  opacity: .72;
-}
-@media (prefers-reduced-motion: reduce) {
-  #wc-snow-layer { display: none; }
-}
+/* Lightweight seasonal particle layer shared by both WoodsClub site surfaces. */
+#wc-season-layer{position:fixed;inset:0;z-index:9988;overflow:hidden;pointer-events:none;contain:strict;opacity:.82}
+.wc-season-particle{position:absolute;top:-9vh;left:var(--x);font-size:var(--size);line-height:1;opacity:var(--opacity);will-change:transform;animation:wc-season-fall var(--duration) linear var(--delay) infinite;filter:drop-shadow(0 1px 3px rgba(255,255,255,.16))}
+.wc-season-particle[data-kind="petal"]{filter:drop-shadow(0 1px 5px rgba(244,167,187,.28))}
+.wc-season-particle[data-kind="leaf"]{filter:drop-shadow(0 1px 4px rgba(198,93,50,.25))}
+.wc-season-particle[data-kind="sun"]{width:var(--size);height:var(--size);border-radius:50%;background:radial-gradient(circle,#fff8c9 0%,rgba(255,209,102,.7) 35%,rgba(255,140,105,0) 75%);box-shadow:0 0 18px rgba(255,209,102,.55)}
+@keyframes wc-season-fall{0%{transform:translate3d(0,-10vh,0) rotate(0deg)}25%{transform:translate3d(var(--drift),25vh,0) rotate(100deg)}50%{transform:translate3d(calc(var(--drift)*-.55),52vh,0) rotate(210deg)}75%{transform:translate3d(var(--drift),78vh,0) rotate(290deg)}100%{transform:translate3d(0,112vh,0) rotate(360deg)}}
+@media(max-width:700px){#wc-season-layer{opacity:.62}}
+@media(prefers-reduced-motion:reduce){#wc-season-layer{display:none!important}}
