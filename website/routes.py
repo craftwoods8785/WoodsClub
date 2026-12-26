@@ -3,6 +3,7 @@ from datetime import datetime, timezone, timedelta
 from urllib.parse import urlencode
 import secrets
 import logging
+import hashlib
 import time
 import re
 import requests
@@ -378,6 +379,9 @@ def discord_login():
     # surviving Discord's external-app / browser redirect on mobile.
     serializer = URLSafeTimedSerializer(DISCORD_CLIENT_SECRET, salt="woodsclub-discord-oauth-v2")
     state = serializer.dumps({"nonce": secrets.token_urlsafe(32)})
+    key_fp = hashlib.sha256(DISCORD_CLIENT_SECRET.encode("utf-8")).hexdigest()[:12]
+    log.info("Discord OAuth state issued: deployment=%s key_fp=%s state_len=%s",
+             os.getenv("VERCEL_GIT_COMMIT_SHA", "unknown"), key_fp, len(state))
     params = {
         "client_id": DISCORD_CLIENT_ID,
         "redirect_uri": DISCORD_REDIRECT_URI,
@@ -392,12 +396,21 @@ def discord_login():
 def callback():
     returned_state = request.args.get("state", "")
     serializer = URLSafeTimedSerializer(DISCORD_CLIENT_SECRET, salt="woodsclub-discord-oauth-v2")
+    key_fp = hashlib.sha256(DISCORD_CLIENT_SECRET.encode("utf-8")).hexdigest()[:12]
+    log.info("Discord OAuth callback received: deployment=%s key_fp=%s state_present=%s state_len=%s",
+             os.getenv("VERCEL_GIT_COMMIT_SHA", "unknown"), key_fp, bool(returned_state), len(returned_state))
     try:
         payload = serializer.loads(returned_state, max_age=600)
         if not isinstance(payload, dict) or not payload.get("nonce"):
             raise BadSignature("Invalid OAuth state payload")
-    except (BadSignature, SignatureExpired):
-        abort(400, "Invalid or expired OAuth state. Please restart Discord login.")
+    except SignatureExpired:
+        log.warning("Discord OAuth state expired: deployment=%s key_fp=%s",
+                    os.getenv("VERCEL_GIT_COMMIT_SHA", "unknown"), key_fp)
+        abort(400, "Discord login expired. Please start a new login.")
+    except BadSignature:
+        log.warning("Discord OAuth state signature mismatch: deployment=%s key_fp=%s state_len=%s",
+                    os.getenv("VERCEL_GIT_COMMIT_SHA", "unknown"), key_fp, len(returned_state))
+        abort(400, "OAuth state verification failed. Please restart Discord login.")
     session.pop("oauth_state", None)
     code = request.args.get("code")
     if not code: abort(400, "Missing OAuth code")
