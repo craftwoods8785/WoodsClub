@@ -1,0 +1,12 @@
+{% extends 'marketplace_base.html' %}
+{% block title %}{{service[1]}} — WoodsClub Order{% endblock %}
+{% block content %}
+<div class="mp-section-head"><div><div class="mp-eyebrow">NEW PROJECT REQUEST</div><h2>{{service[1]}}</h2><p class="mp-muted">{{service[2]}}</p></div></div>
+<div class="mp-form-card"><form class="mp-form" method="post"><input type="hidden" name="csrf" value="{{csrf}}">
+<label>Project title<input name="project_title" maxlength="160" required placeholder="Give your project a name"></label>
+<div class="mp-two"><label>Platform / software<input name="platform" maxlength="120" placeholder="e.g. Paper, Android, Flask, Discord"></label><label>Version (if applicable)<input name="version" maxlength="80" placeholder="e.g. Minecraft 1.21.11"></label></div>
+<label>Estimated budget (optional)<input name="budget" maxlength="80" placeholder="Your approximate budget"></label>
+<label>Project requirements<textarea name="requirements" maxlength="8000" required placeholder="Describe the features, design, functionality and anything else we should know."></textarea></label>
+<p class="mp-muted">No payment is collected on this website. Pricing, payment and delivery will be discussed in your Discord support ticket.</p>
+<button class="mp-button primary" type="submit">Submit Request →</button></form></div>
+{% endblock %}
