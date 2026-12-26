@@ -9,6 +9,7 @@ from .routes import bp
 from .api import api
 from .mobile_api import mobile_api
 from .assistant import assistant_bp
+from .marketplace import marketplace_bp
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +34,7 @@ def create_app():
     app.register_blueprint(api)
     app.register_blueprint(mobile_api)
     app.register_blueprint(assistant_bp)
+    app.register_blueprint(marketplace_bp)
 
     # Initialize/migrate the database on startup by default. This is important
     # for fresh Neon databases, where the tables do not exist yet. Operators can
