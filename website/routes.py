@@ -1153,11 +1153,12 @@ def feature(gid, feature):
 
             elif feature == "general": c.public_page="public_page" in request.form
             db.add(c); db.add(sec); db.commit()
-            audit(gid,current_user()["id"],f"server.{feature}.update","Website configuration")
             flash("Saved to WoodsClub.","success")
         data={"custom_data":c.custom_data or {}}
         ai_config = db.get(AIConfig, gid) if feature == "ai" else None
         friday_ai = (c.custom_data or {}).get("friday_ai", {}) if feature == "ai" else {}
+    if request.method == "POST":
+        audit(gid, current_user()["id"], f"server.{feature}.update", "Website configuration")
     return render_template("feature.html", **base_context(guild=g, feature=feature, title=SECTION_FIELDS[feature], config=c, security=sec, channels=channels, roles=roles, channel_error=ch_err, role_error=role_err, data=data, ai_config=ai_config, friday_ai=friday_ai, premium_user=is_premium(current_user()["id"])))
 
 
@@ -1223,13 +1224,16 @@ def manage(gid,feature):
     if feature not in allowed: abort(404)
     claim_channels, claim_channel_error = guild_channels(gid) if feature == "giveaways" else ([], None)
     claim_roles, claim_role_error = guild_roles(gid) if feature == "giveaways" else ([], None)
+    # Resolve Premium before opening the management session. The PostgreSQL
+    # pool is intentionally limited to one connection per serverless instance.
+    manage_premium = is_premium(current_user()["id"]) if request.method == "POST" and feature in {"custom-commands", "giveaways"} else False
     with SessionLocal() as db:
         if request.method=="POST":
             if request.form.get("csrf") != csrf_token(): abort(400)
             if feature=="custom-commands":
                 # Custom Commands are Premium-only. Ownership is stored on each
                 # command so expiry can disable only this user's commands.
-                if not is_premium(current_user()["id"]):
+                if not manage_premium:
                     flash("Custom Commands are a Premium-only feature.", "error")
                     return redirect(url_for("main.manage", gid=gid, feature=feature))
 
@@ -1272,7 +1276,7 @@ def manage(gid,feature):
                 selected_roles = [int(x) for x in request.form.getlist("claim_support_roles") if x in valid_role_ids and int(x) != int(gid)]
                 claim_cfg["support_roles"] = selected_roles[:10]
 
-                claim_custom_allowed = is_premium(current_user()["id"]) or bool(g.get("owner")) or int(current_user()["id"]) == OWNER_ID
+                claim_custom_allowed = manage_premium or bool(g.get("owner")) or int(current_user()["id"]) == OWNER_ID
                 if claim_custom_allowed:
                     claim_cfg["owner_bypass"] = bool(g.get("owner")) or int(current_user()["id"]) == OWNER_ID
                     claim_cfg["title"] = (request.form.get("claim_title", claim_cfg.get("title", "Giveaway Reward Claim")) or "Giveaway Reward Claim").strip()[:256]
@@ -1288,7 +1292,7 @@ def manage(gid,feature):
                     if not channel_id:
                         flash("Select a claim channel before publishing the panel.", "error")
                     else:
-                        title = claim_cfg.get("title") if (is_premium(current_user()["id"]) or bool(g.get("owner")) or int(current_user()["id"]) == OWNER_ID) else "Giveaway Reward Claims"
+                        title = claim_cfg.get("title") if (manage_premium or bool(g.get("owner")) or int(current_user()["id"]) == OWNER_ID) else "Giveaway Reward Claims"
                         description = claim_cfg.get("message") if (is_premium(current_user()["id"]) or bool(g.get("owner")) or int(current_user()["id"]) == OWNER_ID) else "Won a recent WoodsClub giveaway? Click below to open a private reward claim ticket."
                         button_label = claim_cfg.get("button_label") if (is_premium(current_user()["id"]) or bool(g.get("owner")) or int(current_user()["id"]) == OWNER_ID) else "Claim Giveaway Reward"
                         payload = {
@@ -1322,7 +1326,7 @@ def manage(gid,feature):
                     flash("Giveaway claim settings saved.", "success")
             elif feature=="roles":
                 pass
-            db.commit(); audit(gid,current_user()["id"],f"manage.{feature}","Website action")
+            db.commit()
         if feature=="custom-commands": data=db.query(CustomCommand).filter_by(guild_id=gid).order_by(CustomCommand.trigger).all()
         elif feature=="suggestions": data=db.query(Suggestion).filter_by(guild_id=gid).order_by(Suggestion.created_at.desc()).limit(100).all()
         elif feature=="tickets": data=db.query(Ticket).filter_by(guild_id=gid).order_by(Ticket.created_at.desc()).limit(100).all()
@@ -1335,6 +1339,8 @@ def manage(gid,feature):
         elif feature=="audit": data=db.query(AuditLog).filter_by(guild_id=gid).order_by(AuditLog.created_at.desc()).limit(100).all()
         elif feature=="roles": data,_=guild_roles(gid)
         else: data=db.query(Event if feature=="events" else Birthday if feature=="birthdays" else Giveaway).filter_by(guild_id=gid).order_by(getattr(Event if feature=="events" else Birthday if feature=="birthdays" else Giveaway,"id",None).desc() if feature not in ("birthdays",) else Birthday.user_id.desc()).limit(100).all()
+    if request.method == "POST":
+        audit(gid, current_user()["id"], f"manage.{feature}", "Website action")
     extra = {}
     if feature == "giveaways":
         extra = dict(
