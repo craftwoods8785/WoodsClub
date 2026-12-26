@@ -4,12 +4,12 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#07080d"><meta name="description" content="WoodsClub digital development services and Discord community platform.">
 <title>{% block title %}WoodsClub{% endblock %}</title>
-<link rel="icon" href="{{url_for('static',filename='img/woodsclub-logo.jpg')}}">
-<link rel="stylesheet" href="{{url_for('static',filename='css/marketplace.css',v='20261226-1')}}">
+<link rel="icon" href="/favicon.ico">
+<link rel="stylesheet" href="/css/marketplace.css?v=20261226-2">
 </head>
 <body>
 <header class="mp-nav">
-<a class="mp-brand" href="{{url_for('main.home')}}"><img src="{{url_for('static',filename='img/woodsclub-logo.jpg')}}" alt="WoodsClub"><span>WOODsCLUB<small>BUILD • DEVELOP • CREATE</small></span></a>
+<a class="mp-brand" href="{{url_for('main.home')}}"><span class="mp-brand-mark">W</span><span>WOODsCLUB<small>BUILD • DEVELOP • CREATE</small></span></a>
 <nav class="mp-links">
 {% if account %}
 <a href="{{url_for('marketplace.portal')}}">Home</a><a href="{{url_for('marketplace.my_orders')}}">My Orders</a><a href="{{url_for('marketplace.bot_dashboard')}}">WoodsClub Bot</a>
