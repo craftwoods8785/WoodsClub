@@ -200,6 +200,9 @@ def sync_native_automod(gid, form):
             "exempt_roles": [], "exempt_channels": [],
         }
 
+    if "disable_all" in form:
+        desired.clear()
+
     for name, payload in desired.items():
         old = managed.pop(name, None)
         if old:
