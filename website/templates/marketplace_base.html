@@ -2,14 +2,15 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#07080d"><meta name="description" content="WoodsClub digital development services and Discord community platform.">
+<meta name="theme-color" content="{{theme.bg|default('#07080d')}}"><meta name="description" content="WoodsClub digital development services and Discord community platform.">
+{% if brand_favicon %}<link rel="icon" href="{{brand_favicon}}">{% endif %}
 <title>{% block title %}WoodsClub{% endblock %}</title>
-
-<link rel="stylesheet" href="/css/marketplace.css?v=20261226-2">
+<style>:root{--wc-bg:{{theme.bg}};--wc-panel:{{theme.panel}};--wc-gold:{{theme.accent}};--wc-gold2:{{theme.accent2}};--wc-text:{{theme.text}};--wc-muted:{{theme.muted}}}</style>
+<link rel="stylesheet" href="/css/marketplace.css?v=20261226-3">
 </head>
 <body>
 <header class="mp-nav">
-<a class="mp-brand" href="{{url_for('main.home')}}"><span class="mp-brand-mark">W</span><span>WOODsCLUB<small>BUILD • DEVELOP • CREATE</small></span></a>
+<a class="mp-brand" href="{{url_for('main.home')}}">{% if brand_logo %}<img src="{{brand_logo}}" alt="WoodsClub logo">{% else %}<span class="mp-brand-mark">W</span>{% endif %}<span>WOODsCLUB<small>BUILD • DEVELOP • CREATE</small></span></a>
 <nav class="mp-links">
 {% if account %}
 <a href="{{url_for('marketplace.portal')}}">Home</a><a href="{{url_for('marketplace.my_orders')}}">My Orders</a><a href="{{url_for('marketplace.bot_dashboard')}}">WoodsClub Bot</a>
@@ -18,8 +19,7 @@
 {% else %}
 <a href="{{discord_invite|default('https://discord.gg/mXhtdxzkJ8')}}" target="_blank" rel="noopener">Discord</a><a href="{{url_for('main.login')}}">Login</a><a class="mp-pill" href="{{url_for('main.register')}}">Create Account</a>
 {% endif %}
-</nav>
-</header>
+</nav></header>
 {% if announcement %}<div class="mp-main"><div class="mp-flash">{{announcement}}</div></div>{% endif %}
 {% with messages=get_flashed_messages(with_categories=true) %}{% if messages %}<div class="mp-main mp-flashes">{% for category,message in messages %}<div class="mp-flash {{category}}">{{message}}</div>{% endfor %}</div>{% endif %}{% endwith %}
 <main class="mp-main">{% block content %}{% endblock %}</main>
