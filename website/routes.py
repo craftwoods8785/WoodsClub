@@ -47,7 +47,22 @@ def csrf_token():
     return session["csrf"]
 
 
-def current_user(): return session.get("discord_user")
+def current_user():
+    user = session.get("discord_user")
+    if not user:
+        return None
+    # Discord guild lists can exceed the browser's cookie limit. Keep only
+    # identity data in the signed session and load guilds from PostgreSQL.
+    if "guilds" not in user:
+        user = dict(user)
+        try:
+            with SessionLocal() as db:
+                link = db.get(WebsiteDiscordLink, int(user["id"]))
+                user["guilds"] = (link.guilds or []) if link else []
+        except Exception:
+            log.exception("Could not load linked Discord guilds")
+            user["guilds"] = []
+    return user
 
 def logged_in(): return current_user() is not None
 
@@ -302,7 +317,7 @@ def callback():
     user, guilds = me.json(), gs.json()
     uid = int(user["id"]); username = user["username"]; display_name = user.get("global_name") or username
     profile_fetched_at = datetime.now(timezone.utc)
-    session["discord_user"] = {"id": uid, "username": display_name, "avatar": user.get("avatar"), "guilds": guilds}
+    session["discord_user"] = {"id": uid, "username": display_name, "avatar": user.get("avatar")}
     with SessionLocal() as db:
         row = db.get(User, uid)
         if row:
