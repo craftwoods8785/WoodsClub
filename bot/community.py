@@ -100,7 +100,7 @@ class CountingCog(commands.Cog):
 
     @counting.command(name="status", description="Show the counting channel and current number")
     async def counting_status(self, interaction: discord.Interaction):
-        cfg = await asyncio.to_thread(_counting_config, interaction.guild_id)
+        cfg = await self._get_config(interaction.guild_id, refresh=True)
         if not cfg.get("enabled"):
             return await interaction.response.send_message("Counting is not configured in this server.", ephemeral=True)
         channel = interaction.guild.get_channel(int(cfg.get("channel_id") or 0))
@@ -113,9 +113,9 @@ class CountingCog(commands.Cog):
     @counting.command(name="disable", description="Disable the counting channel")
     @app_commands.checks.has_guild_permissions(manage_guild=True)
     async def counting_disable(self, interaction: discord.Interaction):
-        cfg = await asyncio.to_thread(_counting_config, interaction.guild_id)
+        cfg = await self._get_config(interaction.guild_id, refresh=True)
         cfg["enabled"] = False
-        await asyncio.to_thread(_save_counting_config, interaction.guild_id, cfg)
+        await self._set_config(interaction.guild_id, cfg)
         await interaction.response.send_message("✅ Counting has been disabled.", ephemeral=True)
 
     @commands.Cog.listener()
