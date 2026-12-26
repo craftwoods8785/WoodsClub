@@ -5,6 +5,7 @@ from flask import Blueprint, jsonify, request, session
 
 from database.core import SessionLocal
 from database.models import EconomyAccount, PlayerProgress, PremiumUser, User
+from shared.config import WEB_URL
 from .routes import manageable, guild_live
 
 api = Blueprint("api", __name__, url_prefix="/api")
@@ -152,6 +153,6 @@ def leaderboard():
 def status():
     return jsonify(
         status="online",
-        website="https://woodsclub-ugtl.onrender.com",
+        website=WEB_URL,
         discord="https://discord.gg/mXhtdxzkJ8",
     )

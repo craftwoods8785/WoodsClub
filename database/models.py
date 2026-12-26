@@ -598,3 +598,64 @@ class GiveawayClaim(Base):
     rewarded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     rewarded_by: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     __table_args__ = (UniqueConstraint("giveaway_id", "user_id", name="uq_giveaway_claim_winner"),)
+
+
+class WebsiteAccount(Base):
+    """Email/password identity for the WoodsClub services marketplace."""
+    __tablename__ = "website_accounts"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    username: Mapped[str] = mapped_column(String(32), unique=True, index=True)
+    first_name: Mapped[str] = mapped_column(String(80))
+    last_name: Mapped[str] = mapped_column(String(80))
+    email: Mapped[str] = mapped_column(String(254), unique=True, index=True)
+    password_hash: Mapped[str] = mapped_column(String(255))
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class WebsiteDiscordLink(Base):
+    """One Discord identity linked to one WoodsClub website account."""
+    __tablename__ = "website_discord_links"
+    discord_user_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    account_id: Mapped[int] = mapped_column(ForeignKey("website_accounts.id"), unique=True, index=True)
+    discord_username: Mapped[str] = mapped_column(String(120))
+    display_name: Mapped[str] = mapped_column(String(120))
+    avatar: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    guilds: Mapped[list] = mapped_column(JSON, default=list)
+    linked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class WebsiteOrder(Base):
+    """A website-created service request that is completed through Discord support."""
+    __tablename__ = "website_orders"
+    id: Mapped[str] = mapped_column(String(24), primary_key=True)
+    account_id: Mapped[int] = mapped_column(ForeignKey("website_accounts.id"), index=True)
+    service_slug: Mapped[str] = mapped_column(String(60), index=True)
+    service_name: Mapped[str] = mapped_column(String(120))
+    requirements: Mapped[dict] = mapped_column(JSON, default=dict)
+    status: Mapped[str] = mapped_column(String(40), default="awaiting_discord_ticket", index=True)
+    discord_ticket_channel_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
+
+
+class WebsiteOrderEvent(Base):
+    """Auditable order status changes made by the customer or WoodsClub staff."""
+    __tablename__ = "website_order_events"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    order_id: Mapped[str] = mapped_column(ForeignKey("website_orders.id"), index=True)
+    actor_account_id: Mapped[int | None] = mapped_column(ForeignKey("website_accounts.id"), nullable=True)
+    status: Mapped[str] = mapped_column(String(40))
+    note: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class WebsiteService(Base):
+    """Owner-managed service catalogue for the WoodsClub marketplace."""
+    __tablename__ = "website_services"
+    slug: Mapped[str] = mapped_column(String(60), primary_key=True)
+    name: Mapped[str] = mapped_column(String(120))
+    description: Mapped[str] = mapped_column(String(500), default="")
+    icon: Mapped[str] = mapped_column(String(20), default="MORE")
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)

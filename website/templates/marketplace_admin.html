@@ -1,0 +1,32 @@
+{% extends 'marketplace_base.html' %}
+{% block title %}Marketplace Admin — WoodsClub{% endblock %}
+{% block content %}
+<div class="mp-section-head"><div><div class="mp-eyebrow">PRIVATE ADMINISTRATION</div><h2>Marketplace Control</h2><p class="mp-muted">Manage customer accounts, services and requests. Pricing and payments remain in Discord.</p></div><span class="mp-status">OWNER ACCESS</span></div>
+<div class="mp-stat-grid"><div class="mp-card mp-stat"><span class="mp-muted">CUSTOMER ACCOUNTS</span><strong>{{account_count}}</strong></div><div class="mp-card mp-stat"><span class="mp-muted">OPEN / ACTIVE REQUESTS</span><strong>{{pending_count}}</strong></div><div class="mp-card mp-stat"><span class="mp-muted">ORDERS SHOWN</span><strong>{{orders|length}}</strong></div></div>
+<div class="mp-section-head"><div><div class="mp-eyebrow">WEBSITE SETTINGS</div><h2>Global configuration</h2></div></div>
+<section class="mp-card"><form method="post" action="{{url_for('marketplace.update_marketplace_settings')}}" class="mp-form"><input type="hidden" name="csrf" value="{{csrf}}"><label>Official Discord invite URL<input name="discord_invite" maxlength="120" value="{{site_settings.discord_invite}}" placeholder="https://discord.gg/your-invite"></label><label>Site announcement (optional)<input name="announcement" maxlength="120" value="{{site_settings.announcement}}" placeholder="Short message shown across the website"></label><button class="mp-button primary">Save website settings</button></form></section>
+
+<div class="mp-section-head"><div><div class="mp-eyebrow">SERVICE CATALOGUE</div><h2>Manage services</h2></div></div>
+<div class="mp-grid">
+{% for service in service_rows %}
+<section class="mp-card">
+<form method="post" action="{{url_for('marketplace.update_marketplace_service',slug=service.slug)}}" class="mp-form">
+<input type="hidden" name="csrf" value="{{csrf}}">
+<label>Service name<input name="name" maxlength="120" value="{{service.name}}" required></label>
+<label>Short description<textarea name="description" maxlength="500" style="min-height:85px">{{service.description}}</textarea></label>
+<label>Card icon / short label<input name="icon" maxlength="20" value="{{service.icon}}"></label>
+<label class="mp-inline"><input type="checkbox" name="enabled" {% if service.enabled %}checked{% endif %}> Show this service to customers</label>
+<button class="mp-button">Save service</button>
+</form>
+</section>
+{% endfor %}
+</div>
+
+<div class="mp-section-head"><div><div class="mp-eyebrow">CUSTOMER ACCOUNTS</div><h2>Registered customers</h2></div></div>
+{% if accounts %}<div class="mp-table-wrap"><table class="mp-table"><thead><tr><th>ACCOUNT</th><th>EMAIL</th><th>CREATED</th><th>STATUS</th><th>ACTION</th></tr></thead><tbody>
+{% for customer in accounts %}<tr><td>{{customer.username}}<br><small>{{customer.first_name}} {{customer.last_name}} · #{{customer.id}}</small></td><td>{{customer.email}}</td><td>{{customer.created_at.strftime('%d %b %Y')}}</td><td>{{'Active' if customer.is_active else 'Suspended'}}</td><td><form method="post" action="{{url_for('marketplace.toggle_marketplace_user',account_id=customer.id)}}"><input type="hidden" name="csrf" value="{{csrf}}"><button class="mp-button subtle" {% if customer.id==account.id %}disabled{% endif %}>{{'Suspend' if customer.is_active else 'Restore'}}</button></form></td></tr>{% endfor %}
+</tbody></table></div>{% else %}<div class="mp-empty">No customer accounts yet.</div>{% endif %}
+
+<div class="mp-section-head"><div><div class="mp-eyebrow">ORDER MANAGEMENT</div><h2>Recent customer orders</h2></div></div>
+{% if orders %}<div class="mp-table-wrap"><table class="mp-table"><thead><tr><th>REFERENCE</th><th>SERVICE / PROJECT</th><th>ACCOUNT</th><th>STATUS</th><th>UPDATE</th></tr></thead><tbody>{% for order in orders %}<tr><td><a href="{{url_for('marketplace.order_detail',order_id=order.id)}}">{{order.id}}</a><br><small>{{order.created_at.strftime('%d %b %Y')}}</small></td><td>{{order.service_name}}<br><small>{{order.requirements.get('project_title','')}}</small></td><td>#{{order.account_id}}</td><td>{{order_statuses.get(order.status,order.status)}}</td><td><form method="post" action="{{url_for('marketplace.update_marketplace_order',order_id=order.id)}}" class="mp-form"><input type="hidden" name="csrf" value="{{csrf}}"><select name="status">{% for key,label in order_statuses.items() %}<option value="{{key}}" {% if order.status==key %}selected{% endif %}>{{label}}</option>{% endfor %}</select><input name="note" placeholder="Status update note"><button class="mp-button">Save</button></form></td></tr>{% endfor %}</tbody></table></div>{% else %}<div class="mp-empty">No customer orders have been submitted.</div>{% endif %}
+{% endblock %}

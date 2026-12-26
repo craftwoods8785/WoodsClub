@@ -1,0 +1,80 @@
+/* WoodsClub owner-controlled seasonal palettes. */
+:root{--season-primary:#D4AF37;--season-secondary:#00D9FF;--season-accent:#8B5CF6;--season-bg:#111111;--season-card:#252525;--season-text:#E5E5E5;--season-glow:rgba(139,92,246,.18)}
+body[data-season-theme="default"]{--season-primary:#D4AF37;--season-secondary:#00D9FF;--season-accent:#8B5CF6;--season-bg:#111111;--season-card:#252525;--season-text:#E5E5E5;--season-glow:rgba(139,92,246,.18)}
+body[data-season-theme="spring"]{--season-primary:#F4A7BB;--season-secondary:#A8DDB5;--season-accent:#C7B5EA;--season-bg:#14231D;--season-card:#203329;--season-text:#FFF0D9;--season-glow:rgba(244,167,187,.16)}
+body[data-season-theme="summer"]{--season-primary:#FFD166;--season-secondary:#7ED6DF;--season-accent:#FF8C69;--season-bg:#101827;--season-card:#1C293B;--season-text:#F4F7FB;--season-glow:rgba(255,209,102,.16)}
+body[data-season-theme="autumn"]{--season-primary:#C65D32;--season-secondary:#D69E36;--season-accent:#A34343;--season-bg:#211812;--season-card:#302219;--season-text:#F3E5C8;--season-glow:rgba(198,93,50,.18)}
+body[data-season-theme="winter"]{--season-primary:#DCEEFF;--season-secondary:#FFFFFF;--season-accent:#AAB7C4;--season-bg:#101B2A;--season-card:#1B293A;--season-text:#F4F7FB;--season-glow:rgba(220,238,255,.15)}
+html:has(body[data-season-theme]){background:var(--season-bg)}
+body[data-season-theme]{background:var(--season-bg)!important;color:var(--season-text)!important}
+body[data-season-theme] main,body[data-season-theme] .wc-public-main,body[data-season-theme] .wc-auth-main{color:var(--season-text)}
+body[data-season-theme] .nav,body[data-season-theme] .wc-global-sidebar,body[data-season-theme] .wc-footer{background:var(--season-card)!important;border-color:color-mix(in srgb,var(--season-accent) 35%,transparent)!important}
+body[data-season-theme] .feature-card,body[data-season-theme] .metric,body[data-season-theme] .server-card,body[data-season-theme] .control-card,body[data-season-theme] .settings-card,body[data-season-theme] .table-card,body[data-season-theme] .record,body[data-season-theme] .shop-card,body[data-season-theme] .showcase-card,body[data-season-theme] .docs-card,body[data-season-theme] .price-card,body[data-season-theme] .support-card,body[data-season-theme] .setup-card,body[data-season-theme] .status-card{background:var(--season-card)!important;color:var(--season-text)!important;border-color:color-mix(in srgb,var(--season-accent) 32%,transparent)!important}
+body[data-season-theme] p,body[data-season-theme] li,body[data-season-theme] label,body[data-season-theme] small,body[data-season-theme] .muted{color:color-mix(in srgb,var(--season-text) 82%,transparent)}
+body[data-season-theme] h1,body[data-season-theme] h2,body[data-season-theme] h3,body[data-season-theme] strong{color:var(--season-text)}
+body[data-season-theme] .eyebrow,body[data-season-theme] .gold-text,body[data-season-theme] .gold-link,body[data-season-theme] .premium-chip{color:var(--season-primary)!important}
+body[data-season-theme] .btn.primary,body[data-season-theme] .nav-btn.primary{background:var(--season-primary)!important;border-color:var(--season-primary)!important;color:var(--season-bg)!important;box-shadow:none!important}
+body[data-season-theme] .btn.gold-btn{background:var(--season-secondary)!important;border-color:var(--season-secondary)!important;color:var(--season-bg)!important}
+body[data-season-theme] a:hover{color:var(--season-accent)}
+body[data-season-theme] input,body[data-season-theme] select,body[data-season-theme] textarea{background:var(--season-bg)!important;color:var(--season-text)!important;border-color:color-mix(in srgb,var(--season-accent) 38%,transparent)!important}
+body[data-season-theme] .theme-preview-dot{background:var(--season-primary);box-shadow:0 0 0 5px color-mix(in srgb,var(--season-primary) 18%,transparent)}
+.seasonal-theme-manager{margin:18px 0 24px}
+.theme-manager-form{display:grid;grid-template-columns:minmax(220px,1fr) minmax(180px,.8fr) auto;align-items:end;gap:16px}
+.theme-manager-form label{display:grid;gap:8px;color:var(--muted);font-size:12px;font-weight:700}
+.theme-manager-form select{width:100%;padding:13px 14px;border-radius:12px;border:1px solid var(--line);background:var(--season-bg);color:var(--season-text);font:inherit}
+.seasonal-theme-preview{display:flex;align-items:center;gap:12px;padding:12px 14px;border:1px solid color-mix(in srgb,var(--season-accent) 35%,transparent);border-radius:13px;background:var(--season-card);color:var(--season-text)}
+.seasonal-theme-preview strong,.seasonal-theme-preview small{display:block}
+.seasonal-theme-preview small{font-size:10px;margin-top:3px}
+.theme-preview-dot{width:15px;height:15px;border-radius:50%;background:var(--season-primary)}
+.theme-manager-note{font-size:11px;margin:14px 0 0}
+.theme-swatches{display:flex;gap:7px;flex-wrap:wrap;margin-top:12px}
+.theme-swatch{width:25px;height:25px;border-radius:50%;border:1px solid rgba(255,255,255,.25);display:inline-block}
+@media(max-width:760px){.theme-manager-form{grid-template-columns:1fr}.seasonal-theme-manager .card-title{align-items:flex-start}}
+
+
+/* Subtle WoodsClub motion: lightweight, no intro or snow effects. */
+html{scroll-behavior:smooth}
+body[data-season-theme] .nav,
+body[data-season-theme] .wc-global-sidebar,
+body[data-season-theme] .wc-footer{transition:background-color .28s ease,border-color .28s ease}
+body[data-season-theme] .feature-card,
+body[data-season-theme] .metric,
+body[data-season-theme] .server-card,
+body[data-season-theme] .control-card,
+body[data-season-theme] .settings-card,
+body[data-season-theme] .table-card,
+body[data-season-theme] .record,
+body[data-season-theme] .shop-card,
+body[data-season-theme] .showcase-card,
+body[data-season-theme] .docs-card,
+body[data-season-theme] .price-card,
+body[data-season-theme] .support-card,
+body[data-season-theme] .setup-card,
+body[data-season-theme] .status-card{
+  transition:transform .22s ease,box-shadow .22s ease,border-color .22s ease,background-color .28s ease;
+  animation:wc-soft-enter .42s ease both;
+}
+body[data-season-theme] .feature-card:hover,
+body[data-season-theme] .server-card:hover,
+body[data-season-theme] .control-card:hover,
+body[data-season-theme] .shop-card:hover,
+body[data-season-theme] .showcase-card:hover,
+body[data-season-theme] .docs-card:hover,
+body[data-season-theme] .price-card:hover,
+body[data-season-theme] .support-card:hover,
+body[data-season-theme] .setup-card:hover,
+body[data-season-theme] .status-card:hover{
+  transform:translateY(-3px);
+  box-shadow:0 12px 30px var(--season-glow);
+}
+body[data-season-theme] .btn,
+body[data-season-theme] .nav a,
+body[data-season-theme] a{transition:color .18s ease,background-color .18s ease,border-color .18s ease,transform .18s ease}
+body[data-season-theme] .btn:hover{transform:translateY(-1px)}
+@keyframes wc-soft-enter{from{opacity:.0;transform:translateY(7px)}to{opacity:1;transform:translateY(0)}}
+@media(prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  body[data-season-theme] *,
+  body[data-season-theme] *::before,
+  body[data-season-theme] *::after{animation:none!important;transition:none!important}
+}

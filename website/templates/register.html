@@ -1,19 +1,17 @@
-{% extends 'base.html' %}
-{% block title %}Create Account — Woods Club{% endblock %}
+{% extends 'marketplace_base.html' %}
+{% block title %}Create Account — WoodsClub{% endblock %}
 {% block content %}
-<section class="wc-auth-page">
-  <div class="wc-auth-card">
-    <div class="wc-auth-brand">
-      <img src="{{url_for('static',filename='img/woodsclub-logo.jpg')}}" alt="Woods Club">
-      <h1>WOODS CLUB</h1>
-      <p>Global • AI • economy</p>
-    </div>
-    <div class="eyebrow gold-text">CREATE YOUR ACCOUNT</div>
-    <h2>Join Woods Club</h2>
-    <p class="auth-sub">Create your Woods Club identity through Discord and start using the connected dashboard.</p>
-    <a class="btn wc-discord-login" href="{{url_for('main.discord_login')}}">Create with Discord ↗</a>
-    <p class="wc-auth-note">Your Discord account is used for authentication. There is no separate Woods Club password.</p>
-    <p class="wc-auth-note">Already have an account? <a href="{{url_for('main.login')}}">Login</a></p>
-  </div>
-</section>
+<section class="mp-auth-shell"><div class="mp-auth mp-form-card">
+<div class="mp-eyebrow">JOIN WOODSCLUB</div><h1>Create your account.</h1><p class="mp-muted">One WoodsClub account for services, orders and your Discord bot dashboard.</p>
+<form class="mp-form" method="post" action="{{url_for('marketplace.register_account')}}">
+<input type="hidden" name="csrf" value="{{csrf}}">
+<label>Username<input name="username" autocomplete="username" minlength="3" maxlength="32" required placeholder="Choose a username"></label>
+<div class="mp-two"><label>First name<input name="first_name" autocomplete="given-name" maxlength="80" required placeholder="First name"></label><label>Last name<input name="last_name" autocomplete="family-name" maxlength="80" required placeholder="Last name"></label></div>
+<label>Email address<input type="email" name="email" autocomplete="email" maxlength="254" required placeholder="you@example.com"></label>
+<label>Password<input type="password" name="password" autocomplete="new-password" minlength="8" required placeholder="At least 8 characters"></label>
+<label>Repeat password<input type="password" name="repeat_password" autocomplete="new-password" minlength="8" required placeholder="Repeat your password"></label>
+<button class="mp-button primary" type="submit">Create WoodsClub Account</button>
+</form>
+<p class="mp-muted">Already registered? <a href="{{url_for('main.login')}}" style="color:var(--wc-gold2)">Login</a>.</p>
+</div></section>
 {% endblock %}

@@ -46,3 +46,11 @@ jobs:
         env:
           DATABASE_URL: sqlite:///data/ci-smoke.db
         run: python -c "from database.core import init_db; init_db(); print('Database initialization OK')"
+      - name: Marketplace registration and order-flow smoke test
+        env:
+          DATABASE_URL: sqlite:///data/ci-marketplace.db
+          SESSION_SECRET: ci-only-secret
+          OWNER_ID: "987654321"
+          FLASK_SECURE_COOKIE: "0"
+          PYTHONPATH: .
+        run: python scripts/smoke_marketplace.py

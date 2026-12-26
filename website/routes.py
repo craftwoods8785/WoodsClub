@@ -203,7 +203,17 @@ def inject():
 
 @bp.get("/")
 def home():
-    return render_template("home.html", **base_context())
+    if session.get("website_account_id"):
+        return redirect(url_for("marketplace.portal"))
+    with SessionLocal() as db:
+        invite_setting = db.get(SiteSetting, "marketplace_discord_invite")
+        announcement_setting = db.get(SiteSetting, "marketplace_announcement")
+        discord_invite = invite_setting.value if invite_setting and invite_setting.value else "https://discord.gg/mXhtdxzkJ8"
+        announcement = announcement_setting.value if announcement_setting else ""
+    return render_template(
+        "home.html", **base_context(),
+        discord_invite=discord_invite, announcement=announcement,
+    )
 
 
 @bp.get("/health")
@@ -227,10 +237,14 @@ def health():
 
 @bp.get("/auth/login")
 def login():
+    if session.get("website_account_id"):
+        return redirect(url_for("marketplace.portal"))
     return render_template("login.html", **base_context())
 
 @bp.get("/auth/register")
 def register():
+    if session.get("website_account_id"):
+        return redirect(url_for("marketplace.portal"))
     return render_template("register.html", **base_context())
 
 @bp.get("/auth/discord")
@@ -646,13 +660,37 @@ def feature(gid, feature):
             if request.form.get("csrf") != csrf_token(): abort(400)
             prem = is_premium(current_user()["id"])
             if feature == "welcome":
-                c.welcome_enabled = "enabled" in request.form; c.welcome_channel = int(request.form["channel"]) if request.form.get("channel"," ").isdigit() else c.welcome_channel
-                c.welcome_message = request.form.get("message", c.welcome_message)
+                c.welcome_enabled = "enabled" in request.form
+                c.welcome_channel = int(request.form["channel"]) if request.form.get("channel", "").isdigit() else c.welcome_channel
+                c.welcome_message = request.form.get("message", c.welcome_message).strip()[:2000]
+                custom = dict(c.custom_data or {})
+                custom["welcome_manager_id"] = int(current_user()["id"])
+                c.custom_data = custom
                 if prem:
-                    c.welcome_embed = {"title":request.form.get("title","Welcome"),"description":request.form.get("embed_description",""),"color":request.form.get("color","#8b5cf6"),"footer":request.form.get("footer",FOOTER),"thumbnail":request.form.get("thumbnail","")}
+                    c.welcome_embed = {
+                        "title": request.form.get("title", "Welcome to WoodsClub").strip()[:256],
+                        "description": request.form.get("embed_description", "").strip()[:4000],
+                        "color": request.form.get("color", "#D4AF37").strip()[:16],
+                        "footer": request.form.get("footer", FOOTER).strip()[:2048],
+                        "thumbnail": request.form.get("thumbnail", "").strip()[:500],
+                        "image": request.form.get("image", "").strip()[:500],
+                    }
             elif feature == "leave":
-                c.leave_enabled = "enabled" in request.form; c.leave_channel = int(request.form["channel"]) if request.form.get("channel","").isdigit() else c.leave_channel; c.leave_message=request.form.get("message",c.leave_message)
-                if prem: c.leave_embed={"title":request.form.get("title","Member left"),"description":request.form.get("embed_description",""),"color":request.form.get("color","#f43f5e"),"footer":request.form.get("footer",FOOTER)}
+                c.leave_enabled = "enabled" in request.form
+                c.leave_channel = int(request.form["channel"]) if request.form.get("channel", "").isdigit() else c.leave_channel
+                c.leave_message = request.form.get("message", c.leave_message).strip()[:2000]
+                custom = dict(c.custom_data or {})
+                custom["leave_manager_id"] = int(current_user()["id"])
+                c.custom_data = custom
+                if prem:
+                    c.leave_embed = {
+                        "title": request.form.get("title", "Member left").strip()[:256],
+                        "description": request.form.get("embed_description", "").strip()[:4000],
+                        "color": request.form.get("color", "#F43F5E").strip()[:16],
+                        "footer": request.form.get("footer", FOOTER).strip()[:2048],
+                        "thumbnail": request.form.get("thumbnail", "").strip()[:500],
+                        "image": request.form.get("image", "").strip()[:500],
+                    }
             elif feature == "moderation":
                 c.custom_data = {**(c.custom_data or {}), "mod_log_channel": request.form.get("log_channel",""), "warn_dm": "warn_dm" in request.form}
             elif feature == "automod":

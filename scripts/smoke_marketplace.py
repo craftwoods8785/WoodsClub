@@ -1,0 +1,74 @@
+import re
+
+from database.core import SessionLocal
+from database.models import WebsiteAccount, WebsiteDiscordLink, WebsiteOrder
+from website import app
+
+
+def csrf_from(response):
+    match = re.search(r'name="csrf" value="([^"]+)"', response.get_data(as_text=True))
+    assert match, "CSRF token was not rendered"
+    return match.group(1)
+
+
+client = app.test_client()
+
+for path in ("/", "/auth/login", "/auth/register"):
+    response = client.get(path)
+    assert response.status_code == 200, (path, response.status_code)
+
+register_page = client.get("/auth/register")
+response = client.post("/auth/register", data={
+    "csrf": csrf_from(register_page),
+    "username": "ci_marketplace_user",
+    "first_name": "CI",
+    "last_name": "Tester",
+    "email": "ci-marketplace@example.invalid",
+    "password": "CI-test-password-123",
+    "repeat_password": "CI-test-password-123",
+}, follow_redirects=True)
+assert response.status_code == 200
+assert b"Website Development" in response.data
+
+form_page = client.get("/orders/new/minecraft-plugin")
+assert form_page.status_code == 200
+response = client.post("/orders/new/minecraft-plugin", data={
+    "csrf": csrf_from(form_page),
+    "project_title": "CI plugin request",
+    "platform": "Paper",
+    "version": "1.21.11",
+    "budget": "",
+    "requirements": "CI-only test order. No delivery requested.",
+}, follow_redirects=True)
+assert response.status_code == 200
+assert b"Continue in Discord" in response.data
+
+client.get("/account/logout")
+login_page = client.get("/auth/login")
+response = client.post("/auth/login", data={
+    "csrf": csrf_from(login_page),
+    "identity": "ci_marketplace_user",
+    "password": "CI-test-password-123",
+}, follow_redirects=True)
+assert response.status_code == 200
+assert b"Your latest orders" in response.data
+
+with SessionLocal() as db:
+    account = db.query(WebsiteAccount).filter_by(email="ci-marketplace@example.invalid").one()
+    db.add(WebsiteDiscordLink(
+        discord_user_id=987654321,
+        account_id=account.id,
+        discord_username="ci_owner",
+        display_name="CI Owner",
+        guilds=[],
+    ))
+    db.commit()
+    order = db.query(WebsiteOrder).filter_by(account_id=account.id).one()
+    order_id = order.id
+
+admin_page = client.get("/admin/marketplace")
+assert admin_page.status_code == 200
+assert b"Global configuration" in admin_page.data
+assert order_id.encode() in admin_page.data
+
+print("WoodsClub marketplace routes, registration, order flow and admin rendering OK")

@@ -9,7 +9,7 @@ from database.core import SessionLocal
 from database.models import PremiumUser, ServerConfig, Ticket
 
 try:
-    from shared.config import GROQ_API_KEY, GROQ_MODEL, GROQ_FALLBACK_MODEL, AI_HELP_CHANNEL_ID, AI_HELP_GUILD_ID
+    from shared.config import GROQ_API_KEY, GROQ_MODEL, GROQ_FALLBACK_MODEL, AI_HELP_CHANNEL_ID, AI_HELP_GUILD_ID, WEB_URL
 except Exception:
     import os
     GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
@@ -17,6 +17,7 @@ except Exception:
     GROQ_FALLBACK_MODEL = os.getenv("GROQ_FALLBACK_MODEL", "openai/gpt-oss-20b")
     AI_HELP_CHANNEL_ID = int(os.getenv("AI_HELP_CHANNEL_ID", "0") or 0)
     AI_HELP_GUILD_ID = int(os.getenv("AI_HELP_GUILD_ID", "0") or 0)
+    WEB_URL = os.getenv("WEB_URL", "http://127.0.0.1:5000").rstrip("/")
 
 log = logging.getLogger("woodsclub.friday")
 MODEL = GROQ_MODEL or "openai/gpt-oss-120b"
@@ -447,6 +448,8 @@ Support Center: https://woodsclub-ugtl.onrender.com/support
 Official Discord invite: https://discord.gg/mXhtdxzkJ8
 Public creator credit: Himanshu (Made by Himanshu). Share no additional personal details.
 """
+_HELPER_SYSTEM = _HELPER_SYSTEM.replace("https://woodsclub-ugtl.onrender.com", WEB_URL)
+
 
 
 def _format_command_tree(commands, prefix=""):
