@@ -1,0 +1,5 @@
+{% extends 'marketplace_base.html' %}
+{% block title %}WoodsClub Bot Dashboard{% endblock %}
+{% block content %}
+<section class="mp-auth-shell"><div class="mp-auth mp-form-card" style="text-align:center"><div class="mp-icon" style="margin:auto">BOT</div><div class="mp-eyebrow" style="margin-top:18px">WOODSCLUB BOT</div><h1>Connect your Discord.</h1><p class="mp-muted">Your WoodsClub website account is separate from Discord. Connect Discord to load the servers where you have permission to manage the bot. If WoodsClub isn't in a server yet, invite it first.</p><a class="mp-button primary" href="{{url_for('marketplace.discord_connect')}}">Connect with Discord ↗</a><p class="mp-muted" style="margin-top:20px"><a href="{{url_for('marketplace.portal')}}" style="color:var(--wc-gold2)">← Back to home</a></p></div></section>
+{% endblock %}
