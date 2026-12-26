@@ -659,3 +659,35 @@ class WebsiteService(Base):
     icon: Mapped[str] = mapped_column(String(20), default="MORE")
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     sort_order: Mapped[int] = mapped_column(Integer, default=0)
+
+
+
+class WebsitePackage(Base):
+    """Owner-managed, unlimited package catalogue for each marketplace service."""
+    __tablename__ = "website_packages"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    service_slug: Mapped[str] = mapped_column(String(60), index=True)
+    name: Mapped[str] = mapped_column(String(120))
+    description: Mapped[str] = mapped_column(String(1000), default="")
+    price: Mapped[Decimal] = mapped_column(Numeric(10, 2), default=0)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    badge: Mapped[str] = mapped_column(String(40), default="")
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class SeasonalSale(Base):
+    """Scheduled promotional campaigns with optional service/package targeting."""
+    __tablename__ = "seasonal_sales"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    name: Mapped[str] = mapped_column(String(120))
+    description: Mapped[str] = mapped_column(String(500), default="")
+    discount_type: Mapped[str] = mapped_column(String(20), default="percent")
+    discount_value: Mapped[Decimal] = mapped_column(Numeric(10, 2), default=0)
+    starts_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    service_slugs: Mapped[list] = mapped_column(JSON, default=list)
+    package_ids: Mapped[list] = mapped_column(JSON, default=list)
+    banner_text: Mapped[str] = mapped_column(String(240), default="")
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
