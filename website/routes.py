@@ -198,7 +198,28 @@ def base_context(**extra):
 
 @bp.app_context_processor
 def inject():
-    return {"brand": BRAND, "csrf": csrf_token(), "features": FEATURES, "season_theme": get_global_theme(), "season_themes": SEASON_THEMES}
+    custom = {}
+    try:
+        with SessionLocal() as db:
+            keys = ["marketplace_logo_url", "marketplace_favicon_url", "theme_bg",
+                    "theme_panel", "theme_accent", "theme_accent2", "theme_text", "theme_muted"]
+            custom = {row.key: row.value for row in db.query(SiteSetting).filter(SiteSetting.key.in_(keys)).all()}
+    except Exception:
+        log.exception("Could not load global website branding settings")
+    return {
+        "brand": BRAND, "csrf": csrf_token(), "features": FEATURES,
+        "season_theme": get_global_theme(), "season_themes": SEASON_THEMES,
+        "wc_brand_logo": custom.get("marketplace_logo_url", ""),
+        "wc_brand_favicon": custom.get("marketplace_favicon_url", ""),
+        "wc_theme": {
+            "bg": custom.get("theme_bg", "#05050a"),
+            "panel": custom.get("theme_panel", "#0f0f19"),
+            "accent": custom.get("theme_accent", "#8b5cf6"),
+            "accent2": custom.get("theme_accent2", "#38bdf8"),
+            "text": custom.get("theme_text", "#f6f3ff"),
+            "muted": custom.get("theme_muted", "#9b97aa"),
+        },
+    }
 
 
 @bp.get("/")
