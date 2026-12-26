@@ -1269,9 +1269,9 @@ class WoodsBot(commands.Bot):
                         state = order_link.get("status")
                         if state == "linked":
                             await message.channel.send(
-                                f"✅ **Website order linked:** {order_link['order_id']}\\n"
-                                f"**Service:** {order_link['service_name']}\\n"
-                                f"**Project:** {order_link['project_title']}\\n"
+                                f"✅ **Website order linked:** {order_link['order_id']}\n"
+                                f"**Service:** {order_link['service_name']}\n"
+                                f"**Project:** {order_link['project_title']}\n"
                                 "The WoodsClub team can now review your order details.",
                                 allowed_mentions=discord.AllowedMentions.none(),
                             )
