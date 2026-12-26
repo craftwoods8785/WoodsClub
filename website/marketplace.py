@@ -370,11 +370,14 @@ def create_order(account, slug):
 @marketplace_bp.get("/orders/<order_id>")
 @account_required
 def order_detail(account, order_id):
+    # _is_admin() performs its own database lookup; resolve it before this
+    # route opens its order-reading session to respect the one-connection pool.
+    account_is_admin = _is_admin(account)
     with SessionLocal() as db:
         order = db.get(WebsiteOrder, order_id)
         if not order:
             abort(404)
-        if order.account_id != account.id and not _is_admin(account):
+        if order.account_id != account.id and not account_is_admin:
             abort(403)
         events = db.query(WebsiteOrderEvent).filter_by(order_id=order_id).order_by(WebsiteOrderEvent.created_at.asc()).all()
         discord_link = db.query(WebsiteDiscordLink).filter_by(account_id=account.id).first()
