@@ -78,8 +78,20 @@ with SessionLocal() as db:
     order = db.query(WebsiteOrder).filter_by(account_id=account.id).one()
     order_id = order.id
 
-admin_page = client.get("/admin/marketplace")
-assert admin_page.status_code == 200
+# The legacy marketplace-admin URL now redirects to the unified owner
+# control centre. Simulate the Discord owner OAuth session after verifying
+# that the linked website account is the configured owner.
+with client.session_transaction() as sess:
+    sess["discord_user"] = {
+        "id": "987654321",
+        "username": "ci_owner",
+        "avatar": None,
+        "guilds": [],
+    }
+
+admin_page = client.get("/admin/marketplace", follow_redirects=True)
+assert admin_page.status_code == 200, admin_page.status_code
+assert b"One control center." in admin_page.data
 assert b"Website theme editor" in admin_page.data
 assert b"SEASONAL PROMOTIONS" in admin_page.data
 assert b"UNLIMITED PACKAGE MANAGER" in admin_page.data
