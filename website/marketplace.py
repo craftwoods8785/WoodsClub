@@ -410,6 +410,12 @@ def marketplace_admin(account):
         orders = db.query(WebsiteOrder).order_by(WebsiteOrder.created_at.desc()).limit(200).all()
         accounts = db.query(WebsiteAccount).order_by(WebsiteAccount.created_at.desc()).limit(100).all()
         services = db.query(WebsiteService).order_by(WebsiteService.sort_order.asc()).all()
+        invite_setting = db.get(SiteSetting, "marketplace_discord_invite")
+        announcement_setting = db.get(SiteSetting, "marketplace_announcement")
+        site_settings = {
+            "discord_invite": invite_setting.value if invite_setting and invite_setting.value else DISCORD_INVITE,
+            "announcement": announcement_setting.value if announcement_setting else "",
+        }
         account_count = db.query(WebsiteAccount).count()
         pending_count = db.query(WebsiteOrder).filter(WebsiteOrder.status.in_([
             "awaiting_discord_ticket", "ticket_created", "discussion", "payment_pending"
@@ -417,7 +423,7 @@ def marketplace_admin(account):
     return render_template("marketplace_admin.html", **_context(
         account, orders=orders, order_statuses=ORDER_STATUSES,
         account_count=account_count, pending_count=pending_count,
-        accounts=accounts, service_rows=services,
+        accounts=accounts, service_rows=services, site_settings=site_settings,
     ))
 
 
