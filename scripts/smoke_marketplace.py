@@ -1,7 +1,7 @@
 import re
 
 from database.core import SessionLocal
-from database.models import WebsiteAccount, WebsiteDiscordLink, WebsiteOrder
+from database.models import WebsiteAccount, WebsiteDiscordLink, WebsiteOrder, WebsitePackage
 from website import app
 
 
@@ -30,9 +30,19 @@ response = client.post("/auth/register", data={
 assert response.status_code == 200
 assert b"Website Development" in response.data
 
-form_page = client.get("/orders/new/minecraft-plugin")
+pricing_page = client.get("/services/minecraft-plugin")
+assert pricing_page.status_code == 200
+assert b"Small Plugin" in pricing_page.data
+with SessionLocal() as db:
+    package = db.query(WebsitePackage).filter_by(
+        service_slug="minecraft-plugin", name="Small Plugin", enabled=True
+    ).one()
+    package_id = package.id
+
+form_page = client.get(f"/orders/new/minecraft-plugin?package_id={package_id}")
 assert form_page.status_code == 200
-response = client.post("/orders/new/minecraft-plugin", data={
+assert b"Small Plugin" in form_page.data
+response = client.post(f"/orders/new/minecraft-plugin?package_id={package_id}", data={
     "csrf": csrf_from(form_page),
     "project_title": "CI plugin request",
     "platform": "Paper",
@@ -42,6 +52,8 @@ response = client.post("/orders/new/minecraft-plugin", data={
 }, follow_redirects=True)
 assert response.status_code == 200
 assert b"Continue in Discord" in response.data
+assert b"Small Plugin" in response.data
+assert b"149.00" in response.data
 
 client.get("/account/logout")
 login_page = client.get("/auth/login")
@@ -68,7 +80,9 @@ with SessionLocal() as db:
 
 admin_page = client.get("/admin/marketplace")
 assert admin_page.status_code == 200
-assert b"Global configuration" in admin_page.data
+assert b"Website theme editor" in admin_page.data
+assert b"Seasonal promotions" in admin_page.data
+assert b"Unlimited package manager" in admin_page.data
 assert order_id.encode() in admin_page.data
 
-print("WoodsClub marketplace routes, registration, order flow and admin rendering OK")
+print("WoodsClub marketplace registration, pricing, package order flow and admin rendering OK")
