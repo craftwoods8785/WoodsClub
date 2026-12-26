@@ -1,4 +1,4 @@
-import asyncio, io, logging, random, re, os, secrets
+import asyncio, io, logging, random, re, os, secrets, calendar
 from collections import defaultdict, deque
 from datetime import datetime, timezone, timedelta
 import discord
@@ -652,6 +652,9 @@ class WoodsBot(commands.Bot):
 
         from bot.giveaway_claims import setup as setup_giveaway_claims
         setup_giveaway_claims(self)
+
+        from bot.community import setup as setup_community
+        await setup_community(self)
 
         # Owner-only live bot presence control. Prefix command only; no restart required.
         @self.command(name="Status", aliases=["status"], hidden=True)
@@ -3942,8 +3945,8 @@ async def remind(interaction, minutes: int, message: str):
 @guild_only()
 async def birthday(interaction, month: int, day: int):
     await interaction.response.defer()
-    if month < 1 or month > 12 or day < 1 or day > 31:
-        return await send_interaction(interaction,"Please provide a valid month and day.", ephemeral=True)
+    if month < 1 or month > 12 or day < 1 or day > calendar.monthrange(2024, month)[1]:
+        return await send_interaction(interaction,"Please provide a valid birthday month and day.", ephemeral=True)
     with SessionLocal() as db:
         db.merge(Birthday(guild_id=interaction.guild.id, user_id=interaction.user.id, month=month, day=day))
         db.commit()
