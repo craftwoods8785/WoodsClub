@@ -180,7 +180,7 @@ def sync_native_automod(gid, form):
         desired["WoodsClub • Link protection"] = {
             "name": "WoodsClub • Link protection", "event_type": 1,
             "trigger_type": 1,
-            "trigger_metadata": {"regex_patterns": [r"https?://\\S+|discord\\.gg/\\S+"]},
+            "trigger_metadata": {"regex_patterns": [r"https?://\S+|discord\.gg/\S+"]},
             "actions": [{"type": 1}], "enabled": True,
             "exempt_roles": [], "exempt_channels": [],
         }
