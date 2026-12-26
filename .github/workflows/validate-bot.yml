@@ -52,4 +52,5 @@ jobs:
           SESSION_SECRET: ci-only-secret
           OWNER_ID: "987654321"
           FLASK_SECURE_COOKIE: "0"
+          PYTHONPATH: .
         run: python scripts/smoke_marketplace.py
