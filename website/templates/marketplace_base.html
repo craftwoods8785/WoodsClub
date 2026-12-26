@@ -1,16 +1,19 @@
 <!doctype html>
 <html lang="en">
+{% set active_theme = theme|default({'bg':'#07080d','panel':'#11131b','accent':'#d4af37','accent2':'#f2d77a','text':'#f4f3ef','muted':'#a3a5b1'}) %}
+{% set site_logo = brand_logo|default(wc_brand_logo|default('')) %}
+{% set site_favicon = brand_favicon|default(wc_brand_favicon|default('')) %}
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="{{theme.bg|default('#07080d')}}"><meta name="description" content="WoodsClub digital development services and Discord community platform.">
-{% if brand_favicon %}<link rel="icon" href="{{brand_favicon}}">{% endif %}
+<meta name="theme-color" content="{{active_theme.bg}}"><meta name="description" content="WoodsClub digital development services and Discord community platform.">
+{% if site_favicon %}<link rel="icon" href="{{site_favicon}}">{% endif %}
 <title>{% block title %}WoodsClub{% endblock %}</title>
-<style>:root{--wc-bg:{{theme.bg}};--wc-panel:{{theme.panel}};--wc-gold:{{theme.accent}};--wc-gold2:{{theme.accent2}};--wc-text:{{theme.text}};--wc-muted:{{theme.muted}}}</style>
+<style>:root{--wc-bg:{{active_theme.bg}};--wc-panel:{{active_theme.panel}};--wc-gold:{{active_theme.accent}};--wc-gold2:{{active_theme.accent2}};--wc-text:{{active_theme.text}};--wc-muted:{{active_theme.muted}}}</style>
 <link rel="stylesheet" href="/css/marketplace.css?v=20261226-3">
 </head>
 <body>
 <header class="mp-nav">
-<a class="mp-brand" href="{{url_for('main.home')}}">{% if brand_logo %}<img src="{{brand_logo}}" alt="WoodsClub logo">{% else %}<span class="mp-brand-mark">W</span>{% endif %}<span>WOODsCLUB<small>BUILD • DEVELOP • CREATE</small></span></a>
+<a class="mp-brand" href="{{url_for('main.home')}}">{% if site_logo %}<img src="{{site_logo}}" alt="WoodsClub logo">{% else %}<span class="mp-brand-mark">W</span>{% endif %}<span>WOODsCLUB<small>BUILD • DEVELOP • CREATE</small></span></a>
 <nav class="mp-links">
 {% if account %}
 <a href="{{url_for('marketplace.portal')}}">Home</a><a href="{{url_for('marketplace.my_orders')}}">My Orders</a><a href="{{url_for('marketplace.bot_dashboard')}}">WoodsClub Bot</a>
