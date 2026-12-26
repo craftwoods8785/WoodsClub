@@ -38,11 +38,14 @@ if url.startswith("sqlite"):
     engine_options["pool_recycle"] = -1
 else:
     # Keep PostgreSQL/Neon pools small and bound connection acquisition.
+    # Vercel can create multiple serverless instances, each with its own
+    # SQLAlchemy pool. Keep each instance to one connection and do not allow
+    # overflow, so aggregate connections stay within Altare PostgreSQL limits.
     engine_options.update(
-        pool_recycle=300,
+        pool_recycle=180,
         pool_timeout=5,
-        pool_size=3,
-        max_overflow=2,
+        pool_size=1,
+        max_overflow=0,
     )
 
 engine = create_engine(url, **engine_options)
