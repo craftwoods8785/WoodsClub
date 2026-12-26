@@ -161,7 +161,7 @@ def sync_native_automod(gid, form):
     existing = existing if isinstance(existing, list) else []
     managed = {str(rule.get("name")): rule for rule in existing
                if str(rule.get("name", "")).startswith("WoodsClub • ")}
-    keywords = [x.strip()[:60] for x in re.split(r"[,\\n]", form.get("keywords", "")) if x.strip()]
+    keywords = [x.strip()[:60] for x in re.split(r"[,\n]", form.get("keywords", "")) if x.strip()]
     keywords = list(dict.fromkeys(keywords))[:100]
     try:
         mention_limit = max(1, min(50, int(form.get("mention_limit", "5"))))
