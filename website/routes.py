@@ -205,7 +205,15 @@ def inject():
 def home():
     if session.get("website_account_id"):
         return redirect(url_for("marketplace.portal"))
-    return render_template("home.html", **base_context())
+    with SessionLocal() as db:
+        invite_setting = db.get(SiteSetting, "marketplace_discord_invite")
+        announcement_setting = db.get(SiteSetting, "marketplace_announcement")
+        discord_invite = invite_setting.value if invite_setting and invite_setting.value else "https://discord.gg/mXhtdxzkJ8"
+        announcement = announcement_setting.value if announcement_setting else ""
+    return render_template(
+        "home.html", **base_context(),
+        discord_invite=discord_invite, announcement=announcement,
+    )
 
 
 @bp.get("/health")
