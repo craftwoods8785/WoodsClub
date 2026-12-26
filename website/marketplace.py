@@ -626,9 +626,9 @@ def update_marketplace_settings(account):
         if not logo_bytes or len(logo_bytes) > 1_500_000:
             flash("Logo upload must be between 1 byte and 1.5 MB.", "error")
             return redirect(url_for("marketplace.marketplace_admin"))
-        if logo_bytes.startswith(b"\\x89PNG\\r\\n\\x1a\\n"):
+        if logo_bytes.startswith(b"\x89PNG\r\n\x1a\n"):
             logo_mime = "image/png"
-        elif logo_bytes.startswith(b"\\xff\\xd8\\xff"):
+        elif logo_bytes.startswith(b"\xff\xd8\xff"):
             logo_mime = "image/jpeg"
         elif logo_bytes.startswith(b"RIFF") and logo_bytes[8:12] == b"WEBP":
             logo_mime = "image/webp"
