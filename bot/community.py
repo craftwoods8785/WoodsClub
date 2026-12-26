@@ -62,6 +62,18 @@ class CountingCog(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
         self._locks = {}
+        self._configs = {}
+
+    async def _get_config(self, guild_id, refresh=False):
+        guild_id = int(guild_id)
+        if refresh or guild_id not in self._configs:
+            self._configs[guild_id] = await asyncio.to_thread(_counting_config, guild_id)
+        return dict(self._configs[guild_id])
+
+    async def _set_config(self, guild_id, cfg):
+        guild_id = int(guild_id)
+        await asyncio.to_thread(_save_counting_config, guild_id, cfg)
+        self._configs[guild_id] = dict(cfg)
 
     def _lock(self, guild_id):
         return self._locks.setdefault(int(guild_id), asyncio.Lock())
@@ -77,9 +89,9 @@ class CountingCog(commands.Cog):
                 "WoodsClub needs View Channel, Send Messages, Read Message History, Manage Messages and Add Reactions in that channel.",
                 ephemeral=True,
             )
-        cfg = await asyncio.to_thread(_counting_config, interaction.guild_id)
+        cfg = await self._get_config(interaction.guild_id, refresh=True)
         cfg.update({"enabled": True, "channel_id": channel.id, "last_number": 0, "last_user_id": None})
-        await asyncio.to_thread(_save_counting_config, interaction.guild_id, cfg)
+        await self._set_config(interaction.guild_id, cfg)
         await interaction.response.send_message(
             f"✅ Counting is now active in {channel.mention}. Start with **1**. "
             "Each member must wait for another member to count before counting again.",
@@ -110,14 +122,14 @@ class CountingCog(commands.Cog):
     async def on_message(self, message: discord.Message):
         if not message.guild or message.author.bot:
             return
-        cfg = await asyncio.to_thread(_counting_config, message.guild.id)
+        cfg = await self._get_config(message.guild.id)
         if not cfg.get("enabled") or int(cfg.get("channel_id") or 0) != message.channel.id:
             return
 
         async with self._lock(message.guild.id):
             # Re-read after acquiring the lock so concurrent messages cannot accept
             # the same number or the same user's turn.
-            cfg = await asyncio.to_thread(_counting_config, message.guild.id)
+            cfg = await self._get_config(message.guild.id)
             if not cfg.get("enabled") or int(cfg.get("channel_id") or 0) != message.channel.id:
                 return
             expected = int(cfg.get("last_number") or 0) + 1
@@ -134,7 +146,7 @@ class CountingCog(commands.Cog):
 
             cfg["last_number"] = expected
             cfg["last_user_id"] = message.author.id
-            await asyncio.to_thread(_save_counting_config, message.guild.id, cfg)
+            await self._set_config(message.guild.id, cfg)
             try:
                 await message.add_reaction("✅")
             except discord.HTTPException:
