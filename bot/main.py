@@ -261,7 +261,7 @@ async def _announce_server_level(guild,member,fallback_channel,result):
 
 def _attach_website_order_sync(guild_id, channel_id, user_id, content):
     """Attach a website order reference to the opener's active Discord ticket."""
-    match = re.search(r"\\bWC-[A-F0-9]{8}\\b", str(content or "").upper())
+    match = re.search(r"\bWC-[A-F0-9]{8}\b", str(content or "").upper())
     if not match:
         return None
     if WEBSITE_SUPPORT_GUILD_ID and int(guild_id) != int(WEBSITE_SUPPORT_GUILD_ID):
