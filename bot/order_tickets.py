@@ -68,7 +68,14 @@ def _order_embed(data):
     embed.add_field(name="Discord username", value=_safe(req.get("discord_username"), 120), inline=True)
     embed.add_field(name="Platform / version", value=_safe(" / ".join(x for x in [req.get("platform"), req.get("version")] if x), 160), inline=True)
     embed.add_field(name="Budget", value=_safe(req.get("budget"), 100), inline=True)
-    embed.add_field(name="Project details", value=_safe(req.get("requirements"), 1024), inline=False)
+    details = str(req.get("requirements") or "Not provided").strip()[:4000]
+    for index in range(0, len(details), 1000):
+        chunk = details[index:index + 1000]
+        embed.add_field(
+            name=f"Project details ({index // 1000 + 1})",
+            value=chunk or "Not provided",
+            inline=False,
+        )
     embed.set_footer(text="WoodsClub Orders • Made by Himanshu")
     return embed
 
