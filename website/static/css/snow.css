@@ -52,3 +52,6 @@ body[data-active-season="winter"] #wc-season-layer{opacity:.9}
 .wc-winter-button:hover .wc-button-snow{height:10px;filter:drop-shadow(0 2px 5px rgba(210,238,255,.5))}
 @media(max-width:600px){#wc-season-layer{opacity:.78}.wc-season-particle{font-size:12px}}
 @media(prefers-reduced-motion:reduce){.wc-winter-button .wc-button-snow{display:none}}
+
+/* The assistant launcher must stay viewport-fixed after receiving the winter cap. */
+.wc-winter-button#wc-ai-launcher{position:fixed!important}
