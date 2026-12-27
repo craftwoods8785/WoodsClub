@@ -290,7 +290,7 @@ def _load_welcome_config(guild_id: int):
                 return None
             return {
                 "channel_id": int(row.welcome_channel),
-                "message": str(row.welcome_message or "Welcome {mention} to {server}!"),
+                "message": str(row.welcome_message or "").strip() or "Welcome {mention} to {server}!",
                 "embed": dict(row.welcome_embed or {}),
             }
     except Exception:
