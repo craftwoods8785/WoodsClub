@@ -938,7 +938,16 @@ def feature(gid, feature):
                         "image": request.form.get("image", "").strip()[:500],
                     }
             elif feature == "moderation":
-                c.custom_data = {**(c.custom_data or {}), "mod_log_channel": request.form.get("log_channel",""), "warn_dm": "warn_dm" in request.form}
+                custom = dict(c.custom_data or {})
+                log_value = (request.form.get("log_channel") or "").strip()
+                if log_value.isdigit() and any(str(ch.get("id", "")) == log_value and int(ch.get("type", -1)) in (0, 5) for ch in channels):
+                    custom["mod_log_channel"] = log_value
+                elif not log_value and not ch_err:
+                    custom["mod_log_channel"] = ""
+                else:
+                    flash("The moderation log channel could not be verified. Your previous selection was kept.", "error")
+                custom["warn_dm"] = "warn_dm" in request.form
+                c.custom_data = custom
             elif feature == "automod":
                 perms = int(g.get("permissions", "0") or 0)
                 if not (g.get("owner") or perms & 0x8 or perms & 0x20 or int(actor["id"]) == OWNER_ID):
@@ -1102,10 +1111,18 @@ def feature(gid, feature):
                     # Transcript channel is saved as the canonical value in both
                     # ServerConfig and custom_data. An empty selection explicitly
                     # clears it; a valid selected channel is preserved on reload.
-                    transcript_value = request.form.get("transcript", "")
-                    transcript = _valid_id(transcript_value, {0, 5, 10, 11, 12}) if transcript_value else None
-                    c.ticket_transcript_channel = transcript
-                    ticket_settings["transcript_channel"] = transcript
+                    transcript_value = (request.form.get("transcript") or "").strip()
+                    if transcript_value and _valid_id(transcript_value, {0, 5, 10, 11, 12}) is not None:
+                        transcript = int(transcript_value)
+                        c.ticket_transcript_channel = transcript
+                        ticket_settings["transcript_channel"] = transcript
+                    elif not transcript_value and not ch_err:
+                        c.ticket_transcript_channel = None
+                        ticket_settings["transcript_channel"] = None
+                    elif ch_err:
+                        flash("Discord channels could not be loaded. Your saved transcript channel was kept.", "error")
+                    else:
+                        flash("The selected transcript channel could not be verified. Your saved channel was kept.", "error")
                     c.ticket_support_role = (ticket_settings.get("support_roles") or [None])[0]
 
                     footer = (request.form.get("footer", "") or "").strip()[:2048]
@@ -1235,13 +1252,13 @@ def feature(gid, feature):
                 except (TypeError, ValueError):
                     level_data["xp_per_message"] = 10
 
-                channel_value = request.form.get("channel", "").strip()
-                valid_channel = None
-                if channel_value.isdigit():
-                    candidate = int(channel_value)
-                    if any(int(ch.get("id", 0)) == candidate and int(ch.get("type", -1)) in (0, 5) for ch in channels):
-                        valid_channel = candidate
-                level_data["level_channel"] = valid_channel
+                channel_value = (request.form.get("channel") or "").strip()
+                if channel_value.isdigit() and any(str(ch.get("id", "")) == channel_value and int(ch.get("type", -1)) in (0, 5) for ch in channels):
+                    level_data["level_channel"] = int(channel_value)
+                elif not channel_value and not ch_err:
+                    level_data["level_channel"] = None
+                else:
+                    flash("The level-up channel could not be verified. Your previous selection was kept.", "error")
 
                 message_text = (request.form.get("level_message", "🎉 {mention} reached **Level {level}** in {server}!") or "").strip()
                 level_data["level_message"] = message_text[:1000] or "🎉 {mention} reached **Level {level}** in {server}!"
@@ -1301,7 +1318,9 @@ def feature(gid, feature):
                 else:
                     flash("The selected poll channel could not be verified. Your previously saved channel was kept.", "error")
                 c.custom_data = poll_data
-            elif feature == "roles": c.custom_data={**(c.custom_data or {}),"role_menu_channel":request.form.get("channel","")}
+            elif feature == "roles":
+                if "channel" in request.form:
+                    c.custom_data = {**(c.custom_data or {}), "role_menu_channel": request.form.get("channel", "")}
             elif feature == "ai":
                 if not prem:
                     flash("FRIDAY AI is a Premium-only feature.", "error")
@@ -1314,8 +1333,13 @@ def feature(gid, feature):
                 ai_cfg.configured_by = int(actor["id"])
                 ai_cfg.enabled = "enabled" in request.form
 
-                channel_value = request.form.get("channel", "").strip()
-                ai_cfg.channel_id = int(channel_value) if channel_value.isdigit() else None
+                channel_value = (request.form.get("channel") or "").strip()
+                if channel_value.isdigit() and any(str(ch.get("id", "")) == channel_value and int(ch.get("type", -1)) == 0 for ch in channels):
+                    ai_cfg.channel_id = int(channel_value)
+                elif not channel_value and not ch_err:
+                    ai_cfg.channel_id = None
+                else:
+                    flash("The FRIDAY AI channel could not be verified. Your previous selection was kept.", "error")
                 personality = request.form.get("personality", "friendly").strip().lower()
                 allowed_personalities = {"friendly","developer","gaming","study","professional","funny","moderator","expert","custom"}
                 ai_cfg.personality = personality if personality in allowed_personalities else "friendly"
@@ -1345,15 +1369,25 @@ def feature(gid, feature):
                 for name in feature_names:
                     old = features.get(name, {}).copy()
                     old["enabled"] = request.form.get(name + "_enabled") == "on"
-                    value = request.form.get(name + "_channel", "").strip()
-                    old["channel_id"] = int(value) if value.isdigit() else None
+                    value = (request.form.get(name + "_channel") or "").strip()
+                    if value.isdigit() and any(str(ch.get("id", "")) == value and int(ch.get("type", -1)) == 0 for ch in channels):
+                        old["channel_id"] = int(value)
+                    elif not value and not ch_err:
+                        old["channel_id"] = None
+                    else:
+                        flash(f"The FRIDAY {name} channel could not be verified. Its previous selection was kept.", "error")
                     features[name] = old
                 faq = features.get("faq", {})
                 faq["knowledge"] = request.form.get("faq_knowledge", "").strip()[:6000]
                 features["faq"] = faq
                 moderation = features.get("moderation", {})
-                log_value = request.form.get("moderation_log_channel", "").strip()
-                moderation["log_channel"] = int(log_value) if log_value.isdigit() else None
+                log_value = (request.form.get("moderation_log_channel") or "").strip()
+                if log_value.isdigit() and any(str(ch.get("id", "")) == log_value and int(ch.get("type", -1)) == 0 for ch in channels):
+                    moderation["log_channel"] = int(log_value)
+                elif not log_value and not ch_err:
+                    moderation["log_channel"] = None
+                else:
+                    flash("The FRIDAY moderation log channel could not be verified. Its previous selection was kept.", "error")
                 features["moderation"] = moderation
                 translation = features.get("translation", {})
                 translation["language"] = request.form.get("translation_language", "English").strip()[:50] or "English"
