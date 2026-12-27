@@ -216,3 +216,16 @@ body{background:radial-gradient(ellipse at 10% 0%,color-mix(in srgb,var(--wc-gol
 .mp-service-other{--service-glow:rgba(251,146,60,.55)}
 .mp-price-card>*{position:relative}
 @media(max-width:700px){.mp-service-questions{padding:14px}.mp-selected-package{gap:12px;flex-wrap:wrap}.mp-selected-package .mp-price{margin-left:0}.mp-form-card{padding:14px}.mp-admin-service,.mp-card{max-width:100%;overflow-wrap:anywhere}.mp-table-wrap{overflow-x:auto}.mp-table{min-width:680px}.mp-nav{height:auto;flex-wrap:wrap}.mp-links{display:flex;flex-wrap:wrap;gap:8px}}
+
+
+/* Compact account shortcut in the marketplace header */
+.mp-nav-actions{display:flex;align-items:center;gap:10px;order:3;flex:0 0 auto}
+.mp-profile-icon{width:42px;height:42px;display:grid;place-items:center;border:1px solid rgba(212,175,55,.42);border-radius:50%;background:linear-gradient(145deg,rgba(212,175,55,.16),rgba(139,92,246,.12));color:var(--wc-gold2);transition:transform .18s,border-color .18s,background .18s}
+.mp-profile-icon:hover{transform:translateY(-1px);border-color:var(--wc-gold2);background:rgba(212,175,55,.2)}
+.mp-profile-icon svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.mp-links{order:2;margin-left:auto}
+@media(max-width:900px){
+ .mp-nav{flex-direction:row;flex-wrap:wrap;align-items:center}
+ .mp-nav-actions{order:2;margin-left:auto}
+ .mp-links{order:3;margin-left:0}
+}
