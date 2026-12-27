@@ -236,13 +236,23 @@ def _apply_feature(c, sec, feature, payload, premium):
     data = dict(c.custom_data or {})
     if feature == "welcome":
         c.welcome_enabled = bool(payload.get("enabled", c.welcome_enabled))
-        c.welcome_channel = int(payload["channel"]) if str(payload.get("channel","")).isdigit() else None
+        if "channel" in payload:
+            channel_value = str(payload.get("channel") or "").strip()
+            if not channel_value:
+                c.welcome_channel = None
+            elif channel_value.isdigit():
+                c.welcome_channel = int(channel_value)
         c.welcome_message = str(payload.get("message", c.welcome_message))[:4000]
         if premium and isinstance(payload.get("embed"), dict):
             c.welcome_embed = payload["embed"]
     elif feature == "leave":
         c.leave_enabled = bool(payload.get("enabled", c.leave_enabled))
-        c.leave_channel = int(payload["channel"]) if str(payload.get("channel","")).isdigit() else None
+        if "channel" in payload:
+            channel_value = str(payload.get("channel") or "").strip()
+            if not channel_value:
+                c.leave_channel = None
+            elif channel_value.isdigit():
+                c.leave_channel = int(channel_value)
         c.leave_message = str(payload.get("message", c.leave_message))[:4000]
         if premium and isinstance(payload.get("embed"), dict):
             c.leave_embed = payload["embed"]
