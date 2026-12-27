@@ -134,6 +134,16 @@ class RoleMusicCog(commands.Cog):
     async def on_member_join(self, member: discord.Member) -> None:
         custom = await asyncio.to_thread(_read_custom, member.guild.id)
         cfg = custom.get("role_management") or {}
+        advanced = cfg.get("advanced") or {}
+        if not member.bot and advanced.get("sync_enabled"):
+            restore_map = custom.get("role_restore") or {}
+            restore_ids = restore_map.get(str(member.id), [])
+            restored = await self._assign_roles(
+                member, restore_ids, "WoodsClub configured rejoin role synchronization"
+            )
+            if restored:
+                await self._log_role(member, "restored", restored)
+
         join = cfg.get("join_roles") or {}
         key = "bot_role_ids" if member.bot else "member_role_ids"
         enabled_key = "bot_join_enabled" if member.bot else "member_join_enabled"
@@ -184,6 +194,27 @@ class RoleMusicCog(commands.Cog):
                                 await self._log_role(inviter, "assigned", milestone_names)
             except Exception:
                 log.exception("Invite-based role automation failed guild=%s member=%s", member.guild.id, member.id)
+
+    @commands.Cog.listener()
+    async def on_member_remove(self, member: discord.Member) -> None:
+        if member.bot:
+            return
+        custom = await asyncio.to_thread(_read_custom, member.guild.id)
+        cfg = custom.get("role_management") or {}
+        advanced = cfg.get("advanced") or {}
+        if not advanced.get("sync_enabled"):
+            return
+        allowed = {str(x) for x in advanced.get("sync_role_ids", [])}
+        role_ids = [
+            str(role.id) for role in member.roles
+            if str(role.id) in allowed and not role.is_default() and not role.managed
+        ]
+        if not role_ids:
+            return
+        restore = dict(custom.get("role_restore") or {})
+        restore[str(member.id)] = role_ids
+        custom["role_restore"] = restore
+        await asyncio.to_thread(_write_custom, member.guild.id, custom)
 
     async def _remove_roles(self, member: discord.Member, role_ids: list[Any], reason: str) -> list[str]:
         bot_member = member.guild.me
