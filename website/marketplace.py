@@ -340,6 +340,31 @@ def account_profile(account):
     )
 
 
+@marketplace_bp.post("/account/password")
+@account_required
+def account_change_password(account):
+    if request.form.get("csrf") != csrf_token():
+        abort(400)
+    current_password = request.form.get("current_password", "")
+    new_password = request.form.get("new_password", "")
+    repeated = request.form.get("repeat_password", "")
+    with SessionLocal() as db:
+        saved = db.get(WebsiteAccount, int(account.id))
+        if not saved or not check_password_hash(saved.password_hash, current_password):
+            flash("Your current password is incorrect.", "error")
+            return redirect(url_for("marketplace.account_profile"))
+        if len(new_password) < 8:
+            flash("Your new password must contain at least 8 characters.", "error")
+            return redirect(url_for("marketplace.account_profile"))
+        if new_password != repeated:
+            flash("The new passwords do not match.", "error")
+            return redirect(url_for("marketplace.account_profile"))
+        saved.password_hash = generate_password_hash(new_password, method="scrypt")
+        db.commit()
+    flash("Your password has been changed successfully.", "success")
+    return redirect(url_for("marketplace.account_profile"))
+
+
 @marketplace_bp.post("/account/discord/unlink")
 @account_required
 def discord_unlink(account):
