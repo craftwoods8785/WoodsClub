@@ -303,3 +303,8 @@ body.wc-reduced-motion #wc-season-layer{display:none!important}
 .mp-service-card .mp-service-logo{border-color:color-mix(in srgb,var(--service-glow,rgba(214,181,109,.35)) 70%,transparent);background:color-mix(in srgb,var(--service-glow,rgba(214,181,109,.2)) 12%,rgba(16,26,44,.9));color:#f4f5fa}
 .mp-service-card:before{content:"";position:absolute;inset:0;pointer-events:none;border-radius:inherit;border:1px solid transparent;background:linear-gradient(135deg,color-mix(in srgb,var(--service-glow,transparent) 38%,transparent),transparent 40%,transparent 72%,rgba(255,255,255,.04)) border-box;mask:linear-gradient(#000 0 0) padding-box,linear-gradient(#000 0 0);mask-composite:exclude;opacity:.55}
 .mp-service-card:hover .mp-service-logo{transform:translateY(-2px) rotate(-2deg);transition:transform .25s ease}
+
+
+/* Consistent line-icon language across service catalogue cards. */
+.mp-service-svg{display:block;width:30px;height:30px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
+.wc-home-service-grid .mp-icon svg{width:28px;height:28px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
