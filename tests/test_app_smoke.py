@@ -12,6 +12,7 @@ class MarketplaceSmokeTests(unittest.TestCase):
     def setUpClass(cls):
         flask_app.config.update(TESTING=True, WTF_CSRF_ENABLED=False)
         cls.client = flask_app.test_client()
+        cls.client.get('/service/website-development')
 
     def test_public_marketplace_pages_render(self):
         self.assertEqual(self.client.get("/").status_code, 200)
