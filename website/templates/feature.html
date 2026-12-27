@@ -268,6 +268,7 @@
         {% for ch in channels if ch.type in [0,5] %}
         <option value="{{ch.id}}" {% if level_settings.get('level_channel')|string == ch.id|string %}selected{% endif %}># {{ch.name}}</option>
         {% endfor %}
+        {% if level_settings.get('level_channel') and level_settings.get('level_channel')|string not in (channels|map(attribute='id')|map('string')|list) %}<option value="{{level_settings.get('level_channel')}}" selected>Saved channel (currently unavailable)</option>{% endif %}
       </select>
       <small>Free and Premium managers can choose the channel.</small>
     </label>
@@ -343,7 +344,7 @@
   <div class="card-title"><div><span class="eyebrow">PREMIUM AI CONTROL CENTER</span><h2>🤖 FRIDAY AI</h2></div><span class="badge gold">🟢 PREMIUM ACTIVE</span></div>
   <p>Each module is independently enabled. Premium expiry automatically disables FRIDAY while preserving your configuration.</p>
   <label class="switch-line"><input type="checkbox" name="enabled" {% if ai.enabled %}checked{% endif %}><span>💬 Enable AI Chat</span></label>
-  <label>AI Chat channel<select name="channel"><option value="">Select channel</option>{% for c in channels if c.type==0 %}<option value="{{c.id}}" {% if ai.channel_id|string == c.id|string %}selected{% endif %}># {{c.name}}</option>{% endfor %}</select></label>
+  <label>AI Chat channel<select name="channel"><option value="">Select channel</option>{% for c in channels if c.type==0 %}<option value="{{c.id}}" {% if ai.channel_id|string == c.id|string %}selected{% endif %}># {{c.name}}</option>{% endfor %}{% if ai.channel_id and ai.channel_id|string not in (channels|map(attribute='id')|map('string')|list) %}<option value="{{ai.channel_id}}" selected>Saved channel (currently unavailable)</option>{% endif %}</select></label>
   <label class="switch-line"><input type="checkbox" name="mention_only" {% if ai.mention_only %}checked{% endif %}><span>Mention Only</span></label>
   <label>Personality<select name="personality">{% for value,label in [('friendly','Friendly'),('developer','Developer'),('gaming','Gaming'),('study','Study'),('professional','Professional'),('funny','Funny'),('moderator','Moderator'),('expert','Expert'),('custom','Custom')] %}<option value="{{value}}" {% if (ai.personality or 'friendly')==value %}selected{% endif %}>{{label}}</option>{% endfor %}</select></label>
   <label>Custom instructions<textarea name="custom_instructions" maxlength="3000">{{ai.custom_instructions or ''}}</textarea></label>
