@@ -1,0 +1,101 @@
+{% extends 'base.html' %}
+{% block title %}Role Management — {{guild.name}} | WoodsClub{% endblock %}
+{% block content %}
+<div class="page-head">
+  <a class="crumb" href="{{url_for('main.server',gid=guild.id)}}">← {{guild.name}}</a>
+  <div class="eyebrow">SERVER AUTOMATION</div><h1>🎭 Role Management</h1>
+  <p>Configure automatic role assignment and role workflows. Level-Based Roles remain in the Levels card.</p>
+</div>
+{% set join=role_config.get('join_roles',{}) %}
+{% set auto=role_config.get('automatic',{}) %}
+{% set selfroles=role_config.get('self_roles',{}) %}
+{% set temp=role_config.get('temporary',{}) %}
+{% set advanced=role_config.get('advanced',{}) %}
+<form method="post">
+<input type="hidden" name="csrf" value="{{csrf}}">
+<section class="settings-card">
+  <div class="card-title"><div><span class="eyebrow">NEW MEMBER AUTOMATION</span><h2>Join Roles</h2></div></div>
+  <label class="switch-line"><input type="checkbox" name="member_join_enabled" {% if join.get('member_join_enabled') %}checked{% endif %}><span>Enable Member Join Roles</span></label>
+  <label>Roles for new human members<select name="member_role_ids" multiple size="6">{% for r in roles if r.id|string != guild.id|string and not r.managed %}<option value="{{r.id}}" {% if r.id in join.get('member_role_ids',[]) %}selected{% endif %}>{{r.name}} (position {{r.position}})</option>{% endfor %}</select></label>
+  <label class="switch-line"><input type="checkbox" name="bot_join_enabled" {% if join.get('bot_join_enabled') %}checked{% endif %}><span>Enable Bot Join Roles</span></label>
+  <label>Roles for bots<select name="bot_role_ids" multiple size="5">{% for r in roles if r.id|string != guild.id|string and not r.managed %}<option value="{{r.id}}" {% if r.id in join.get('bot_role_ids',[]) %}selected{% endif %}>{{r.name}} (position {{r.position}})</option>{% endfor %}</select></label>
+  <p class="muted">The bot skips @everyone, managed roles and roles at or above its highest role.</p>
+</section>
+<section class="settings-card">
+  <div class="card-title"><div><span class="eyebrow">AUTOMATIC ASSIGNMENT</span><h2>Automatic Roles</h2></div></div>
+  <label class="switch-line"><input type="checkbox" name="invite_enabled" {% if auto.get('invite_enabled') %}checked{% endif %}><span>Invite-Based Milestone Roles</span></label>
+  <label>Invite milestones (one per line: valid_invites:role_id)
+    <textarea name="invite_milestones" rows="3" placeholder="5:123456789012345678&#10;10:234567890123456789">{% for item in auto.get('invite_milestones',[]) %}{{item.invites}}:{{item.role_id}}{% if not loop.last %}{{'\n'}}{% endif %}{% endfor %}</textarea>
+  </label>
+  <p class="muted">Milestones reward the inviter after a new member is attributed by WoodsClub invite tracking.</p>
+  <label class="switch-line"><input type="checkbox" name="booster_enabled" {% if auto.get('booster_enabled') %}checked{% endif %}><span>Booster Roles</span></label>
+  <label>Booster roles<select name="booster_role_ids" multiple size="3">{% for r in roles if r.id|string != guild.id|string and not r.managed %}<option value="{{r.id}}" {% if r.id in auto.get('booster_role_ids',[]) %}selected{% endif %}>{{r.name}}</option>{% endfor %}</select></label>
+  <label class="switch-line"><input type="checkbox" name="verification_enabled" {% if auto.get('verification_enabled') %}checked{% endif %}><span>Verification Roles (after Discord membership screening)</span></label>
+  <label>Verification roles<select name="verification_role_ids" multiple size="3">{% for r in roles if r.id|string != guild.id|string and not r.managed %}<option value="{{r.id}}" {% if r.id in auto.get('verification_role_ids',[]) %}selected{% endif %}>{{r.name}}</option>{% endfor %}</select></label>
+  <label class="switch-line"><input type="checkbox" name="account_age_enabled" {% if auto.get('account_age_enabled') %}checked{% endif %}><span>Account Age Roles</span></label>
+  <label>Minimum account age (days)<input type="number" min="0" max="3650" name="account_age_days" value="{{auto.get('account_age_days',30)}}"></label>
+  <label>Account age roles<select name="account_age_role_ids" multiple size="3">{% for r in roles if r.id|string != guild.id|string and not r.managed %}<option value="{{r.id}}" {% if r.id in auto.get('account_age_role_ids',[]) %}selected{% endif %}>{{r.name}}</option>{% endfor %}</select></label>
+  <label class="switch-line"><input type="checkbox" name="membership_age_enabled" {% if auto.get('membership_age_enabled') %}checked{% endif %}><span>Server Membership Age Roles</span></label>
+  <label>Minimum server membership age (days)<input type="number" min="1" max="3650" name="membership_age_days" value="{{auto.get('membership_age_days',7)}}"></label>
+  <label>Membership age roles<select name="membership_age_role_ids" multiple size="3">{% for r in roles if r.id|string != guild.id|string and not r.managed %}<option value="{{r.id}}" {% if r.id in auto.get('membership_age_role_ids',[]) %}selected{% endif %}>{{r.name}}</option>{% endfor %}</select></label>
+  <p class="muted">Level-Based Roles are configured separately in Levels & XP and are intentionally not duplicated here.</p>
+</section>
+<section class="settings-card">
+  <div class="card-title"><div><span class="eyebrow">MEMBER-CONTROLLED ROLES</span><h2>Self Roles</h2></div></div>
+  <label class="switch-line"><input type="checkbox" name="self_roles_enabled" {% if selfroles.get('enabled') %}checked{% endif %}><span>Enable Self Role System</span></label>
+  <label>Roles members may select<select name="self_role_ids" multiple size="6">{% for r in roles if r.id|string != guild.id|string and not r.managed %}<option value="{{r.id}}" {% if r.id in selfroles.get('role_ids',[]) %}selected{% endif %}>{{r.name}}</option>{% endfor %}</select></label>
+  <label>Selection mode<select name="self_role_mode"><option value="multiple" {% if selfroles.get('mode','multiple')=='multiple' %}selected{% endif %}>Multiple roles</option><option value="exclusive" {% if selfroles.get('mode')=='exclusive' %}selected{% endif %}>One role only</option></select></label>
+  <label>Role menu type<select name="self_role_presentation"><option value="dropdown" {% if selfroles.get('presentation','dropdown')=='dropdown' %}selected{% endif %}>Dropdown menu</option><option value="buttons" {% if selfroles.get('presentation')=='buttons' %}selected{% endif %}>Role buttons</option><option value="reactions" {% if selfroles.get('presentation')=='reactions' %}selected{% endif %}>Reaction roles</option></select></label>
+  <label>Maximum selectable roles<input type="number" name="self_role_limit" min="1" max="25" value="{{selfroles.get('limit',5)}}"></label>
+  <p class="muted">Dropdowns, buttons and reaction-role panels use this allow-list; members cannot select roles outside it.</p>
+</section>
+<section class="settings-card">
+  <div class="card-title"><div><span class="eyebrow">EXPIRING ACCESS</span><h2>Temporary Roles</h2></div></div>
+  <label class="switch-line"><input type="checkbox" name="temporary_enabled" {% if temp.get('enabled') %}checked{% endif %}><span>Enable Temporary Role Expiry</span></label>
+  <label>Default duration (minutes)<input type="number" name="temporary_duration" min="1" max="525600" value="{{temp.get('default_duration_minutes',1440)}}"></label>
+  <p class="muted">Temporary assignments are removed automatically when their expiry time is reached.</p>
+</section>
+<section class="settings-card">
+  <div class="card-title"><div><span class="eyebrow">LOGGING</span><h2>Role Logs</h2></div></div>
+  <label class="switch-line"><input type="checkbox" name="logs_enabled" {% if role_config.get('logs_enabled') %}checked{% endif %}><span>Enable Role Logs</span></label>
+  <label>Discord log channel<select name="log_channel_id"><option value="">Select a text channel</option>{% for ch in channels if ch.type in [0,5] %}<option value="{{ch.id}}" {% if role_config.get('log_channel_id')|string == ch.id|string %}selected{% endif %}># {{ch.name}}</option>{% endfor %}</select></label>
+</section>
+<section class="settings-card">
+  <div class="card-title"><div><span class="eyebrow">ADVANCED AUTOMATION</span><h2>Additional Controls</h2></div></div>
+  {% for key,label in [('custom_rules_enabled','Custom Conditional Roles'),('auto_removal_enabled','Automatic Role Removal'),('sync_enabled','Role Synchronization'),('scheduled_enabled','Scheduled Roles'),('activity_enabled','Activity-Based Roles'),('milestones_enabled','Milestone Reward Roles'),('rotation_enabled','Role Rotation'),('language_enabled','Member-Selected Region / Language Roles')] %}
+  <label class="switch-line"><input type="checkbox" name="{{key}}" {% if advanced.get(key) %}checked{% endif %}><span>{{label}}</span></label>
+  {% endfor %}
+  <label>Roles to restore when a member rejoins<select name="sync_role_ids" multiple size="5">{% for r in roles if r.id|string != guild.id|string and not r.managed %}<option value="{{r.id}}" {% if r.id in advanced.get('sync_role_ids',[]) %}selected{% endif %}>{{r.name}}</option>{% endfor %}</select></label>
+  <p class="muted">Only the roles selected here are saved and restored when a member rejoins. Advanced scheduled, activity and rotation rule builders are separate automation modules.</p>
+</section>
+<div class="savebar"><span>Settings are saved per Discord server.</span><button class="btn primary" type="submit">Save Role Settings</button></div>
+</form>
+<section class="settings-card">
+  <div class="card-title"><div><span class="eyebrow">MANUAL TEMPORARY ASSIGNMENT</span><h2>Give a Temporary Role</h2></div></div>
+  <p>Assign an existing role to a member for a limited duration. WoodsClub removes it automatically after expiry.</p>
+  <form method="post" action="{{url_for('main.role_management_temporary',gid=guild.id)}}" class="two">
+    <input type="hidden" name="csrf" value="{{csrf}}">
+    <label>Member Discord ID<input name="member_id" inputmode="numeric" pattern="[0-9]{15,22}" placeholder="Discord user ID" required></label>
+    <label>Role<select name="role_id" required><option value="">Select role</option>{% for r in roles if r.id|string != guild.id|string and not r.managed %}<option value="{{r.id}}">{{r.name}}</option>{% endfor %}</select></label>
+    <label>Duration (minutes)<input type="number" name="duration_minutes" min="1" max="525600" value="{{temp.get('default_duration_minutes',1440)}}" required></label>
+    <div class="wide"><button class="btn primary" type="submit">Assign Temporary Role</button></div>
+  </form>
+</section>
+<section class="settings-card">
+  <div class="card-title"><div><span class="eyebrow">MEMBER SELF-SERVICE</span><h2>Publish Role Dropdown</h2></div></div>
+  <p>Publish a persistent dropdown menu so members can add or remove only the roles selected in your Self Roles allow-list.</p>
+  <form method="post" action="{{url_for('main.role_management_publish',gid=guild.id)}}" class="two">
+    <input type="hidden" name="csrf" value="{{csrf}}">
+    <label class="wide">Role menu channel
+      <select name="self_role_channel_id" required>
+        <option value="">Select a text channel</option>
+        {% for ch in channels if ch.type in [0,5] %}
+        <option value="{{ch.id}}" {% if selfroles.get('channel_id')|string == ch.id|string %}selected{% endif %}># {{ch.name}}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <div class="wide"><button class="btn primary" type="submit">Publish / Update Role Menu</button></div>
+  </form>
+  {% if selfroles.get('panel_message_id') %}<p class="muted">Last published message ID: {{selfroles.get('panel_message_id')}}</p>{% endif %}
+</section>
+{% endblock %}
