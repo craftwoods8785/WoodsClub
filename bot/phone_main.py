@@ -385,7 +385,7 @@ async def on_member_join(member: discord.Member):
 
     try:
         await channel.send(
-            content=None if embed else message,
+            content=member.mention if embed else message,
             embed=embed,
             allowed_mentions=discord.AllowedMentions(users=True, roles=False, everyone=False),
         )
