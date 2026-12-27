@@ -229,3 +229,23 @@ body{background:radial-gradient(ellipse at 10% 0%,color-mix(in srgb,var(--wc-gol
  .mp-nav-actions{order:2;margin-left:auto}
  .mp-links{order:3;margin-left:0}
 }
+
+
+/* Final mobile header override: keep navigation collapsed until menu is opened */
+@media(max-width:900px){
+  .mp-nav{display:flex;flex-direction:row!important;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;min-height:66px;height:auto}
+  .mp-brand{order:1;flex:1 1 auto;max-width:calc(100% - 112px)}
+  .mp-nav-actions{order:2;display:flex;flex:0 0 auto;align-items:center;gap:9px;margin-left:auto}
+  .mp-mobile-menu-toggle{display:flex;flex:0 0 42px;width:42px;height:42px;align-items:center;justify-content:center;gap:5px;padding:10px}
+  .mp-mobile-menu-toggle span{display:block;width:19px;height:2px;flex:0 0 2px;border-radius:2px;background:var(--wc-text)}
+  .mp-links{display:none!important;order:3;flex:0 0 100%;width:100%;margin:0;padding:10px 0 4px;flex-direction:column;align-items:stretch;gap:5px;overflow:visible;white-space:normal}
+  .mp-links.is-open{display:flex!important}
+  .mp-links>a,.mp-links>span{display:flex;width:100%;padding:11px 12px}
+}
+@media(max-width:600px){
+  .mp-nav{padding:9px 13px}
+  .mp-brand{max-width:calc(100% - 102px)}
+  .mp-brand img,.mp-brand-mark{width:38px;height:38px}
+  .mp-brand small{font-size:8px}
+  .mp-profile-icon{width:40px;height:40px}
+}
