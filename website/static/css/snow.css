@@ -38,7 +38,7 @@ body[data-season-theme="winter"] .mp-pill:hover{box-shadow:inset 0 1px 0 rgba(25
 body[data-active-season="winter"] #wc-season-layer{opacity:.9}
 .wc-winter-button{position:relative!important;isolation:isolate;overflow:hidden}
 .wc-winter-button .wc-button-snow{
- position:absolute;z-index:2;pointer-events:none;left:0;right:0;top:0;height:8px;
+ position:absolute;z-index:2;display:block!important;pointer-events:none;left:0;right:0;top:0;width:auto!important;height:8px;flex:none!important;
  border-radius:inherit;
  background:
   radial-gradient(ellipse at 9% 100%,#fff 0 34%,transparent 38%),
