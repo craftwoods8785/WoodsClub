@@ -26,6 +26,22 @@ document.addEventListener('DOMContentLoaded',()=>{
   };
   bindMenu('wc-mobile-menu-toggle','wc-primary-nav');
   bindMenu('mp-mobile-menu-toggle','mp-primary-nav');
+  const motionButtons=[...document.querySelectorAll('[data-motion-toggle]')];
+  let reducedMotion=false;
+  try{reducedMotion=localStorage.getItem('wc-reduced-motion')==='1';}catch(_error){}
+  const applyMotionPreference=()=>{
+    document.body.classList.toggle('wc-reduced-motion',reducedMotion);
+    motionButtons.forEach(button=>{
+      button.setAttribute('aria-pressed',String(reducedMotion));
+      button.textContent=reducedMotion?'Enable animations':'Reduce motion';
+    });
+  };
+  motionButtons.forEach(button=>button.addEventListener('click',()=>{
+    reducedMotion=!reducedMotion;
+    try{localStorage.setItem('wc-reduced-motion',reducedMotion?'1':'0');}catch(_error){}
+    applyMotionPreference();
+  }));
+  applyMotionPreference();
   document.querySelectorAll('[data-current-year]').forEach(node=>node.textContent=String(new Date().getFullYear()));
   document.querySelectorAll('img').forEach(img=>{
     if(!img.closest('header,.nav,.mp-nav,.wc-sidebar-brand,.brand'))img.loading='lazy';
