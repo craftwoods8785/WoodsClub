@@ -36,4 +36,4 @@ body[class*="admin"] .admin-edit>*{min-width:0;max-width:100%}
 }
 
 body[class*="admin"]{overflow-x:clip}
-body[class*="admin"] .wc-auth-main{overflow:visible}
+body[class*="admin"] .wc-auth-main{overflow-x:clip;overflow-y:visible}
