@@ -14,7 +14,7 @@ import discord
 from discord.ext import commands, tasks
 
 from database.core import SessionLocal
-from database.models import PremiumUser, ServerConfig
+from database.models import AuditLog, PremiumUser, ServerConfig
 
 log = logging.getLogger("woodsclub.role_music")
 
@@ -90,6 +90,17 @@ class RoleMusicCog(commands.Cog):
     async def _log_role(self, member: discord.Member, action: str, role_names: list[str]) -> None:
         custom = await asyncio.to_thread(_read_custom, member.guild.id)
         cfg = custom.get("role_management") or {}
+        try:
+            with SessionLocal() as db:
+                db.add(AuditLog(
+                    guild_id=member.guild.id,
+                    actor_id=member.id,
+                    action=f"role.{action}",
+                    details=f"Roles: {', '.join(role_names)}",
+                ))
+                db.commit()
+        except Exception:
+            log.exception("Could not save role history for guild %s member %s", member.guild.id, member.id)
         if not cfg.get("logs_enabled") or not cfg.get("log_channel_id"):
             return
         channel = member.guild.get_channel(int(cfg["log_channel_id"]))
