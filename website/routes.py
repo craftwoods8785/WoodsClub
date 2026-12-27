@@ -1724,6 +1724,7 @@ def role_management(gid):
                 "milestones_enabled", "rotation_enabled", "language_enabled",
             ):
                 advanced[key] = key in request.form
+            advanced["sync_role_ids"] = _selected_role_ids(request.form, "sync_role_ids", valid_roles)
 
             log_channel = str(request.form.get("log_channel_id", "")).strip()
             if log_channel and log_channel not in valid_text_channels:
