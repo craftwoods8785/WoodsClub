@@ -1727,7 +1727,9 @@ def role_management(gid):
             advanced["sync_role_ids"] = _selected_role_ids(request.form, "sync_role_ids", valid_roles)
 
             log_channel = str(request.form.get("log_channel_id", "")).strip()
-            if log_channel and log_channel not in valid_text_channels:
+            if channel_error:
+                flash("Discord channels could not be verified. Your previous role log channel was kept.", "error")
+            elif log_channel and log_channel not in valid_text_channels:
                 flash("The selected role log channel is invalid. Your previous channel was kept.", "error")
             else:
                 saved["log_channel_id"] = log_channel or None
