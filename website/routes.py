@@ -479,7 +479,10 @@ def callback():
             db.add(link)
             db.commit()
         session["website_account_id"] = account_id
-        flash("Discord connected. Your eligible servers are ready to manage.", "success")
+        flash("Discord connected. Your account is verified for WoodsClub orders.", "success")
+        next_url = payload.get("next")
+        if isinstance(next_url, str) and next_url.startswith("/") and not next_url.startswith("//"):
+            return redirect(next_url)
         return redirect(url_for("main.dashboard"))
 
     # Return to the protected page that initiated Discord OAuth, if any.
