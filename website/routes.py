@@ -1759,6 +1759,127 @@ def role_management(gid):
     )
 
 
+
+@bp.post("/server/<int:gid>/role-management/publish")
+def role_management_publish(gid):
+    required = require_login()
+    if required:
+        return required
+    guild = user_guild(gid)
+    if not guild:
+        abort(403)
+    if request.form.get("csrf") != csrf_token():
+        abort(400)
+
+    channel_id = str(request.form.get("self_role_channel_id", "")).strip()
+    channels, channel_error = guild_channels(gid)
+    channel = next(
+        (item for item in channels if str(item.get("id")) == channel_id and int(item.get("type", -1)) in (0, 5)),
+        None,
+    )
+    if channel_error or not channel:
+        flash("Select a valid text channel that WoodsClub can access.", "error")
+        return redirect(url_for("main.role_management", gid=gid))
+
+    with SessionLocal() as db:
+        config = db.get(ServerConfig, gid)
+        custom = dict(config.custom_data or {}) if config else {}
+        role_cfg = dict(custom.get("role_management") or {})
+        self_roles = dict(role_cfg.get("self_roles") or {})
+        if not self_roles.get("enabled"):
+            flash("Enable Self Roles and save the settings before publishing the menu.", "error")
+            return redirect(url_for("main.role_management", gid=gid))
+        allowed_ids = [str(x) for x in self_roles.get("role_ids", [])][:25]
+        if not allowed_ids:
+            flash("Select at least one allowed self role before publishing.", "error")
+            return redirect(url_for("main.role_management", gid=gid))
+        try:
+            maximum = max(1, min(25, int(self_roles.get("limit", 5))))
+        except (TypeError, ValueError):
+            maximum = 5
+        maximum = min(maximum, len(allowed_ids))
+        previous_message_id = self_roles.get("panel_message_id")
+        previous_channel_id = str(self_roles.get("channel_id") or "")
+
+    roles, role_error = guild_roles(gid)
+    if role_error:
+        flash("Discord roles could not be verified. The existing menu was not changed.", "error")
+        return redirect(url_for("main.role_management", gid=gid))
+    role_lookup = {
+        str(item.get("id")): item for item in roles
+        if str(item.get("id")) != str(gid) and not item.get("managed")
+    }
+    options = [
+        {
+            "label": str(role_lookup[rid].get("name", "Role"))[:100],
+            "value": rid,
+            "description": f"Select or remove {str(role_lookup[rid].get('name', 'this role'))[:90]}",
+        }
+        for rid in allowed_ids if rid in role_lookup
+    ]
+    if not options:
+        flash("None of the configured self roles are currently assignable.", "error")
+        return redirect(url_for("main.role_management", gid=gid))
+
+    payload = {
+        "embeds": [{
+            "title": "🎭 Choose Your Roles",
+            "description": "Use the dropdown below to add or remove your selectable server roles.",
+            "color": 13938487,
+            "footer": {"text": "WoodsClub • Self Roles"},
+        }],
+        "components": [{
+            "type": 1,
+            "components": [{
+                "type": 3,
+                "custom_id": f"woodsclub:selfroles:{gid}",
+                "placeholder": "Choose your roles",
+                "min_values": 0,
+                "max_values": min(maximum, len(options)),
+                "options": options,
+            }],
+        }],
+    }
+
+    message = None
+    error = None
+    if previous_message_id and previous_channel_id == channel_id:
+        message, error = bot_request(
+            f"/channels/{channel_id}/messages/{int(previous_message_id)}",
+            method="PATCH",
+            json=payload,
+        )
+    if error or message is None:
+        message, error = bot_request(
+            f"/channels/{channel_id}/messages",
+            method="POST",
+            json=payload,
+        )
+    if error or not message:
+        flash("WoodsClub could not publish the role menu. Check its View Channel and Send Messages permissions.", "error")
+        return redirect(url_for("main.role_management", gid=gid))
+
+    with SessionLocal() as db:
+        config = db.get(ServerConfig, gid)
+        if config is None:
+            config = ServerConfig(guild_id=gid)
+            db.add(config)
+            db.flush()
+        custom = dict(config.custom_data or {})
+        role_cfg = dict(custom.get("role_management") or {})
+        self_roles = dict(role_cfg.get("self_roles") or {})
+        self_roles["channel_id"] = channel_id
+        self_roles["panel_message_id"] = str(message.get("id") or previous_message_id or "")
+        role_cfg["self_roles"] = self_roles
+        custom["role_management"] = role_cfg
+        config.custom_data = custom
+        db.add(AuditLog(guild_id=gid, actor_id=int(current_user()["id"]), action="server.roles.publish", details="Published self-role dropdown"))
+        db.commit()
+
+    flash("Self-role dropdown published successfully.", "success")
+    return redirect(url_for("main.role_management", gid=gid))
+
+
 @bp.route("/server/<int:gid>/music-system", methods=["GET", "POST"])
 def music_system(gid):
     required = require_login()
