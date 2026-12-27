@@ -10,7 +10,7 @@
 <title>{% block title %}WoodsClub | Digital Development Studio{% endblock %}</title>
 <style>:root{--wc-bg:{{active_theme.bg}};--wc-panel:{{active_theme.panel}};--wc-gold:{{active_theme.accent}};--wc-gold2:{{active_theme.accent2}};--wc-text:{{active_theme.text}};--wc-muted:{{active_theme.muted}}}</style>
 <link rel="stylesheet" href="{{url_for('static',filename='css/marketplace.css')}}?v=20261227-1"><link rel="stylesheet" href="{{url_for('static',filename='css/seasonal-themes.css')}}?v=20261226-2"><link rel="stylesheet" href="{{url_for('static',filename='css/master-admin.css')}}?v=20261226-1"><link rel="stylesheet" href="{{url_for('static',filename='css/snow.css')}}?v=20261226-2">
-</head>
+<link rel="stylesheet" href="{{url_for('static',filename='css/premium-glass.css',v='20261227-1')}}"></head>
 <body data-season-theme="{{season_theme|default('default')}}" data-season-effects="{{'on' if season_effects_enabled|default(true) else 'off'}}" data-season-intensity="{{season_effects_intensity|default('2')}}">
 <header class="mp-nav">
 <a class="mp-brand" href="{{url_for('main.home')}}">{% if site_logo %}<img src="{{site_logo}}" alt="WoodsClub logo">{% else %}<span class="mp-brand-mark">W</span>{% endif %}<span>WOODsCLUB<small>BUILD • DEVELOP • CREATE</small></span></a>
@@ -27,4 +27,4 @@
 {% with messages=get_flashed_messages(with_categories=true) %}{% if messages %}<div class="mp-main mp-flashes" role="status" aria-live="polite" aria-atomic="false">{% for category,message in messages %}<div class="mp-flash {{category}}" role="{{'alert' if category in ['error','danger'] else 'status'}}">{{message}}</div>{% endfor %}</div>{% endif %}{% endwith %}
 <main class="mp-main">{% block content %}{% endblock %}</main>
 <footer class="mp-footer"><div><strong>WoodsClub</strong><br>© <span data-current-year>2026</span> • Made by Himanshu</div><nav><a href="/privacy">Privacy Policy</a><a href="/terms">Terms of Service</a><a href="/support">Support</a><a href="{{discord_invite|default('https://discord.gg/mXhtdxzkJ8')}}" target="_blank" rel="noopener">Official Discord ↗</a></nav></footer>
-<script src="{{url_for('static',filename='js/seasonal-effects.js',v='20261226-2')}}" defer></script><script src="/static/js/app.js?v=20261226-4" defer></script></body></html>
+<script src="{{url_for('static',filename='js/seasonal-effects.js',v='20261226-2')}}" defer></script><script src="/static/js/app.js?v=20261226-4" defer></script><script src="{{url_for('static',filename='js/scroll-reveal.js',v='20261227-1')}}" defer></script></body></html>
