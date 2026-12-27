@@ -429,6 +429,28 @@ def my_orders(account):
     return render_template("marketplace_orders.html", **_context(account, orders=orders, order_statuses=ORDER_STATUSES))
 
 
+@marketplace_bp.get("/services")
+def services_catalogue():
+    account = _account()
+    with SessionLocal() as db:
+        _ensure_services(db)
+        _ensure_packages(db)
+        rows = db.query(WebsiteService).filter_by(enabled=True).order_by(
+            WebsiteService.sort_order.asc(), WebsiteService.name.asc()
+        ).all()
+        service_cards = []
+        for service in rows:
+            package = db.query(WebsitePackage).filter_by(
+                service_slug=service.slug, enabled=True
+            ).order_by(WebsitePackage.price.asc(), WebsitePackage.sort_order.asc()).first()
+            quote = _price_quote(db, service.slug, package) if package else None
+            service_cards.append({"service": service, "package": package, "quote": quote})
+    return render_template(
+        "marketplace_services.html",
+        **_context(account, service_cards=service_cards),
+    )
+
+
 @marketplace_bp.get("/service/<slug>")
 def service_detail(account=None, slug=None):
     account = _account();
