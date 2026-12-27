@@ -230,6 +230,65 @@ class RoleMusicCog(commands.Cog):
             if names:
                 await self._log_role(after, "assigned", names)
 
+    @commands.Cog.listener()
+    async def on_interaction(self, interaction: discord.Interaction) -> None:
+        if interaction.type is not discord.InteractionType.component:
+            return
+        data = interaction.data or {}
+        custom_id = str(data.get("custom_id") or "")
+        prefix = "woodsclub:selfroles:"
+        if not custom_id.startswith(prefix):
+            return
+        try:
+            configured_guild_id = int(custom_id[len(prefix):])
+        except ValueError:
+            return
+        if interaction.guild is None or interaction.guild.id != configured_guild_id:
+            await interaction.response.send_message("This role menu is not valid for this server.", ephemeral=True)
+            return
+        if not isinstance(interaction.user, discord.Member):
+            await interaction.response.send_message("Join the server before selecting roles.", ephemeral=True)
+            return
+
+        custom = await asyncio.to_thread(_read_custom, configured_guild_id)
+        cfg = custom.get("role_management") or {}
+        self_roles = cfg.get("self_roles") or {}
+        if not self_roles.get("enabled"):
+            await interaction.response.send_message("Self Roles are currently disabled by the server administrators.", ephemeral=True)
+            return
+        allowed = {str(x) for x in self_roles.get("role_ids", [])}
+        selected = list(dict.fromkeys(str(x) for x in (data.get("values") or [])))
+        if any(value not in allowed for value in selected):
+            await interaction.response.send_message("One or more selected roles are not allowed.", ephemeral=True)
+            return
+        try:
+            maximum = max(1, min(25, int(self_roles.get("limit", 5))))
+        except (TypeError, ValueError):
+            maximum = 5
+        mode = self_roles.get("mode", "multiple")
+        if len(selected) > maximum or (mode == "exclusive" and len(selected) > 1):
+            await interaction.response.send_message("Your selection exceeds this server's role-selection limit.", ephemeral=True)
+            return
+
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        member = interaction.user
+        current = {str(role.id) for role in member.roles if str(role.id) in allowed}
+        remove_ids = sorted(current - set(selected))
+        add_ids = sorted(set(selected) - current)
+        removed = await self._remove_roles(member, remove_ids, "WoodsClub self-role menu selection")
+        added = await self._assign_roles(member, add_ids, "WoodsClub self-role menu selection")
+        if added or removed:
+            await self._log_role(member, "updated", added + removed)
+            await interaction.followup.send(
+                f"Updated your roles. Added: {len(added)} · Removed: {len(removed)}.",
+                ephemeral=True,
+            )
+        else:
+            await interaction.followup.send(
+                "Your roles are already up to date, or the bot cannot manage one of the selected roles.",
+                ephemeral=True,
+            )
+
     async def _premium_required(self, music: dict[str, Any]) -> bool:
         if not music.get("premium_required"):
             return False
