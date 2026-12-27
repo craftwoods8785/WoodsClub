@@ -48,14 +48,19 @@ def _read_custom(guild_id: int) -> dict[str, Any]:
         return {}
 
 
-def _write_custom(guild_id: int, custom: dict[str, Any]) -> None:
-    with SessionLocal() as db:
-        row = db.get(ServerConfig, int(guild_id))
-        if row is None:
-            row = ServerConfig(guild_id=int(guild_id))
-            db.add(row)
-        row.custom_data = custom
-        db.commit()
+def _write_custom(guild_id: int, custom: dict[str, Any]) -> bool:
+    try:
+        with SessionLocal() as db:
+            row = db.get(ServerConfig, int(guild_id))
+            if row is None:
+                row = ServerConfig(guild_id=int(guild_id))
+                db.add(row)
+            row.custom_data = custom
+            db.commit()
+        return True
+    except Exception:
+        log.exception("Could not persist WoodsClub automation settings for guild %s", guild_id)
+        return False
 
 
 def _update_music_channels(guild_id: int, active: list[dict[str, int]]) -> None:
@@ -361,7 +366,13 @@ class RoleMusicCog(commands.Cog):
         custom = await asyncio.to_thread(_read_custom, guild.id)
         music["active_channels"] = active
         custom["music_system"] = music
-        await asyncio.to_thread(_write_custom, guild.id, custom)
+        persisted = await asyncio.to_thread(_write_custom, guild.id, custom)
+        if not persisted:
+            try:
+                await channel.delete(reason="Join-to-Create tracking could not be saved")
+            except discord.HTTPException:
+                log.exception("Could not roll back untracked Join-to-Create channel %s", channel.id)
+            return
 
         try:
             await member.move_to(channel, reason="WoodsClub Join-to-Create")
