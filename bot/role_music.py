@@ -558,7 +558,9 @@ class RoleMusicCog(commands.Cog):
                         log.exception("Could not delete owner room guild=%s channel=%s", guild_id, before.channel.id)
                     if deleted:
                         await self._remove_record(guild_id, before.channel.id)
-                    return
+                        active = [x for x in active if x["channel_id"] != before.channel.id]
+                    else:
+                        return
 
             if not after.channel:
                 return
