@@ -1214,8 +1214,19 @@ def feature(gid, feature):
                                 flash(f"Ticket panel could not be sent to #{target.get('name', 'selected channel')}: {err}", "error")
                             else:
                                 flash(f"Ticket panel sent to #{target.get('name', 'selected channel')}.", "success")
-            elif feature == "suggestions": c.suggestion_channel=int(request.form["channel"]) if request.form.get("channel","").isdigit() else c.suggestion_channel
-            elif feature == "announcements": c.announcement_channel=int(request.form["channel"]) if request.form.get("channel","").isdigit() else c.announcement_channel
+            elif feature in {"suggestions", "announcements"}:
+                channel_value = (request.form.get("channel") or "").strip()
+                valid_channel = (
+                    channel_value.isdigit()
+                    and any(str(ch.get("id", "")) == channel_value and int(ch.get("type", -1)) in (0, 5) for ch in channels)
+                )
+                field_name = "suggestion_channel" if feature == "suggestions" else "announcement_channel"
+                if valid_channel:
+                    setattr(c, field_name, int(channel_value))
+                elif not channel_value and not ch_err:
+                    setattr(c, field_name, None)
+                else:
+                    flash("The selected channel could not be verified. Your previously saved channel was kept.", "error")
             elif feature == "levels":
                 level_data = (c.custom_data or {}).copy()
                 level_data["xp_enabled"] = "enabled" in request.form
@@ -1276,7 +1287,20 @@ def feature(gid, feature):
                     # while the manager's Premium subscription is inactive.
 
                 c.custom_data = level_data
-            elif feature == "polls": c.custom_data={**(c.custom_data or {}),"poll_channel":request.form.get("channel","")}
+            elif feature == "polls":
+                channel_value = (request.form.get("channel") or "").strip()
+                poll_data = dict(c.custom_data or {})
+                valid_channel = (
+                    channel_value.isdigit()
+                    and any(str(ch.get("id", "")) == channel_value and int(ch.get("type", -1)) in (0, 5) for ch in channels)
+                )
+                if valid_channel:
+                    poll_data["poll_channel"] = channel_value
+                elif not channel_value and not ch_err:
+                    poll_data["poll_channel"] = ""
+                else:
+                    flash("The selected poll channel could not be verified. Your previously saved channel was kept.", "error")
+                c.custom_data = poll_data
             elif feature == "roles": c.custom_data={**(c.custom_data or {}),"role_menu_channel":request.form.get("channel","")}
             elif feature == "ai":
                 if not prem:
