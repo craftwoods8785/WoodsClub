@@ -37,3 +37,18 @@ html,body{width:100%;max-width:100%;overflow-x:hidden}
  .wc-footer-showcase{padding-bottom:36px!important}
  .wc-footer-showcase .showcase-card{padding:22px!important;grid-template-columns:minmax(0,1fr)!important}
 }
+
+/* Final narrow-screen guard for dashboard cards and long account labels. */
+@media(max-width:700px){
+ .wc-dashboard,.wc-dashboard-hero,.wc-dashboard-profile-card,.wc-metrics,.wc-metric,
+ .wc-section,.server-grid,.wc-feature-grid,.wc-feature-card,.showcase-card{
+  width:100%!important;min-width:0!important;max-width:100%!important;box-sizing:border-box!important;
+ }
+ .wc-dashboard{overflow-x:clip!important}
+ .wc-dashboard *{min-width:0;max-width:100%;box-sizing:border-box}
+ .wc-metric strong,.wc-metric span,.wc-server-card h3,.wc-feature-card h3,
+ .wc-feature-card p,.wc-dashboard-welcome p{overflow-wrap:anywhere;word-break:break-word}
+ .wc-dashboard-hero,.wc-section{margin-inline:0!important}
+ .wc-metrics{padding-inline:12px!important}
+ .wc-metric{margin-inline:0!important}
+}
