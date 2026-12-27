@@ -198,7 +198,7 @@ class RoleMusicCog(commands.Cog):
         overwrites: dict[Any, discord.PermissionOverwrite] = {
             guild.default_role: discord.PermissionOverwrite(view_channel=False, connect=False),
             member: discord.PermissionOverwrite(
-                view_channel=True, connect=True, manage_channels=True, manage_permissions=True
+                view_channel=True, connect=True, manage_channels=True
             ),
             bot_member: discord.PermissionOverwrite(
                 view_channel=True, connect=True, manage_channels=True, move_members=True
@@ -256,13 +256,16 @@ class RoleMusicCog(commands.Cog):
                     None,
                 )
                 if owned and (after.channel is None or after.channel.id != before.channel.id):
+                    deleted = False
                     try:
                         await before.channel.delete(reason="Join-to-Create owner left")
+                        deleted = True
                     except discord.NotFound:
-                        pass
+                        deleted = True
                     except (discord.Forbidden, discord.HTTPException):
                         log.exception("Could not delete owner room guild=%s channel=%s", guild_id, before.channel.id)
-                    await self._remove_record(guild_id, before.channel.id)
+                    if deleted:
+                        await self._remove_record(guild_id, before.channel.id)
                     return
 
             if not after.channel:
@@ -294,7 +297,17 @@ class RoleMusicCog(commands.Cog):
                 if channel is None:
                     changed = True
                     continue
-                if owner and getattr(owner.voice, "channel", None) and owner.voice.channel.id == channel.id:
+                if owner is None:
+                    try:
+                        owner = await guild.fetch_member(record["owner_id"])
+                    except discord.NotFound:
+                        owner = None
+                    except (discord.Forbidden, discord.HTTPException):
+                        # An uncached owner is not proof that they left. Keep
+                        # the room record until Discord can be checked safely.
+                        remaining.append(record)
+                        continue
+                if owner is not None and getattr(owner.voice, "channel", None) and owner.voice.channel.id == channel.id:
                     remaining.append(record)
                     continue
                 try:
