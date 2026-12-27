@@ -359,3 +359,19 @@ body.wc-reduced-motion #wc-season-layer{display:none!important}
 .mp-services-next p{max-width:650px}
 @media(max-width:900px){.mp-services-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:600px){.mp-services-grid{grid-template-columns:minmax(0,1fr)}.mp-services-hero{padding:24px 18px}.mp-services-next{align-items:stretch;flex-direction:column}.mp-services-next .mp-button{width:100%;justify-content:center}}
+
+
+/* Marketplace admin shell uses its own base layout, so scope its phone rules explicitly. */
+.mp-master-admin-nav{display:flex;flex-wrap:wrap;gap:9px;max-width:100%}
+.mp-master-admin-nav a{flex:1 1 155px;min-width:0;text-align:center;justify-content:center}
+.page-marketplace-marketplace_admin .mp-stat-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr))}
+.page-marketplace-marketplace_admin .mp-theme-colors{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.page-marketplace-marketplace_admin .mp-two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.page-marketplace-marketplace_admin .mp-card,.page-marketplace-marketplace_admin form,.page-marketplace-marketplace_admin label{min-width:0;max-width:100%}
+.page-marketplace-marketplace_admin input,.page-marketplace-marketplace_admin select,.page-marketplace-marketplace_admin textarea{max-width:100%;min-width:0;box-sizing:border-box}
+@media(max-width:760px){
+ .mp-master-admin-nav a{flex:1 1 100%}
+ .page-marketplace-marketplace_admin .mp-theme-colors,.page-marketplace-marketplace_admin .mp-two{grid-template-columns:minmax(0,1fr)}
+ .page-marketplace-marketplace_admin .mp-stat-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:420px){.page-marketplace-marketplace_admin .mp-stat-grid{grid-template-columns:minmax(0,1fr)}}
