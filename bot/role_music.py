@@ -160,6 +160,9 @@ class RoleMusicCog(commands.Cog):
         # Invite milestones reward the inviter, not the newly joined member.
         if automatic.get("invite_enabled"):
             try:
+                # Invite attribution runs in a parallel gateway listener.
+                # Give it a moment to finish its invite-use comparison first.
+                await asyncio.sleep(1.0)
                 from bot.invites import _guild_data, _stats_for
                 invite_record = _guild_data(member.guild.id).get("members", {}).get(str(member.id), {})
                 inviter_id = int(invite_record.get("inviter_id") or 0)
@@ -419,7 +422,8 @@ class RoleMusicCog(commands.Cog):
         for guild in list(self.bot.guilds):
             custom = await asyncio.to_thread(_read_custom, guild.id)
             cfg = dict(custom.get("role_management") or {})
-            assignments = list(cfg.get("temporary_assignments") or [])
+            temporary_enabled = bool((cfg.get("temporary") or {}).get("enabled"))
+            assignments = list(cfg.get("temporary_assignments") or []) if temporary_enabled else []
             keep = []
             automatic = cfg.get("automatic") or {}
             if automatic.get("membership_age_enabled") and automatic.get("membership_age_role_ids"):
