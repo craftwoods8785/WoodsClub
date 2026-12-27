@@ -9,6 +9,6 @@
 <label>Password<input type="password" name="password" autocomplete="current-password" required placeholder="Your password"></label>
 <button class="mp-button primary" type="submit">Login to WoodsClub</button>
 </form>
-<p class="mp-muted">New to WoodsClub? <a href="{{url_for('main.register')}}" style="color:var(--wc-gold2)">Create an account</a>.</p>
+<p class="mp-muted">New to WoodsClub? <a href="{{url_for('main.register',next=next)}}" style="color:var(--wc-gold2)">Create an account</a>.</p>
 </div></section>
 {% endblock %}
