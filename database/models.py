@@ -12,6 +12,56 @@ class SiteSetting(Base):
     value: Mapped[str] = mapped_column(String(120), default="")
 
 
+class WebsiteAccount(Base):
+    """Email/password identity shared with the WoodsClub marketplace."""
+    __tablename__ = "website_accounts"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    username: Mapped[str] = mapped_column(String(32), unique=True, index=True)
+    first_name: Mapped[str] = mapped_column(String(80))
+    last_name: Mapped[str] = mapped_column(String(80))
+    email: Mapped[str] = mapped_column(String(254), unique=True, index=True)
+    password_hash: Mapped[str] = mapped_column(String(255))
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class WebsiteDiscordLink(Base):
+    """Verified Discord identity linked to a marketplace account."""
+    __tablename__ = "website_discord_links"
+    discord_user_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    account_id: Mapped[int] = mapped_column(ForeignKey("website_accounts.id"), unique=True, index=True)
+    discord_username: Mapped[str] = mapped_column(String(120))
+    display_name: Mapped[str] = mapped_column(String(120))
+    avatar: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    guilds: Mapped[list] = mapped_column(JSON, default=list)
+    linked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class WebsiteOrder(Base):
+    """Marketplace order row shared with the website."""
+    __tablename__ = "website_orders"
+    id: Mapped[str] = mapped_column(String(24), primary_key=True)
+    account_id: Mapped[int] = mapped_column(ForeignKey("website_accounts.id"), index=True)
+    service_slug: Mapped[str] = mapped_column(String(60), index=True)
+    service_name: Mapped[str] = mapped_column(String(120))
+    requirements: Mapped[dict] = mapped_column(JSON, default=dict)
+    status: Mapped[str] = mapped_column(String(40), default="awaiting_discord_ticket", index=True)
+    discord_ticket_channel_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
+
+
+class WebsiteOrderEvent(Base):
+    """Shared audit trail for marketplace status changes."""
+    __tablename__ = "website_order_events"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    order_id: Mapped[str] = mapped_column(ForeignKey("website_orders.id"), index=True)
+    actor_account_id: Mapped[int | None] = mapped_column(ForeignKey("website_accounts.id"), nullable=True)
+    status: Mapped[str] = mapped_column(String(40))
+    note: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
 class User(Base):
     __tablename__="users"
     id: Mapped[int]=mapped_column(BigInteger,primary_key=True)
