@@ -347,6 +347,57 @@ class RoleMusicCog(commands.Cog):
                 ephemeral=True,
             )
 
+    async def _handle_reaction_role(self, payload: discord.RawReactionActionEvent, adding: bool) -> None:
+        if not payload.guild_id or not payload.message_id or (self.bot.user and payload.user_id == self.bot.user.id):
+            return
+        guild = self.bot.get_guild(payload.guild_id)
+        if guild is None:
+            return
+        member = payload.member if adding else guild.get_member(payload.user_id)
+        if member is None:
+            try:
+                member = await guild.fetch_member(payload.user_id)
+            except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+                return
+        if member.bot:
+            return
+        custom = await asyncio.to_thread(_read_custom, guild.id)
+        cfg = custom.get("role_management") or {}
+        self_roles = cfg.get("self_roles") or {}
+        if (
+            not self_roles.get("enabled")
+            or self_roles.get("presentation") != "reactions"
+            or str(self_roles.get("panel_message_id") or "") != str(payload.message_id)
+            or str(self_roles.get("channel_id") or "") != str(payload.channel_id)
+        ):
+            return
+        emoji = str(payload.emoji)
+        mapping = next(
+            (item for item in self_roles.get("reaction_roles", []) if str(item.get("emoji")) == emoji),
+            None,
+        )
+        if not mapping:
+            return
+        role_id = str(mapping.get("role_id"))
+        if role_id not in {str(x) for x in self_roles.get("role_ids", [])}:
+            return
+        if adding:
+            names = await self._assign_roles(member, [role_id], "WoodsClub reaction role added")
+            if names:
+                await self._log_role(member, "assigned", names)
+        else:
+            names = await self._remove_roles(member, [role_id], "WoodsClub reaction role removed")
+            if names:
+                await self._log_role(member, "removed", names)
+
+    @commands.Cog.listener()
+    async def on_raw_reaction_add(self, payload: discord.RawReactionActionEvent) -> None:
+        await self._handle_reaction_role(payload, True)
+
+    @commands.Cog.listener()
+    async def on_raw_reaction_remove(self, payload: discord.RawReactionActionEvent) -> None:
+        await self._handle_reaction_role(payload, False)
+
     async def _premium_required(self, music: dict[str, Any]) -> bool:
         if not music.get("premium_required"):
             return False
