@@ -139,6 +139,36 @@ class ResponsiveBrowserTests(unittest.TestCase):
         self.assertIn("CI Browser Order", page.locator("body").inner_text())
         context.close()
 
+        with client.session_transaction() as session:
+            session["discord_user"] = {
+                "id": "9988776655",
+                "username": "ci_browser_customer",
+                "avatar": None,
+                "guilds": [],
+            }
+        admin_cookie = client.get_cookie("session")
+        admin_context = self.browser.new_context(viewport={"width": 390, "height": 844})
+        admin_context.add_cookies([{
+            "name": "session",
+            "value": admin_cookie.value,
+            "url": BASE_URL,
+        }])
+        admin_page = admin_context.new_page()
+        for path in ("/admin", "/admin/marketplace"):
+            for width in (390, 1440):
+                admin_page.set_viewport_size({"width": width, "height": 900})
+                response = admin_page.goto(BASE_URL + path, wait_until="networkidle")
+                self.assertIsNotNone(response)
+                self.assertEqual(response.status, 200, f"{path} returned {response.status}")
+                widths = admin_page.evaluate("""() => ({
+                    viewport: window.innerWidth,
+                    document: document.documentElement.scrollWidth,
+                    body: document.body.scrollWidth
+                })""")
+                self.assertLessEqual(widths["document"], width + 1, f"Admin overflow at {path}: {widths}")
+                self.assertLessEqual(widths["body"], width + 1, f"Admin body overflow at {path}: {widths}")
+        admin_context.close()
+
 
 if __name__ == "__main__":
     unittest.main()
