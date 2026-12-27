@@ -1760,6 +1760,114 @@ def role_management(gid):
 
 
 
+
+@bp.post("/server/<int:gid>/role-management/temporary")
+def role_management_temporary(gid):
+    required = require_login()
+    if required:
+        return required
+    guild = user_guild(gid)
+    if not guild:
+        abort(403)
+    if request.form.get("csrf") != csrf_token():
+        abort(400)
+
+    try:
+        member_id = int(request.form.get("member_id", "0"))
+        role_id = int(request.form.get("role_id", "0"))
+        duration = max(1, min(525600, int(request.form.get("duration_minutes", "1440"))))
+    except (TypeError, ValueError):
+        flash("Enter a valid Discord member ID, role and duration.", "error")
+        return redirect(url_for("main.role_management", gid=gid))
+
+    roles, role_error = guild_roles(gid)
+    if role_error:
+        flash("Discord roles could not be verified. No role was assigned.", "error")
+        return redirect(url_for("main.role_management", gid=gid))
+    role = next((item for item in roles if int(item.get("id", 0)) == role_id), None)
+    if not role or role_id == gid or role.get("managed"):
+        flash("Choose an existing, assignable server role.", "error")
+        return redirect(url_for("main.role_management", gid=gid))
+
+    bot_user, error = bot_request("/users/@me")
+    if error or not bot_user:
+        flash("WoodsClub could not verify its bot account.", "error")
+        return redirect(url_for("main.role_management", gid=gid))
+    bot_member, error = bot_request(f"/guilds/{gid}/members/{int(bot_user['id'])}")
+    if error or not bot_member:
+        flash("WoodsClub could not read its own server role hierarchy.", "error")
+        return redirect(url_for("main.role_management", gid=gid))
+    bot_role_ids = {str(x) for x in bot_member.get("roles", [])}
+    bot_top = max(
+        (int(item.get("position", 0)) for item in roles if str(item.get("id")) in bot_role_ids),
+        default=0,
+    )
+    if int(role.get("position", 0)) >= bot_top:
+        flash("WoodsClub's highest role must be above the temporary role.", "error")
+        return redirect(url_for("main.role_management", gid=gid))
+
+    member, error = bot_request(f"/guilds/{gid}/members/{member_id}")
+    if error or not member:
+        flash("That member could not be found in this server.", "error")
+        return redirect(url_for("main.role_management", gid=gid))
+    existing_roles = [str(x) for x in member.get("roles", [])]
+    if str(role_id) in existing_roles:
+        flash("That member already has this role. It was not changed to avoid removing a permanent role later.", "error")
+        return redirect(url_for("main.role_management", gid=gid))
+
+    updated_roles = existing_roles + [str(role_id)]
+    _, error = bot_request(
+        f"/guilds/{gid}/members/{member_id}",
+        method="PATCH",
+        json={"roles": updated_roles},
+    )
+    if error:
+        flash("Discord rejected the temporary role assignment. Check Manage Roles and role hierarchy.", "error")
+        return redirect(url_for("main.role_management", gid=gid))
+
+    expires_at = datetime.now(timezone.utc) + timedelta(minutes=duration)
+    try:
+        with SessionLocal() as db:
+            config = db.get(ServerConfig, gid)
+            if config is None:
+                config = ServerConfig(guild_id=gid)
+                db.add(config)
+                db.flush()
+            custom = dict(config.custom_data or {})
+            role_cfg = dict(custom.get("role_management") or {})
+            temporary = dict(role_cfg.get("temporary") or {})
+            if not temporary.get("enabled"):
+                raise ValueError("Temporary Roles are disabled. Enable and save them first.")
+            assignments = list(role_cfg.get("temporary_assignments") or [])
+            assignments = [
+                item for item in assignments
+                if not (str(item.get("member_id")) == str(member_id) and str(item.get("role_id")) == str(role_id))
+            ]
+            assignments.append({
+                "member_id": member_id,
+                "role_id": role_id,
+                "assigned_by": int(current_user()["id"]),
+                "expires_at": expires_at.isoformat(),
+            })
+            role_cfg["temporary_assignments"] = assignments
+            custom["role_management"] = role_cfg
+            config.custom_data = custom
+            db.add(AuditLog(guild_id=gid, actor_id=int(current_user()["id"]), action="server.roles.temporary.assign", details=f"Member {member_id}, role {role_id}, duration {duration} minutes"))
+            db.commit()
+    except Exception:
+        log.exception("Temporary role record could not be saved; attempting Discord rollback")
+        bot_request(
+            f"/guilds/{gid}/members/{member_id}",
+            method="PATCH",
+            json={"roles": existing_roles},
+        )
+        flash("The temporary-role record could not be saved. The Discord role assignment was rolled back.", "error")
+        return redirect(url_for("main.role_management", gid=gid))
+
+    flash(f"Temporary role assigned. It expires in {duration} minutes.", "success")
+    return redirect(url_for("main.role_management", gid=gid))
+
+
 @bp.post("/server/<int:gid>/role-management/publish")
 def role_management_publish(gid):
     required = require_login()
