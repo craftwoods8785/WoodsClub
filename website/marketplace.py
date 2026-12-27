@@ -23,7 +23,7 @@ from database.core import SessionLocal
 from database.models import (
     EconomyAccount, User, WebsiteAccount, WebsiteDiscordLink,
     WebsiteOrder, WebsiteOrderEvent, WebsiteService, SiteSetting,
-    WebsitePackage, SeasonalSale,
+    WebsitePackage, SeasonalSale, PremiumUser,
 )
 
 marketplace_bp = Blueprint("marketplace", __name__)
@@ -287,6 +287,79 @@ def account_logout():
     return redirect(url_for("main.home"))
 
 
+@marketplace_bp.route("/account/profile", methods=["GET", "POST"])
+@account_required
+def account_profile(account):
+    if request.method == "POST":
+        if request.form.get("csrf") != csrf_token():
+            abort(400)
+        username = request.form.get("username", "").strip()
+        first_name = request.form.get("first_name", "").strip()
+        last_name = request.form.get("last_name", "").strip()
+        if not re.fullmatch(r"[A-Za-z0-9_.-]{3,32}", username):
+            flash("Username must be 3–32 characters and use letters, numbers, dots, underscores or hyphens.", "error")
+            return redirect(url_for("marketplace.account_profile"))
+        if not first_name or not last_name or len(first_name) > 80 or len(last_name) > 80:
+            flash("Enter a first and last name (maximum 80 characters each).", "error")
+            return redirect(url_for("marketplace.account_profile"))
+        with SessionLocal() as db:
+            duplicate = db.query(WebsiteAccount).filter(
+                WebsiteAccount.username.ilike(username),
+                WebsiteAccount.id != int(account.id),
+            ).first()
+            if duplicate:
+                flash("That username is already in use.", "error")
+                return redirect(url_for("marketplace.account_profile"))
+            saved = db.get(WebsiteAccount, int(account.id))
+            if not saved or not saved.is_active:
+                abort(401)
+            saved.username = username
+            saved.first_name = first_name
+            saved.last_name = last_name
+            db.commit()
+        flash("Your profile details have been updated.", "success")
+        return redirect(url_for("marketplace.account_profile"))
+
+    with SessionLocal() as db:
+        link = db.query(WebsiteDiscordLink).filter_by(account_id=int(account.id)).first()
+        premium_row = db.get(PremiumUser, int(link.discord_user_id)) if link else None
+        now = datetime.now(timezone.utc)
+        premium_active = False
+        if premium_row and premium_row.expires_at:
+            expires_at = premium_row.expires_at
+            if expires_at.tzinfo is None:
+                expires_at = expires_at.replace(tzinfo=timezone.utc)
+            else:
+                expires_at = expires_at.astimezone(timezone.utc)
+            premium_active = expires_at > now
+        order_count = db.query(WebsiteOrder).filter_by(account_id=int(account.id)).count()
+    return render_template(
+        "marketplace_profile.html",
+        **_context(account, discord_link=link, premium_row=premium_row,
+                   premium_active=premium_active, order_count=order_count),
+    )
+
+
+@marketplace_bp.post("/account/discord/unlink")
+@account_required
+def discord_unlink(account):
+    if request.form.get("csrf") != csrf_token():
+        abort(400)
+    with SessionLocal() as db:
+        link = db.query(WebsiteDiscordLink).filter_by(account_id=int(account.id)).first()
+        if not link:
+            flash("No Discord account is currently linked.", "info")
+            return redirect(url_for("marketplace.account_profile"))
+        linked_id = int(link.discord_user_id)
+        db.delete(link)
+        db.commit()
+    active_user = session.get("discord_user")
+    if active_user and str(active_user.get("id")) == str(linked_id):
+        session.pop("discord_user", None)
+    flash("Discord has been unlinked. Your WoodsClub website account and orders are unchanged.", "success")
+    return redirect(url_for("marketplace.account_profile"))
+
+
 @marketplace_bp.get("/portal")
 @account_required
 def portal(account):
@@ -473,7 +546,7 @@ def discord_connect(account):
     # Use the same signed state and callback as the main Discord login.
     # The account id is protected by the signature and expires after 10 minutes.
     serializer = URLSafeTimedSerializer(DISCORD_CLIENT_SECRET, salt="woodsclub-discord-oauth-v2")
-    return_to = request.args.get("next", "")
+    return_to = request.args.get("next", "/account/profile")
     if not isinstance(return_to, str) or not return_to.startswith("/") or return_to.startswith("//"):
         return_to = ""
     state = serializer.dumps({

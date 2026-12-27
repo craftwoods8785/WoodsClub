@@ -16,7 +16,7 @@
 <a class="mp-brand" href="{{url_for('main.home')}}">{% if site_logo %}<img src="{{site_logo}}" alt="WoodsClub logo">{% else %}<span class="mp-brand-mark">W</span>{% endif %}<span>WOODsCLUB<small>BUILD • DEVELOP • CREATE</small></span></a>
 <button class="mp-mobile-menu-toggle" id="mp-mobile-menu-toggle" type="button" aria-controls="mp-primary-nav" aria-expanded="false" aria-label="Open navigation"><span></span><span></span><span></span></button><nav class="mp-links" id="mp-primary-nav">
 {% if account %}
-<a href="{{url_for('marketplace.portal')}}">Home</a><a href="{{url_for('marketplace.my_orders')}}">My Orders</a><a href="{{url_for('marketplace.bot_dashboard')}}">WoodsClub Bot</a>
+<a href="{{url_for('marketplace.portal')}}">Home</a><a href="{{url_for('marketplace.my_orders')}}">My Orders</a><a href="{{url_for('marketplace.bot_dashboard')}}">WoodsClub Bot</a><a href="{{url_for('marketplace.account_profile')}}">My Profile</a>
 {% if is_admin|default(false) %}<a href="{{url_for('main.admin')}}">Admin Control Centre</a>{% endif %}
 <span>{{account.username}}</span><a class="mp-pill" href="{{url_for('marketplace.account_logout')}}">Logout</a>
 {% else %}
