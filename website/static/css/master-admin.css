@@ -61,27 +61,3 @@ body[class*="admin"] .wc-master-admin-nav{z-index:5}
  body[class*="admin"] .page-head{min-width:0;max-width:100%;overflow-wrap:anywhere}
  body[class*="admin"] .wc-auth-main{padding-inline:0}
 }
-
-/* Mobile hardening: constrain every admin grid item and long dynamic value. */
-body[class*="admin"] .metric-grid,
-body[class*="admin"] .admin-grid,
-body[class*="admin"] .settings-card,
-body[class*="admin"] .metric,
-body[class*="admin"] .wc-unified-commerce,
-body[class*="admin"] .wc-unified-notifications,
-body[class*="admin"] .wc-unified-commerce *,
-body[class*="admin"] .wc-unified-notifications *{box-sizing:border-box;min-width:0;max-width:100%}
-body[class*="admin"] .metric-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr))}
-body[class*="admin"] .metric strong,
-body[class*="admin"] .metric span,
-body[class*="admin"] .admin-item,
-body[class*="admin"] .settings-card{overflow-wrap:anywhere;word-break:break-word}
-body[class*="admin"] .metric strong{display:block;line-height:1.2}
-body[class*="admin"] .wc-master-admin-nav{z-index:5}
-@media(max-width:700px){
- body[class*="admin"] .wc-master-admin-nav{position:relative;top:auto;z-index:2}
- body[class*="admin"] .metric-grid{grid-template-columns:minmax(0,1fr);gap:12px;padding-inline:12px}
- body[class*="admin"] .metric{width:100%;padding:20px 18px}
- body[class*="admin"] .page-head{min-width:0;max-width:100%;overflow-wrap:anywhere}
- body[class*="admin"] .wc-auth-main{padding-inline:0}
-}
