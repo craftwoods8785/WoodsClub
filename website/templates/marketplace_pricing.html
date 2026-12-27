@@ -1,7 +1,7 @@
 {% extends 'marketplace_base.html' %}
 {% block title %}{{service.name}} Pricing — WoodsClub{% endblock %}
 {% block content %}
-<div class="mp-section-head"><div><div class="mp-eyebrow">SERVICE PACKAGES</div><h2>{{service.name}}</h2><p class="mp-muted">{{service.description}}</p></div><a class="mp-button subtle" href="{{url_for('marketplace.portal')}}">← All services</a></div>
+<div class="mp-section-head"><div><div class="mp-eyebrow">SERVICE PACKAGES</div><h2>{{service.name}}</h2><p class="mp-muted">{{service.description}}</p></div><a class="mp-button subtle" href="{{url_for('main.home')}}#services">← All services</a></div>
 {% if packages %}<div class="mp-pricing-grid">{% for package in packages %}{% set quote=quotes[package.id] %}
 <article class="mp-price-card mp-service-{{service.slug}} {% if package.badge %}featured{% endif %}">{% if package.badge %}<span class="mp-price-badge">{{package.badge}}</span>{% endif %}
 <h3>{{package.name}}</h3><p class="mp-muted">{{package.description}}</p>
