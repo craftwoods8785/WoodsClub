@@ -16,6 +16,7 @@ class MarketplaceSmokeTests(unittest.TestCase):
 
     def test_public_marketplace_pages_render(self):
         self.assertEqual(self.client.get("/").status_code, 200)
+        self.assertEqual(self.client.get("/services").status_code, 200)
         self.assertEqual(self.client.get("/service/website-development").status_code, 200)
         self.assertEqual(self.client.get("/services/website-development").status_code, 200)
 
