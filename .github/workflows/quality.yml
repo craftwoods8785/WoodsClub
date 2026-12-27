@@ -55,6 +55,7 @@ jobs:
     env:
       DATABASE_URL: sqlite:////tmp/woodsclub-browser.db
       SESSION_SECRET: woodsclub-browser-ci-secret
+      OWNER_ID: '9988776655'
       INIT_DB_ON_START: '1'
     steps:
       - name: Check out repository
