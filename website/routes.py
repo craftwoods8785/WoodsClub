@@ -1709,7 +1709,7 @@ def role_management(gid):
                 "enabled": "self_roles_enabled" in request.form,
                 "role_ids": _selected_role_ids(request.form, "self_role_ids", valid_roles),
                 "mode": request.form.get("self_role_mode", "multiple") if request.form.get("self_role_mode") in {"multiple", "exclusive"} else "multiple",
-                "presentation": request.form.get("self_role_presentation", "dropdown") if request.form.get("self_role_presentation") in {"dropdown", "buttons"} else "dropdown",
+                "presentation": request.form.get("self_role_presentation", "dropdown") if request.form.get("self_role_presentation") in {"dropdown", "buttons", "reactions"} else "dropdown",
                 "limit": self_role_limit,
             })
             temporary = dict(saved.get("temporary") or {})
@@ -1931,6 +1931,8 @@ def role_management_publish(gid):
         flash("None of the configured self roles are currently assignable.", "error")
         return redirect(url_for("main.role_management", gid=gid))
 
+    reaction_emojis = ["1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣", "6️⃣", "7️⃣", "8️⃣", "9️⃣", "🔟", "🇦", "🇧", "🇨", "🇩", "🇪", "🇫", "🇬", "🇭", "🇮", "🇯", "🇰", "🇱", "🇲", "🇳", "🇴"]
+    reaction_roles = []
     if presentation == "buttons":
         rows = []
         for offset in range(0, min(len(options), 25), 5):
@@ -1945,6 +1947,14 @@ def role_management_publish(gid):
             rows.append({"type": 1, "components": row_components})
         components = rows
         description = "Click a role button to add or remove that role."
+    elif presentation == "reactions":
+        for index, option in enumerate(options[:25]):
+            reaction_roles.append({"emoji": reaction_emojis[index], "role_id": option["value"]})
+        components = []
+        description = "\\n".join(
+            f"{item['emoji']} — **{next((opt['label'] for opt in options if opt['value'] == item['role_id']), 'Role')}**"
+            for item in reaction_roles
+        ) + "\\n\\nReact to add or remove the corresponding role."
     else:
         components = [{
             "type": 1,
@@ -1971,7 +1981,12 @@ def role_management_publish(gid):
 
     message = None
     error = None
-    if previous_message_id and previous_channel_id == channel_id:
+    if presentation == "reactions" and previous_message_id and previous_channel_id == channel_id:
+        bot_request(
+            f"/channels/{channel_id}/messages/{int(previous_message_id)}",
+            method="DELETE",
+        )
+    elif previous_message_id and previous_channel_id == channel_id:
         message, error = bot_request(
             f"/channels/{channel_id}/messages/{int(previous_message_id)}",
             method="PATCH",
@@ -1983,6 +1998,17 @@ def role_management_publish(gid):
             method="POST",
             json=payload,
         )
+    if presentation == "reactions" and message:
+        from urllib.parse import quote
+        successfully_added = []
+        for item in reaction_roles:
+            _, reaction_error = bot_request(
+                f"/channels/{channel_id}/messages/{int(message['id'])}/reactions/{quote(item['emoji'], safe='')}/@me",
+                method="PUT",
+            )
+            if not reaction_error:
+                successfully_added.append(item)
+        reaction_roles = successfully_added
     if error or not message:
         flash("WoodsClub could not publish the role menu. Check its View Channel and Send Messages permissions.", "error")
         return redirect(url_for("main.role_management", gid=gid))
@@ -1998,6 +2024,7 @@ def role_management_publish(gid):
         self_roles = dict(role_cfg.get("self_roles") or {})
         self_roles["channel_id"] = channel_id
         self_roles["panel_message_id"] = str(message.get("id") or previous_message_id or "")
+        self_roles["reaction_roles"] = reaction_roles
         role_cfg["self_roles"] = self_roles
         custom["role_management"] = role_cfg
         config.custom_data = custom
