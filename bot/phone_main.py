@@ -20,7 +20,7 @@ from discord import app_commands
 from discord.ext import commands, tasks
 from shared.config import DISCORD_TOKEN, LOG_LEVEL, OWNER_ID
 from database.core import init_db, SessionLocal
-from database.models import EconomyAccount, EconomyCooldown, RPGProfile, ShopItem, InventoryItem, ShopCartItem, GlobalLevelProfile
+from database.models import EconomyAccount, EconomyCooldown, RPGProfile, ShopItem, InventoryItem, ShopCartItem, GlobalLevelProfile, ServerConfig
 from bot.rpg import register_rpg
 from bot.rpg_boss import register_global_boss, reset_global_boss
 from bot.services.ai_service import ask as ask_groq
@@ -281,85 +281,119 @@ async def on_ready():
     log.info("WoodsClub online as %s in %s servers", bot.user, len(bot.guilds))
 
 
-# Welcome messages are enabled only in these two configured servers.
-WELCOME_DESTINATIONS = {
-    1373523378207723560: {
-        "channel_id": 1520004865814822982,
-        "title": "✨ Welcome to WoodsClub!",
-        "footer": "WoodsClub",
-    },
-    1573268522254082080: {
-        "channel_id": 1573268523743182952,
-        "title": "✨ Welcome to Sword MC!",
-        "footer": "Sword MC",
-    },
-}
+def _load_welcome_config(guild_id: int):
+    """Read a detached snapshot of the guild's website-managed welcome settings."""
+    try:
+        with SessionLocal() as db:
+            row = db.get(ServerConfig, int(guild_id))
+            if not row or not row.welcome_enabled or not row.welcome_channel:
+                return None
+            return {
+                "channel_id": int(row.welcome_channel),
+                "message": str(row.welcome_message or "Welcome {mention} to {server}!"),
+                "embed": dict(row.welcome_embed or {}),
+            }
+    except Exception:
+        log.exception("Could not load website welcome settings for guild %s", guild_id)
+        return None
+
+
+def _render_welcome_text(template: str, member: discord.Member) -> str:
+    joined = member.joined_at or datetime.now(timezone.utc)
+    values = {
+        "{mention}": member.mention,
+        "{user}": member.display_name,
+        "{server}": member.guild.name,
+        "{server_join_date}": joined.strftime("%Y-%m-%d"),
+    }
+    rendered = str(template or "")
+    for token, value in values.items():
+        rendered = rendered.replace(token, str(value))
+    return rendered[:2000]
 
 
 @bot.event
 async def on_member_join(member: discord.Member):
+    """Send the welcome message configured for this guild in the website dashboard."""
     if member.guild is None:
         return
 
-    destination = WELCOME_DESTINATIONS.get(member.guild.id)
-    if destination is None:
+    config = await asyncio.to_thread(_load_welcome_config, member.guild.id)
+    if not config:
         return
 
-    channel_id = destination["channel_id"]
-    channel = bot.get_channel(channel_id)
+    channel_id = config["channel_id"]
+    channel = member.guild.get_channel(channel_id) or bot.get_channel(channel_id)
     if channel is None:
         try:
             channel = await bot.fetch_channel(channel_id)
-        except (discord.NotFound, discord.Forbidden, discord.HTTPException):
-            log.warning("Welcome channel %s unavailable", channel_id)
+        except discord.NotFound:
+            log.error("Welcome channel %s no longer exists for guild %s", channel_id, member.guild.id)
+            return
+        except discord.Forbidden:
+            log.error("Bot cannot access welcome channel %s in guild %s", channel_id, member.guild.id)
+            return
+        except discord.HTTPException:
+            log.exception("Discord API failed while fetching welcome channel %s", channel_id)
             return
 
     if getattr(channel, "guild", None) is None or channel.guild.id != member.guild.id:
-        log.warning("Welcome channel %s does not belong to guild %s", channel_id, member.guild.id)
+        log.error("Saved welcome channel %s does not belong to guild %s", channel_id, member.guild.id)
         return
-    if not isinstance(channel, discord.TextChannel):
-        log.warning("Configured welcome channel %s is not a text channel", channel_id)
+    if not isinstance(channel, (discord.TextChannel, discord.Thread)):
+        log.error("Saved welcome destination %s is not a sendable text channel", channel_id)
         return
 
-    avatar = member.display_avatar.url
-    embed = discord.Embed(
-        title=destination["title"],
-        description=(
-            f"Hey {member.mention}, welcome to **{member.guild.name}**! 🎉\\n"
-            "We're glad you're here. Take a moment to read the rules below and enjoy your stay!"
-        ),
-        color=0xD4AF37,
-        timestamp=datetime.now(timezone.utc),
-    )
-    embed.set_thumbnail(url=avatar)
-    embed.add_field(
-        name="📜 Server Rules",
-        value=(
-            " **1.** Be respectful — no harassment, hate speech, or personal attacks.\\n"
-            " **2.** Keep chats appropriate and use the correct channels.\\n"
-            " **3.** No spam, flooding, or unsolicited advertising.\\n"
-            " **4.** No scams, malicious links, or suspicious files.\\n"
-            " **5.** Respect staff decisions and do not abuse bots or exploits.\\n"
-            " **6.** Protect privacy — never share anyone's personal information.\\n"
-            " **7.** Follow Discord's Terms of Service and Community Guidelines."
-        ),
-        inline=False,
-    )
-    embed.add_field(
-        name="🚀 Get Started",
-        value="Explore the channels, introduce yourself, and enjoy the community!",
-        inline=False,
-    )
-    embed.set_image(url=avatar)
-    embed.set_footer(text=f"{destination['footer']} • Member #{member.guild.member_count or '—'}")
+    bot_member = member.guild.me
+    if bot_member is not None:
+        permissions = channel.permissions_for(bot_member)
+        if not permissions.view_channel or not permissions.send_messages:
+            log.error("Missing View Channel / Send Messages permission for welcome channel %s in guild %s", channel_id, member.guild.id)
+            return
+
+    message = _render_welcome_text(config["message"], member)
+    embed_data = config.get("embed") or {}
+    embed = None
+    if isinstance(embed_data, dict) and any(str(value or "").strip() for value in embed_data.values()):
+        color_text = str(embed_data.get("color") or "#D4AF37").strip().lstrip("#")
+        try:
+            color = int(color_text, 16)
+            if not 0 <= color <= 0xFFFFFF:
+                raise ValueError("invalid embed color")
+        except ValueError:
+            color = 0xD4AF37
+        description = _render_welcome_text(
+            embed_data.get("description") or config["message"], member
+        )
+        embed = discord.Embed(
+            title=_render_welcome_text(embed_data.get("title") or "Welcome!", member)[:256],
+            description=description[:4000],
+            color=color,
+            timestamp=datetime.now(timezone.utc),
+        )
+        footer = _render_welcome_text(embed_data.get("footer") or "WoodsClub • Made by Himanshu", member)
+        if footer:
+            embed.set_footer(text=footer[:2048])
+        thumbnail = str(embed_data.get("thumbnail") or "").strip()
+        image = str(embed_data.get("image") or "").strip()
+        if thumbnail.startswith(("https://", "http://")):
+            embed.set_thumbnail(url=thumbnail)
+        else:
+            embed.set_thumbnail(url=member.display_avatar.url)
+        if image.startswith(("https://", "http://")):
+            embed.set_image(url=image)
+
     try:
         await channel.send(
-            content=f"👋 Welcome {member.mention}!",
+            content=None if embed else message,
             embed=embed,
             allowed_mentions=discord.AllowedMentions(users=True, roles=False, everyone=False),
         )
+        log.info("Sent configured welcome message guild=%s channel=%s member=%s", member.guild.id, channel_id, member.id)
+    except discord.Forbidden:
+        log.error("Discord denied welcome message in channel %s for guild %s; check channel permissions", channel_id, member.guild.id)
     except discord.HTTPException:
-        log.exception("Failed to send welcome message for member %s", member.id)
+        log.exception("Failed to send welcome message guild=%s channel=%s member=%s", member.guild.id, channel_id, member.id)
 
 
 # Global chat leveling: one profile per Discord user, never keyed by guild.
