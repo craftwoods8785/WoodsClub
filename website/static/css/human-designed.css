@@ -1,0 +1,180 @@
+/* WoodsClub — considered, editorial interface layer.
+   The aim is a crafted studio/product feel: strong hierarchy, restrained glass,
+   readable surfaces and page-specific rhythm rather than a stack of generic cards. */
+:root{
+ --wc-bg:#080d18;--wc-ink:#f4f5fa;--wc-muted:#a7b0c2;
+ --wc-line:rgba(225,235,255,.11);--wc-glass:rgba(17,27,44,.72);
+ --wc-gold:#d6b56d;--wc-violet:#9478ff;--wc-ice:#71c9f5;
+ --wc-radius:18px;--wc-ease:cubic-bezier(.2,.75,.25,1);
+}
+html{scroll-padding-top:100px}
+body{font-family:"DM Sans",sans-serif;letter-spacing:0}
+h1,h2,h3,h4,.brand strong,.mp-brand{font-family:"Manrope","DM Sans",sans-serif;letter-spacing:-.035em}
+h1{font-weight:800;line-height:1.04}
+h2{font-weight:750;line-height:1.12}
+p{line-height:1.72}
+a{ text-underline-offset:4px}
+button,input,select,textarea{font:inherit}
+::selection{background:rgba(148,120,255,.3)}
+/* Soft material, not a wall of identical gradients. */
+.wc-site-body,.wc-site-body main,.mp-main{isolation:isolate}
+.wc-site-body:after,body:after{pointer-events:none}
+.nav,.mp-nav{min-height:74px;padding-inline:clamp(16px,4vw,54px)}
+.brand,.mp-brand{gap:12px}
+.brand img,.mp-brand img{width:38px;height:38px;object-fit:contain}
+.brand-copy small,.mp-brand small{letter-spacing:.16em;font-size:9px}
+.nav nav,.mp-links{gap:6px}
+.nav nav>a,.mp-links>a{padding:10px 12px;font-size:13px;font-weight:650}
+.nav nav>a:hover,.mp-links>a:hover{background:rgba(255,255,255,.055);color:#fff}
+.nav nav>a.gold-link{color:var(--wc-gold)}
+.nav-btn,.mp-pill{min-height:42px;display:inline-flex;align-items:center;justify-content:center;padding:0 17px}
+.wc-footer,.mp-footer{padding:28px clamp(18px,5vw,72px);gap:18px}
+.wc-footer>div:first-child,.mp-footer>div:first-child{display:grid;gap:5px}
+.wc-footer>div:last-child,.mp-footer nav{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+.wc-footer a,.mp-footer a{font-size:12px;color:#c1cada}
+.wc-footer a:hover,.mp-footer a:hover{color:var(--wc-gold)}
+/* Page framing */
+.mp-main{width:min(1160px,calc(100% - 48px));margin-inline:auto;padding-top:38px;padding-bottom:64px}
+.mp-section-head{align-items:flex-end;margin:0 0 25px;gap:22px}
+.mp-section-head h1,.mp-section-head h2{font-size:clamp(30px,4vw,45px);margin:7px 0 9px}
+.mp-section-head>div{max-width:760px}
+.mp-eyebrow,.eyebrow{font-size:10px;font-weight:800;letter-spacing:.17em;text-transform:uppercase}
+.mp-muted{line-height:1.7}
+.mp-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.mp-card,.mp-price-card,.mp-form-card,.mp-table-wrap,.mp-profile-card,.settings-card,.docs-content,.docs-nav,.support-card,.status-card,.setup-card,.showcase-card{
+ border-radius:var(--wc-radius);box-shadow:0 12px 34px rgba(0,0,0,.18),inset 0 1px rgba(255,255,255,.035);
+}
+.mp-card{padding:23px;min-height:220px}
+.mp-card h3{font-size:19px;line-height:1.25;margin:17px 0 8px}
+.mp-card p{font-size:13px;line-height:1.7}
+.mp-card-link{display:inline-flex;margin-top:14px;font-size:12px;font-weight:750}
+.mp-icon{width:44px;height:44px;border-radius:13px;display:grid;place-items:center;font-size:11px;font-weight:850;letter-spacing:.06em}
+.mp-button,.btn{min-height:44px;padding:0 17px;font-size:13px;font-weight:750;letter-spacing:.005em}
+.mp-button.subtle,.btn.glass{background:rgba(255,255,255,.035);border:1px solid var(--wc-line)}
+/* Marketplace landing: editorial split, calmer decoration and purposeful copy width. */
+.wc-landing-hero{min-height:min(760px,calc(100svh - 74px));padding:clamp(64px,9vw,118px) clamp(24px,8vw,112px) 90px}
+.wc-landing-copy{max-width:620px}
+.wc-landing-copy h1{font-size:clamp(46px,6.8vw,82px);letter-spacing:-.065em;line-height:.99;max-width:720px}
+.wc-landing-copy>p{max-width:530px;font-size:16px;color:#b8c2d2;line-height:1.8;margin:22px 0 28px}
+.wc-landing-proof{display:flex;flex-wrap:wrap;gap:22px;font-size:11px;color:#aeb8c9}
+.wc-landing-proof span{display:inline-flex;align-items:center;gap:8px}
+.wc-landing-proof i{width:7px;height:7px;border-radius:50%;background:#83c9a6;box-shadow:0 0 0 4px rgba(131,201,166,.1)}
+.wc-brand-core{width:240px;height:240px}
+.wc-brand-caption{letter-spacing:.2em}
+.wc-landing-services{padding:76px clamp(20px,7vw,96px) 92px;max-width:1440px;margin:auto}
+.wc-landing-services .mp-section-head h2{font-size:clamp(29px,4vw,43px)}
+/* Pricing and order flow */
+.mp-pricing-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:17px;align-items:stretch}
+.mp-price-card{padding:25px;display:flex;flex-direction:column;min-height:320px}
+.mp-price-card h3{font-size:20px;margin:8px 0}
+.mp-price-card .mp-price{margin:20px 0 16px}
+.mp-feature-list{line-height:1.8}
+.mp-price-card .mp-button{margin-top:auto}
+.mp-selected-package{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:22px 24px;border:1px solid rgba(214,181,109,.22);border-radius:17px;background:rgba(214,181,109,.055);margin-bottom:18px}
+.mp-selected-package h3{margin:7px 0}
+.mp-form-card{padding:clamp(18px,3vw,30px)}
+.mp-form{gap:17px}
+.mp-form label,.mp-profile-form label{font-size:12px;font-weight:700;letter-spacing:.015em;gap:8px}
+.mp-form input,.mp-form textarea,.mp-form select,.mp-profile-form input{min-height:46px;padding:12px 14px}
+.mp-form textarea{min-height:125px;resize:vertical}
+.mp-service-questions{display:grid;gap:15px;padding-top:21px;border-top:1px solid var(--wc-line)}
+.mp-service-questions h3{font-size:18px;margin:0}
+.mp-two{gap:14px}
+.mp-table{font-size:13px}
+.mp-table th{font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:#9eabc0}
+.mp-table td,.mp-table th{padding:15px 16px}
+.mp-order-ref{font-variant-numeric:tabular-nums;letter-spacing:.08em}
+/* Account and auth pages */
+.mp-auth-shell{min-height:calc(100svh - 170px);display:grid;place-items:center;padding:36px 0}
+.mp-auth{width:min(500px,100%);padding:clamp(22px,4vw,36px)}
+.mp-auth h1,.mp-auth h2{font-size:clamp(29px,4vw,38px);margin:9px 0}
+.mp-auth .mp-form{margin-top:22px}
+.mp-profile{margin:20px auto 70px}
+.mp-profile-head h1{letter-spacing:-.05em}
+.mp-profile-card{padding:26px}
+.mp-profile-card h2{font-size:18px}
+.mp-profile-stat{padding:14px 0}
+/* Bot dashboard, docs, status and support surfaces */
+.page-main-dashboard .wc-dashboard,.page-main-server .console,.page-main-feature .feature-page,.page-main-manage .wc-auth-main{max-width:1440px}
+.wc-dashboard-welcome{border-radius:22px!important;padding:clamp(22px,4vw,38px)!important}
+.wc-dashboard-welcome h1{font-size:clamp(30px,4vw,44px);letter-spacing:-.05em}
+.metric-grid{gap:13px}
+.metric{border-radius:16px!important;padding:19px!important}
+.metric strong{font-variant-numeric:tabular-nums;letter-spacing:-.04em}
+.console{border-radius:22px;overflow:hidden}
+.console-main{min-width:0}
+.console-hero{border-radius:20px}
+.control-grid{gap:14px}
+.control-card{border-radius:16px;padding:20px}
+.settings-card{padding:clamp(18px,3vw,26px)}
+.card-title{gap:14px}
+.docs-hero{padding:clamp(30px,5vw,60px);border-radius:22px}
+.docs-shell{gap:20px}
+.docs-nav{padding:18px}
+.docs-content{padding:clamp(20px,3vw,34px)}
+.docs-card{border-radius:15px;padding:20px}
+.support-layout{gap:18px}
+.support-form,.support-side{min-width:0}
+.support-card{padding:20px}
+.status-hero{padding:clamp(28px,5vw,52px);border-radius:22px}
+.status-grid{gap:13px}
+.status-card{padding:19px}
+.gp-hero{border-radius:22px;padding:clamp(26px,5vw,48px)}
+.gp-grid{gap:15px}
+.gp-card{border-radius:17px;padding:19px}
+/* Sidebar should feel like an app rail, not a second full page. */
+.wc-global-sidebar{padding:22px 14px}
+.wc-global-sidebar>a{border-radius:11px;padding:11px 13px;margin:2px 0;font-size:13px}
+.wc-sidebar-label{margin:22px 12px 9px;font-size:9px;letter-spacing:.17em}
+.wc-auth-main{min-width:0;padding:clamp(18px,3vw,34px)}
+/* Seasonal particles stay atmospheric and never compete with controls. */
+#wc-season-layer{z-index:0!important;pointer-events:none!important;overflow:hidden}
+.wc-season-particle{filter:drop-shadow(0 2px 4px rgba(0,0,0,.16))}
+.wc-auth-main,.mp-main,.nav,.mp-nav,.wc-footer,.mp-footer,.wc-global-sidebar{position:relative;z-index:1}
+/* Motion is short, restrained and consistent. */
+[data-reveal]{opacity:0;transform:translateY(14px);transition:opacity .55s var(--wc-ease),transform .55s var(--wc-ease);transition-delay:var(--reveal-delay,0ms)}
+[data-reveal].is-visible{opacity:1;transform:translateY(0)}
+.mp-card,.mp-price-card,.docs-card,.support-card,.status-card,.control-card{transition:transform .24s var(--wc-ease),border-color .24s ease,box-shadow .24s ease}
+.mp-card:hover,.mp-price-card:hover,.docs-card:hover,.support-card:hover,.status-card:hover,.control-card:hover{transform:translateY(-4px)}
+:focus-visible{outline:2px solid rgba(113,201,245,.8)!important;outline-offset:3px}
+@media(max-width:980px){
+ .mp-grid,.mp-pricing-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .wc-landing-hero{min-height:0;gap:28px}
+ .wc-landing-brand{min-height:300px}
+ .docs-shell{grid-template-columns:1fr}
+ .docs-nav{position:static}
+}
+@media(max-width:700px){
+ .mp-main{width:calc(100% - 30px);padding-top:25px;padding-bottom:45px}
+ .mp-grid,.mp-pricing-grid{grid-template-columns:1fr}
+ .mp-card{min-height:0;padding:20px}
+ .mp-section-head{align-items:flex-start;flex-direction:column}
+ .mp-section-head h1,.mp-section-head h2{font-size:31px}
+ .wc-landing-hero{padding:58px 21px 72px}
+ .wc-landing-copy h1{font-size:clamp(43px,12vw,60px)}
+ .wc-landing-copy>p{font-size:14px}
+ .wc-landing-brand{min-height:270px}
+ .wc-landing-services{padding:52px 16px 65px}
+ .mp-selected-package{align-items:flex-start;flex-direction:column}
+ .mp-selected-package .mp-price{margin:0}
+ .mp-auth-shell{min-height:0;padding:28px 0 44px}
+ .mp-footer{align-items:flex-start;flex-direction:column}
+ .mp-footer nav{gap:12px}
+ .wc-footer{align-items:flex-start;flex-direction:column}
+ .wc-footer>div:last-child{gap:12px}
+ .wc-auth-main{padding:16px 12px 32px}
+ .metric-grid,.status-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .support-layout{grid-template-columns:1fr}
+ .gp-grid{grid-template-columns:1fr}
+}
+@media(max-width:420px){
+ .metric-grid,.status-grid{grid-template-columns:1fr 1fr}
+ .mp-form .mp-two,.mp-profile-form{grid-template-columns:1fr}
+ .mp-profile-form .full{grid-column:auto}
+ .mp-actions .mp-button{flex:1}
+}
+@media(prefers-reduced-motion:reduce){
+ html{scroll-behavior:auto!important}
+ *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
+ [data-reveal]{opacity:1!important;transform:none!important}
+}
