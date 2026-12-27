@@ -2,9 +2,9 @@
 (()=>{'use strict';
  const start=()=>{
   const body=document.body;
-  if(!body||body.dataset.seasonEffects==='off'||body.classList.contains('wc-reduced-motion')||document.getElementById('wc-season-layer'))return;
+  if(!body||body.dataset.seasonEffects==='off'||document.getElementById('wc-season-layer'))return;
   let season=(body.dataset.seasonTheme||'default').toLowerCase();
-  if(season==='auto'||season==='default'){
+  if(['auto','default','classic',''].includes(season)){
    const month=new Date().getMonth()+1;
    season=month>=3&&month<=5?'spring':month>=6&&month<=8?'summer':month>=9&&month<=11?'autumn':'winter';
    body.dataset.activeSeason=season;
@@ -19,7 +19,7 @@
   let savedReducedMotion=false;
   try{savedReducedMotion=localStorage.getItem('wc-reduced-motion')==='1';}catch(_error){}
   const reducedMotion=savedReducedMotion||(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-  if(reducedMotion)return;
+  if(reducedMotion)body.classList.add('wc-season-reduced-motion');
   const layer=document.createElement('div');layer.id='wc-season-layer';layer.setAttribute('aria-hidden','true');
 
   const intensity=Math.max(1,Math.min(3,parseInt(body.dataset.seasonIntensity||'2',10)||2));
