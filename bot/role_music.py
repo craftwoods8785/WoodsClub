@@ -19,7 +19,7 @@ from database.models import PremiumUser, ServerConfig
 log = logging.getLogger("woodsclub.role_music")
 
 
-def _premium_active(user_id: int | None) -> bool:
+def _premium_active(user_id: int | None) -> bool | None:
     if not user_id:
         return False
     try:
@@ -35,7 +35,7 @@ def _premium_active(user_id: int | None) -> bool:
             return expires > datetime.now(timezone.utc)
     except Exception:
         log.exception("Could not validate Premium for user %s", user_id)
-        return False
+        return None
 
 
 def _read_custom(guild_id: int) -> dict[str, Any]:
@@ -368,16 +368,13 @@ class RoleMusicCog(commands.Cog):
                     changed = True
                     continue
                 if owner is None:
-                    try:
-                        owner = await guild.fetch_member(record["owner_id"])
-                    except discord.NotFound:
-                        owner = None
-                    except (discord.Forbidden, discord.HTTPException):
-                        # An uncached owner is not proof that they left. Keep
-                        # the room record until Discord can be checked safely.
-                        remaining.append(record)
-                        continue
-                if owner is not None and getattr(owner.voice, "channel", None) and owner.voice.channel.id == channel.id:
+                    # A cache miss is not proof that the owner left. Do not
+                    # delete a room unless the gateway cache confirms absence
+                    # from voice; this avoids deleting an occupied room after
+                    # a restart before member states have populated.
+                    remaining.append(record)
+                    continue
+                if getattr(owner.voice, "channel", None) and owner.voice.channel.id == channel.id:
                     remaining.append(record)
                     continue
                 try:
@@ -403,7 +400,7 @@ class RoleMusicCog(commands.Cog):
             if not music.get("enabled") or not music.get("premium_required"):
                 continue
             active = await asyncio.to_thread(_premium_active, music.get("manager_id"))
-            if not active:
+            if active is False:
                 music["enabled"] = False
                 custom["music_system"] = music
                 await asyncio.to_thread(_write_custom, guild.id, custom)
