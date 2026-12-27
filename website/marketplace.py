@@ -11,7 +11,7 @@ from urllib.parse import urlencode
 
 import requests
 from flask import Blueprint, abort, flash, redirect, render_template, request, session, url_for
-from sqlalchemy import or_, text
+from sqlalchemy import inspect, or_, text
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from shared.config import (
@@ -129,8 +129,14 @@ def _ensure_packages(db):
     # Safe additive migration for existing PostgreSQL deployments.
     # Commit the DDL explicitly: PostgreSQL rolls schema changes back when the
     # surrounding request session closes without a commit.
-    db.execute(text("ALTER TABLE website_packages ADD COLUMN IF NOT EXISTS billing_period VARCHAR(20) NOT NULL DEFAULT 'one_time'"))
-    db.commit()
+    if db.bind.dialect.name == "postgresql":
+        db.execute(text("ALTER TABLE website_packages ADD COLUMN IF NOT EXISTS billing_period VARCHAR(20) NOT NULL DEFAULT 'one_time'"))
+        db.commit()
+    elif db.bind.dialect.name == "sqlite":
+        columns = {column["name"] for column in inspect(db.bind).get_columns("website_packages")}
+        if "billing_period" not in columns:
+            db.execute(text("ALTER TABLE website_packages ADD COLUMN billing_period VARCHAR(20) NOT NULL DEFAULT 'one_time'"))
+            db.commit()
     if db.query(WebsitePackage).count():
         return
     for slug, entries in PACKAGE_STARTERS.items():
