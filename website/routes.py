@@ -1712,8 +1712,8 @@ def role_management(gid):
             })
             custom["role_management"] = saved
             config.custom_data = custom
+            db.add(AuditLog(guild_id=gid, actor_id=int(actor["id"]), action="server.roles.update", details="Role Management configuration"))
             db.commit()
-            audit(gid, actor["id"], "server.roles.update", "Role Management configuration")
             flash("Role Management settings saved for this server.", "success")
             return redirect(url_for("main.role_management", gid=gid))
 
@@ -1804,8 +1804,8 @@ def music_system(gid):
             music.setdefault("active_channels", [])
             custom["music_system"] = music
             config.custom_data = custom
+            db.add(AuditLog(guild_id=gid, actor_id=int(actor["id"]), action="server.music_system.update", details="Join-to-Create configuration"))
             db.commit()
-            audit(gid, actor["id"], "server.music_system.update", "Join-to-Create configuration")
             flash("Music System settings saved for this server.", "success")
             return redirect(url_for("main.music_system", gid=gid))
 
