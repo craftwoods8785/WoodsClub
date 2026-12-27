@@ -2,7 +2,7 @@
 {% block title %}{{package.name}} — {{service.name}} | WoodsClub{% endblock %}
 {% block meta_description %}{{package.description}} — view billing details and continue with your WoodsClub project request.{% endblock %}
 {% block content %}
-<div class="mp-package-breadcrumb"><a href="{{url_for('main.home')}}#services">Services</a><span>/</span><a href="{{url_for('marketplace.service_detail',slug=service.slug)}}">{{service.name}}</a><span>/</span><span>{{package.name}}</span></div>
+<div class="mp-package-breadcrumb"><a href="{{url_for('marketplace.services_catalogue')}}">Services</a><span>/</span><a href="{{url_for('marketplace.service_detail',slug=service.slug)}}">{{service.name}}</a><span>/</span><span>{{package.name}}</span></div>
 <section class="mp-package-detail mp-service-{{service.slug}}">
   <div class="mp-eyebrow">WOODSCLUB PACKAGE / {{service.name}}</div>
   {% if package.badge %}<span class="mp-price-badge">{{package.badge}}</span>{% endif %}
