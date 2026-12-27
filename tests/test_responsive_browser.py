@@ -15,6 +15,7 @@ VIEWPORTS = [
 ]
 PAGES = [
     "/",
+    "/services",
     "/service/website-development",
     "/services/website-development",
     "/packages/1",
