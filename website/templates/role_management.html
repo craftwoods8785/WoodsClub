@@ -45,6 +45,7 @@
   <label class="switch-line"><input type="checkbox" name="self_roles_enabled" {% if selfroles.get('enabled') %}checked{% endif %}><span>Enable Self Role System</span></label>
   <label>Roles members may select<select name="self_role_ids" multiple size="6">{% for r in roles if r.id|string != guild.id|string and not r.managed %}<option value="{{r.id}}" {% if r.id in selfroles.get('role_ids',[]) %}selected{% endif %}>{{r.name}}</option>{% endfor %}</select></label>
   <label>Selection mode<select name="self_role_mode"><option value="multiple" {% if selfroles.get('mode','multiple')=='multiple' %}selected{% endif %}>Multiple roles</option><option value="exclusive" {% if selfroles.get('mode')=='exclusive' %}selected{% endif %}>One role only</option></select></label>
+  <label>Role menu type<select name="self_role_presentation"><option value="dropdown" {% if selfroles.get('presentation','dropdown')=='dropdown' %}selected{% endif %}>Dropdown menu</option><option value="buttons" {% if selfroles.get('presentation')=='buttons' %}selected{% endif %}>Role buttons</option></select></label>
   <label>Maximum selectable roles<input type="number" name="self_role_limit" min="1" max="25" value="{{selfroles.get('limit',5)}}"></label>
   <p class="muted">Button, dropdown and reaction-role delivery panels will use this allow-list; members cannot select roles outside it.</p>
 </section>
