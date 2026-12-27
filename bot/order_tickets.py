@@ -151,7 +151,11 @@ def _all_pending_orders():
             WebsiteOrder.status == "awaiting_discord_ticket",
             WebsiteOrder.discord_ticket_channel_id.is_(None),
         ).order_by(WebsiteOrder.created_at.asc()).limit(100).all()
-        return [(str(order.id), int(discord_user_id)) for order, discord_user_id in rows]
+        return [
+            (str(order.id), int(discord_user_id))
+            for order, discord_user_id in rows
+            if str((order.requirements or {}).get("verified_discord_user_id") or "") == str(int(discord_user_id))
+        ]
 
 
 def _pending_orders_for_user(discord_user_id):
@@ -164,7 +168,10 @@ def _pending_orders_for_user(discord_user_id):
             WebsiteOrder.status == "awaiting_discord_ticket",
             WebsiteOrder.discord_ticket_channel_id.is_(None),
         ).order_by(WebsiteOrder.created_at.asc()).all()
-        return [row.id for row in rows]
+        return [
+            row.id for row in rows
+            if str((row.requirements or {}).get("verified_discord_user_id") or "") == str(int(discord_user_id))
+        ]
 
 
 def _save_ticket_link(order_id, channel_id, guild_id, message_id):
