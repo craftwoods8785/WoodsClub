@@ -13,7 +13,7 @@
 <label>Discord username<input name="discord_username" maxlength="120" required value="{{discord_link.discord_username if discord_link else ''}}" {% if discord_link %}readonly{% else %}disabled{% endif %} placeholder="Connect Discord to fill this automatically"></label>
 <div class="mp-two"><label>Platform / software<input name="platform" maxlength="120" placeholder="e.g. Paper, Android, Flask, Discord"></label><label>Version (if applicable)<input name="version" maxlength="80" placeholder="e.g. Minecraft 1.21.11"></label></div>
 <label>Estimated budget (optional)<input name="budget" maxlength="80" placeholder="Your approximate budget"></label>
-<label>Project details<textarea name="requirements" maxlength="8000" required placeholder="Describe the features, design, functionality and anything else we should know."></textarea></label>
+<label>Project details<textarea name="requirements" maxlength="4000" required placeholder="Describe the features, design, functionality and anything else we should know."></textarea></label>
 <p class="mp-muted">No payment is collected on this website. After placing the order, join the WoodsClub Discord server. WoodsClub will create a private ticket for your order where you and the team can discuss the project and payment.</p>
 {% if discord_link %}<button class="mp-button primary" type="submit">Place Order →</button>{% else %}<button class="mp-button primary" type="button" disabled>Connect Discord to place order</button>{% endif %}
 </form></div>
