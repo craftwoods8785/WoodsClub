@@ -81,6 +81,8 @@ def _context(account=None, **extra):
         ])).all()
         settings = {row.key: row.value for row in rows}
         invite = settings.get("marketplace_discord_invite") or DISCORD_INVITE
+        if invite.rstrip("/") == "https://discord.gg/mXhtdxzkJ8":
+            invite = DISCORD_INVITE
         announcement = settings.get("marketplace_announcement", "")
     context = dict(
         account=account, csrf=csrf_token(), services=SERVICES,
