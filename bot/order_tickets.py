@@ -99,8 +99,22 @@ class OrderStatusView(discord.ui.View):
         super().__init__(timeout=None)
         self.order_id = str(order_id)
         terminal = status in TERMINAL_STATUSES
-        for child in self.children:
-            child.disabled = terminal
+        actions = [
+            ("Accept Order", "accept", discord.ButtonStyle.success, "✅"),
+            ("Order Completed", "complete", discord.ButtonStyle.primary, "🏁"),
+            ("Cancel Order", "cancel", discord.ButtonStyle.danger, "✖️"),
+        ]
+        for label, action, style, emoji in actions:
+            button = discord.ui.Button(
+                label=label, style=style, emoji=emoji,
+                custom_id=f"wc-order:{self.order_id}:{action}",
+                disabled=terminal,
+            )
+            async def callback(interaction, selected=action):
+                status_map = {"accept": "accepted", "complete": "completed", "cancel": "cancelled"}
+                await self._change(interaction, status_map[selected])
+            button.callback = callback
+            self.add_item(button)
 
     async def _change(self, interaction, status):
         member = interaction.user if isinstance(interaction.user, discord.Member) else None
@@ -119,23 +133,14 @@ class OrderStatusView(discord.ui.View):
             return await interaction.followup.send(result["error"], ephemeral=True)
         data = await asyncio.to_thread(_order_snapshot, self.order_id)
         if data and interaction.message:
-            await interaction.message.edit(embed=_order_embed(data), view=OrderStatusView(self.order_id, data["status"]))
+            await interaction.message.edit(
+                embed=_order_embed(data),
+                view=OrderStatusView(self.order_id, data["status"]),
+            )
         await interaction.followup.send(
             f"Order **{self.order_id}** updated to **{STATUS_LABELS[status]}**. The website will show the same status.",
             ephemeral=True,
         )
-
-    @discord.ui.button(label="Accept Order", style=discord.ButtonStyle.success, emoji="✅", custom_id="wc-order:accept")
-    async def accept(self, interaction, button):
-        await self._change(interaction, "accepted")
-
-    @discord.ui.button(label="Order Completed", style=discord.ButtonStyle.primary, emoji="🏁", custom_id="wc-order:complete")
-    async def complete(self, interaction, button):
-        await self._change(interaction, "completed")
-
-    @discord.ui.button(label="Cancel Order", style=discord.ButtonStyle.danger, emoji="✖️", custom_id="wc-order:cancel")
-    async def cancel(self, interaction, button):
-        await self._change(interaction, "cancelled")
 
 
 def _pending_orders_for_user(discord_user_id):
@@ -256,6 +261,12 @@ class WebsiteOrderTickets(commands.Cog):
             if not saved:
                 await channel.delete(reason="Website order was already linked or closed")
                 return
+            linked_snapshot = await asyncio.to_thread(_order_snapshot, order_id)
+            if linked_snapshot:
+                await message.edit(
+                    embed=_order_embed(linked_snapshot),
+                    view=OrderStatusView(order_id, linked_snapshot["status"]),
+                )
             log.info("Created website order ticket order=%s channel=%s user=%s", order_id, channel.id, member.id)
         except (discord.Forbidden, discord.HTTPException):
             log.exception("Could not create Discord order ticket order=%s user=%s", order_id, member.id)
