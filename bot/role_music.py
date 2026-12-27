@@ -235,12 +235,65 @@ class RoleMusicCog(commands.Cog):
             if names:
                 await self._log_role(after, "assigned", names)
 
+    async def _toggle_self_role_button(
+        self, interaction: discord.Interaction, guild_id: int, role_id: str
+    ) -> None:
+        if interaction.guild is None or interaction.guild.id != guild_id or not isinstance(interaction.user, discord.Member):
+            await interaction.response.send_message("This role button is not valid for this server.", ephemeral=True)
+            return
+        custom = await asyncio.to_thread(_read_custom, guild_id)
+        cfg = custom.get("role_management") or {}
+        self_roles = cfg.get("self_roles") or {}
+        allowed = {str(x) for x in self_roles.get("role_ids", [])}
+        if not self_roles.get("enabled") or role_id not in allowed:
+            await interaction.response.send_message("This role is not currently available.", ephemeral=True)
+            return
+        member = interaction.user
+        current = {str(role.id) for role in member.roles if str(role.id) in allowed}
+        if role_id in current:
+            await interaction.response.defer(ephemeral=True, thinking=True)
+            changed = await self._remove_roles(member, [role_id], "WoodsClub self-role button")
+            await interaction.followup.send(
+                "Role removed." if changed else "The bot could not remove that role. Check its role hierarchy.",
+                ephemeral=True,
+            )
+            if changed:
+                await self._log_role(member, "removed", changed)
+            return
+        try:
+            maximum = max(1, min(25, int(self_roles.get("limit", 5))))
+        except (TypeError, ValueError):
+            maximum = 5
+        mode = self_roles.get("mode", "multiple")
+        if mode == "multiple" and len(current) >= maximum:
+            await interaction.response.send_message(f"You can select up to {maximum} roles.", ephemeral=True)
+            return
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        removed = []
+        if mode == "exclusive" and current:
+            removed = await self._remove_roles(member, list(current), "WoodsClub exclusive self-role button")
+        added = await self._assign_roles(member, [role_id], "WoodsClub self-role button")
+        if added or removed:
+            await self._log_role(member, "updated", added + removed)
+            await interaction.followup.send("Your role selection was updated.", ephemeral=True)
+        else:
+            await interaction.followup.send("The bot could not assign that role. Check its role hierarchy.", ephemeral=True)
+
     @commands.Cog.listener()
     async def on_interaction(self, interaction: discord.Interaction) -> None:
         if interaction.type is not discord.InteractionType.component:
             return
         data = interaction.data or {}
         custom_id = str(data.get("custom_id") or "")
+        button_prefix = "woodsclub:selfrolebtn:"
+        if custom_id.startswith(button_prefix):
+            try:
+                _, _, guild_id_text, role_id = custom_id.split(":", 3)
+                await self._toggle_self_role_button(interaction, int(guild_id_text), role_id)
+            except (ValueError, TypeError):
+                if not interaction.response.is_done():
+                    await interaction.response.send_message("Invalid role button.", ephemeral=True)
+            return
         prefix = "woodsclub:selfroles:"
         if not custom_id.startswith(prefix):
             return
