@@ -23,6 +23,11 @@
 </section>
 <section class="settings-card">
   <div class="card-title"><div><span class="eyebrow">AUTOMATIC ASSIGNMENT</span><h2>Automatic Roles</h2></div></div>
+  <label class="switch-line"><input type="checkbox" name="invite_enabled" {% if auto.get('invite_enabled') %}checked{% endif %}><span>Invite-Based Milestone Roles</span></label>
+  <label>Invite milestones (one per line: valid_invites:role_id)
+    <textarea name="invite_milestones" rows="3" placeholder="5:123456789012345678&#10;10:234567890123456789">{% for item in auto.get('invite_milestones',[]) %}{{item.invites}}:{{item.role_id}}{% if not loop.last %}{{'\n'}}{% endif %}{% endfor %}</textarea>
+  </label>
+  <p class="muted">Milestones reward the inviter after a new member is attributed by WoodsClub invite tracking.</p>
   <label class="switch-line"><input type="checkbox" name="booster_enabled" {% if auto.get('booster_enabled') %}checked{% endif %}><span>Booster Roles</span></label>
   <label>Booster roles<select name="booster_role_ids" multiple size="3">{% for r in roles if r.id|string != guild.id|string and not r.managed %}<option value="{{r.id}}" {% if r.id in auto.get('booster_role_ids',[]) %}selected{% endif %}>{{r.name}}</option>{% endfor %}</select></label>
   <label class="switch-line"><input type="checkbox" name="verification_enabled" {% if auto.get('verification_enabled') %}checked{% endif %}><span>Verification Roles (after Discord membership screening)</span></label>
