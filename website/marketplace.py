@@ -28,7 +28,7 @@ from database.models import (
 
 marketplace_bp = Blueprint("marketplace", __name__)
 DISCORD_API = "https://discord.com/api/v10"
-DISCORD_INVITE = "https://discord.gg/mXhtdxzkJ8"
+DISCORD_INVITE = "https://discord.gg/D6djCjvX5H"
 
 SERVICES = [
     ("website-development", "Website Development", "Business websites, portfolios, stores and dashboards.", "WEB"),
@@ -47,6 +47,7 @@ ORDER_STATUSES = {
     "ticket_created": "Ticket Created",
     "discussion": "Discussion",
     "payment_pending": "Payment Pending",
+    "accepted": "Accepted",
     "in_progress": "In Progress",
     "completed": "Completed",
     "cancelled": "Cancelled",
@@ -332,47 +333,80 @@ def create_order(account, slug):
         _ensure_services(db)
         _ensure_packages(db)
         service_row = db.get(WebsiteService, slug)
-        if not service_row or not service_row.enabled: abort(404)
+        if not service_row or not service_row.enabled:
+            abort(404)
         service = (service_row.slug, service_row.name, service_row.description, service_row.icon)
         package = db.get(WebsitePackage, package_id) if package_id else None
-        if package and (package.service_slug != slug or not package.enabled): abort(404)
+        if package and (package.service_slug != slug or not package.enabled):
+            abort(404)
         if not package and slug != "other":
             return redirect(url_for("marketplace.service_pricing", slug=slug))
         quote = _price_quote(db, slug, package) if package else None
+        discord_link = db.query(WebsiteDiscordLink).filter_by(account_id=int(account.id)).first()
+
     if request.method == "POST":
-        if request.form.get("csrf") != csrf_token(): abort(400)
+        if request.form.get("csrf") != csrf_token():
+            abort(400)
+        if not discord_link:
+            flash("Connect your Discord account before placing an order. This lets WoodsClub create your private ticket securely.", "error")
+            return redirect(url_for("marketplace.discord_connect"))
+
         project_title = request.form.get("project_title", "").strip()[:160]
+        project_details = request.form.get("requirements", "").strip()[:8000]
+        payment_method = request.form.get("payment_method", "").strip()[:80]
+        phone_number = request.form.get("phone_number", "").strip()[:40]
+        discord_username = request.form.get("discord_username", "").strip()[:120]
         platform = request.form.get("platform", "").strip()[:120]
         version = request.form.get("version", "").strip()[:80]
         budget = request.form.get("budget", "").strip()[:80]
-        requirements = request.form.get("requirements", "").strip()[:8000]
-        if not project_title or not requirements:
-            flash("Project title and requirements are required.", "error")
+        digits = re.sub(r"\D", "", phone_number)
+        if not project_title or not project_details or not payment_method or len(digits) < 7:
+            flash("Complete the project name, project details, payment method and a valid phone number.", "error")
             return redirect(url_for("marketplace.create_order", slug=slug, package_id=package_id))
+
         order_id = "WC-" + secrets.token_hex(4).upper()
-        payload = {"project_title": project_title, "platform": platform, "version": version,
-                   "budget": budget, "requirements": requirements}
+        payload = {
+            "project_title": project_title,
+            "platform": platform,
+            "version": version,
+            "budget": budget,
+            "requirements": project_details,
+            "payment_method": payment_method,
+            "phone_number": phone_number,
+            "discord_username": discord_username or discord_link.discord_username,
+            "verified_discord_user_id": str(discord_link.discord_user_id),
+        }
         if package and quote:
-            payload["package"] = {"id": package.id, "name": package.name,
-                "original_price": str(quote["original"]), "discount_amount": str(quote["discount"]),
+            payload["package"] = {
+                "id": package.id, "name": package.name,
+                "original_price": str(quote["original"]),
+                "discount_amount": str(quote["discount"]),
                 "final_price": str(quote["final"]), "currency": "INR",
-                "sale_name": quote["sale"].name if quote["sale"] else ""}
+                "sale_name": quote["sale"].name if quote["sale"] else "",
+            }
         with SessionLocal() as db:
-            db.add(WebsiteOrder(id=order_id, account_id=account.id, service_slug=slug,
-                service_name=service[1], requirements=payload, status="awaiting_discord_ticket"))
-            db.add(WebsiteOrderEvent(order_id=order_id, actor_account_id=account.id,
+            db.add(WebsiteOrder(
+                id=order_id, account_id=account.id, service_slug=slug,
+                service_name=service[1], requirements=payload,
                 status="awaiting_discord_ticket",
-                note="Order submitted on WoodsClub. Package price was snapshotted at submission."))
+            ))
+            db.add(WebsiteOrderEvent(
+                order_id=order_id, actor_account_id=account.id,
+                status="awaiting_discord_ticket",
+                note="Order submitted on WoodsClub. Waiting for the verified customer to join the WoodsClub Discord server.",
+            ))
             db.commit()
         return redirect(url_for("marketplace.order_detail", order_id=order_id))
-    return render_template("marketplace_order_form.html", **_context(account, service=service, package=package, quote=quote))
+
+    return render_template(
+        "marketplace_order_form.html",
+        **_context(account, service=service, package=package, quote=quote, discord_link=discord_link),
+    )
 
 
 @marketplace_bp.get("/orders/<order_id>")
 @account_required
 def order_detail(account, order_id):
-    # _is_admin() performs its own database lookup; resolve it before this
-    # route opens its order-reading session to respect the one-connection pool.
     account_is_admin = _is_admin(account)
     with SessionLocal() as db:
         order = db.get(WebsiteOrder, order_id)
@@ -382,10 +416,13 @@ def order_detail(account, order_id):
             abort(403)
         events = db.query(WebsiteOrderEvent).filter_by(order_id=order_id).order_by(WebsiteOrderEvent.created_at.asc()).all()
         discord_link = db.query(WebsiteDiscordLink).filter_by(account_id=account.id).first()
-    return render_template("marketplace_order_detail.html", **_context(
-        account, order=order, events=events, order_statuses=ORDER_STATUSES,
-        discord_link=discord_link,
-    ))
+    return render_template(
+        "marketplace_order_detail.html",
+        **_context(
+            account, order=order, events=events, order_statuses=ORDER_STATUSES,
+            discord_link=discord_link,
+        ),
+    )
 
 
 @marketplace_bp.get("/bot-dashboard")
@@ -547,7 +584,7 @@ def admin_dashboard_context(account=None):
             site_settings[field] = setting.value if setting else default
         account_count = db.query(WebsiteAccount).count()
         pending_count = db.query(WebsiteOrder).filter(WebsiteOrder.status.in_([
-            "awaiting_discord_ticket", "ticket_created", "discussion", "payment_pending"
+            "awaiting_discord_ticket", "ticket_created", "discussion", "payment_pending", "accepted", "in_progress"
         ])).count()
     return _context(
         account, orders=orders, order_statuses=ORDER_STATUSES,
