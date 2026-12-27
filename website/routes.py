@@ -357,7 +357,7 @@ def login():
     if session.get("website_account_id"):
         return redirect(url_for("marketplace.portal"))
     from flask import make_response
-    response = make_response(render_template("login.html", **base_context()))
+    response = make_response(render_template("login.html", **base_context(next=request.args.get("next", ""))))
     response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
     response.headers["Pragma"] = "no-cache"
     return response
@@ -367,7 +367,7 @@ def register():
     if session.get("website_account_id"):
         return redirect(url_for("marketplace.portal"))
     from flask import make_response
-    response = make_response(render_template("register.html", **base_context()))
+    response = make_response(render_template("register.html", **base_context(next=request.args.get("next", ""))))
     response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
     response.headers["Pragma"] = "no-cache"
     return response
