@@ -1,0 +1,43 @@
+{% extends 'base.html' %}
+{% block title %}Music System — {{guild.name}} | WoodsClub{% endblock %}
+{% block content %}
+<div class="page-head">
+  <a class="crumb" href="{{url_for('main.server',gid=guild.id)}}">← {{guild.name}}</a>
+  <div class="eyebrow">VOICE CHANNEL AUTOMATION</div><h1>🎵 Music System</h1>
+  <p>Join-to-Create private voice rooms. This is separate from the existing music player and 24/7 playback.</p>
+</div>
+<section class="settings-card">
+  <div class="card-title"><div><span class="eyebrow">PLAN LIMIT</span><h2>{% if premium_user %}Premium{% else %}Free{% endif %} configuration</h2></div><span class="badge">{% if premium_user %}UP TO 10 TRIGGERS{% else %}1 TRIGGER{% endif %}</span></div>
+  <p>{% if premium_user %}Premium accounts can configure up to 10 trigger voice channels.{% else %}Free accounts can configure one trigger voice channel. Premium accounts can configure up to 10.{% endif %}</p>
+  {% if not premium_user %}<a class="btn" href="{{url_for('main.premium')}}">View Premium →</a>{% endif %}
+</section>
+<form method="post">
+<input type="hidden" name="csrf" value="{{csrf}}">
+<section class="settings-card">
+  <div class="card-title"><div><span class="eyebrow">JOIN-TO-CREATE</span><h2>Enable Private Voice Rooms</h2></div><span class="badge">{% if music_config.get('enabled') %}ENABLED{% else %}DISABLED{% endif %}</span></div>
+  {% if music_config.get('premium_required') and not premium_user %}
+  <div class="empty">Premium has expired. This system is automatically disabled. Your saved trigger channels and member limit are preserved. Renew Premium to enable it again.</div>
+  {% endif %}
+  <label class="switch-line"><input type="checkbox" name="enabled" {% if music_config.get('enabled') and (not music_config.get('premium_required') or premium_user) %}checked{% endif %} {% if music_config.get('premium_required') and not premium_user %}disabled{% endif %}><span>Enable Join-to-Create</span></label>
+  <label>Trigger voice channels
+    <select name="trigger_channels" multiple size="7">
+      {% for ch in channels if ch.type==2 %}
+      <option value="{{ch.id}}" {% if ch.id in music_config.get('trigger_channels',[])|map(attribute='channel_id')|list %}selected{% endif %}>🔊 {{ch.name}}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <small class="muted">Select up to {% if premium_user %}10{% else %}1{% endif %} voice channels. Joining any selected channel creates a private room.</small>
+  <label>Maximum members per created room
+    <input type="number" name="max_members" min="1" max="99" value="{{music_config.get('max_members',5)}}">
+  </label>
+  <p class="muted">The room is named after its owner. WoodsClub moves the owner into it. When the owner leaves, the room is deleted immediately—even if other members are still connected.</p>
+</section>
+<section class="settings-card">
+  <div class="card-title"><div><span class="eyebrow">ACTIVE ROOMS</span><h2>Tracked private channels</h2></div><span class="badge">{{active_channels|length}} ACTIVE</span></div>
+  {% for item in active_channels %}
+  <div class="record"><div><b>{{item.channel_name}}</b><small>Owner ID {{item.owner_id}} · Channel ID {{item.channel_id}}</small></div><span>Tracked</span></div>
+  {% else %}<div class="empty">No Join-to-Create rooms are currently tracked.</div>{% endfor %}
+</section>
+<div class="savebar"><span>Saved to the shared WoodsClub database.</span><button class="btn primary" type="submit">Save Music Settings</button></div>
+</form>
+{% endblock %}
