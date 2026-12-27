@@ -1,6 +1,9 @@
 import unittest
 
-from playwright.sync_api import sync_playwright
+try:
+    from playwright.sync_api import sync_playwright
+except ModuleNotFoundError:
+    sync_playwright = None
 
 
 BASE_URL = "http://127.0.0.1:5000"
@@ -20,6 +23,7 @@ PAGES = [
 ]
 
 
+@unittest.skipIf(sync_playwright is None, "Playwright is installed only in the responsive-browser workflow job")
 class ResponsiveBrowserTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
