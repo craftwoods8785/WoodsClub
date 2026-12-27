@@ -16,7 +16,7 @@
 <h3>Your private ticket is ready</h3><p>WoodsClub created your order channel. Open Discord to continue the discussion with the team.</p>
 {% if order.requirements.get('discord_guild_id') %}<a class="mp-button primary" href="https://discord.com/channels/{{order.requirements.get('discord_guild_id')}}/{{order.discord_ticket_channel_id}}" target="_blank" rel="noopener">Open your Discord ticket ↗</a>{% else %}<a class="mp-button primary" href="{{discord_invite}}" target="_blank" rel="noopener">Open WoodsClub Discord ↗</a>{% endif %}
 {% else %}
-<h3>Join WoodsClub to confirm your order</h3><p>Join the official Discord server below. When your linked Discord account joins, WoodsClub automatically creates a private ticket under your order reference.</p>
+<h3>Join WoodsClub to confirm your payment</h3><p>Join the official Discord server below to confirm your payment method and continue your order. When your linked Discord account joins, WoodsClub automatically creates a private ticket under your order reference.</p>
 <div class="mp-order-ref">{{order.id}}</div><div class="mp-actions"><a class="mp-button primary" href="https://discord.gg/D6djCjvX5H" target="_blank" rel="noopener">Join WoodsClub Discord ↗</a></div>
 <p class="mp-muted">Keep this page. It will show the ticket once it has been created. No payment is collected on this website.</p>
 {% endif %}
