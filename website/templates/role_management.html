@@ -68,4 +68,21 @@
 </section>
 <div class="savebar"><span>Settings are saved per Discord server.</span><button class="btn primary" type="submit">Save Role Settings</button></div>
 </form>
+<section class="settings-card">
+  <div class="card-title"><div><span class="eyebrow">MEMBER SELF-SERVICE</span><h2>Publish Role Dropdown</h2></div></div>
+  <p>Publish a persistent dropdown menu so members can add or remove only the roles selected in your Self Roles allow-list.</p>
+  <form method="post" action="{{url_for('main.role_management_publish',gid=guild.id)}}" class="two">
+    <input type="hidden" name="csrf" value="{{csrf}}">
+    <label class="wide">Role menu channel
+      <select name="self_role_channel_id" required>
+        <option value="">Select a text channel</option>
+        {% for ch in channels if ch.type in [0,5] %}
+        <option value="{{ch.id}}" {% if selfroles.get('channel_id')|string == ch.id|string %}selected{% endif %}># {{ch.name}}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <div class="wide"><button class="btn primary" type="submit">Publish / Update Role Menu</button></div>
+  </form>
+  {% if selfroles.get('panel_message_id') %}<p class="muted">Last published message ID: {{selfroles.get('panel_message_id')}}</p>{% endif %}
+</section>
 {% endblock %}
