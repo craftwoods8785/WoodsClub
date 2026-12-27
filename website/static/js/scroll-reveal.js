@@ -9,7 +9,7 @@
    '.showcase-card','.settings-card','.metric','.wc-landing-bottom',
    '.wc-master-card','.wc-dashboard-welcome','.wc-dashboard-profile-card',
    '.admin-item','.record','.gp-card','.command-card','.faq-list>details',
-   '.step-list>li','.premium-banner','.console-hero'
+   '.step-list>li','.premium-banner','.console-hero','.wc-process-list>li','.wc-home-value-grid>.mp-card','.mp-service-faq>details'
   ];
   const nodes=document.querySelectorAll(selectors.join(','));
   if(reduce||!('IntersectionObserver' in window)){nodes.forEach(el=>el.classList.add('is-visible'));return;}
