@@ -3,11 +3,18 @@
 {% block content %}
 <div class="mp-section-head"><div><div class="mp-eyebrow">PROJECT REQUEST</div><h2>{{service[1]}}</h2><p class="mp-muted">{{service[2]}}</p></div><a class="mp-button subtle" href="{{url_for('marketplace.service_pricing',slug=service[0])}}">← Change package</a></div>
 {% if package and quote %}<div class="mp-selected-package"><div><span class="mp-eyebrow">SELECTED PACKAGE</span><h3>{{package.name}}</h3><p class="mp-muted">{{package.description}}</p></div><div class="mp-price">{% if quote.discount > 0 %}<del>₹{{'%.2f'|format(quote.original)}}</del>{% endif %}<strong>₹{{'%.2f'|format(quote.final)}}</strong>{% if quote.sale %}<small>{{quote.sale.name}} applied</small>{% endif %}</div></div>{% endif %}
-<div class="mp-form-card"><form class="mp-form" method="post"><input type="hidden" name="csrf" value="{{csrf}}">
-<label>Project title<input name="project_title" maxlength="160" required placeholder="Give your project a name"></label>
+<div class="mp-form-card">
+{% if not discord_link %}
+<div class="mp-card" style="margin-bottom:16px"><div class="mp-eyebrow">DISCORD VERIFICATION REQUIRED</div><h3>Connect your Discord account first</h3><p class="mp-muted">WoodsClub uses your verified Discord identity to create a private order ticket when you join the support server. A typed username alone cannot verify ownership.</p><a class="mp-button primary" href="{{url_for('marketplace.discord_connect')}}">Connect Discord account →</a></div>
+{% endif %}
+<form class="mp-form" method="post"><input type="hidden" name="csrf" value="{{csrf}}">
+<label>Project name<input name="project_title" maxlength="160" required placeholder="Give your project a name"></label>
+<div class="mp-two"><label>Payment method<input name="payment_method" maxlength="80" required placeholder="e.g. UPI, bank transfer"></label><label>Phone number<input name="phone_number" type="tel" maxlength="40" required placeholder="Your contact number"></label></div>
+<label>Discord username<input name="discord_username" maxlength="120" required value="{{discord_link.discord_username if discord_link else ''}}" {% if discord_link %}readonly{% else %}disabled{% endif %} placeholder="Connect Discord to fill this automatically"></label>
 <div class="mp-two"><label>Platform / software<input name="platform" maxlength="120" placeholder="e.g. Paper, Android, Flask, Discord"></label><label>Version (if applicable)<input name="version" maxlength="80" placeholder="e.g. Minecraft 1.21.11"></label></div>
 <label>Estimated budget (optional)<input name="budget" maxlength="80" placeholder="Your approximate budget"></label>
-<label>Project requirements<textarea name="requirements" maxlength="8000" required placeholder="Describe the features, design, functionality and anything else we should know."></textarea></label>
-<p class="mp-muted">No payment is collected on this website. Your selected package and quoted price will be saved with this request. Final scope and payment are confirmed in your Discord support ticket.</p>
-<button class="mp-button primary" type="submit">Continue with request →</button></form></div>
+<label>Project details<textarea name="requirements" maxlength="8000" required placeholder="Describe the features, design, functionality and anything else we should know."></textarea></label>
+<p class="mp-muted">No payment is collected on this website. After placing the order, join the WoodsClub Discord server. WoodsClub will create a private ticket for your order where you and the team can discuss the project and payment.</p>
+{% if discord_link %}<button class="mp-button primary" type="submit">Place Order →</button>{% else %}<button class="mp-button primary" type="button" disabled>Connect Discord to place order</button>{% endif %}
+</form></div>
 {% endblock %}
