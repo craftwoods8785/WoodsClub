@@ -65,7 +65,8 @@
   {% for key,label in [('custom_rules_enabled','Custom Conditional Roles'),('auto_removal_enabled','Automatic Role Removal'),('sync_enabled','Role Synchronization'),('scheduled_enabled','Scheduled Roles'),('activity_enabled','Activity-Based Roles'),('milestones_enabled','Milestone Reward Roles'),('rotation_enabled','Role Rotation'),('language_enabled','Member-Selected Region / Language Roles')] %}
   <label class="switch-line"><input type="checkbox" name="{{key}}" {% if advanced.get(key) %}checked{% endif %}><span>{{label}}</span></label>
   {% endfor %}
-  <p class="muted">Each control is stored independently per server. Advanced rule builders and member-facing role panels will be enabled as their corresponding automation handlers are installed.</p>
+  <label>Roles to restore when a member rejoins<select name="sync_role_ids" multiple size="5">{% for r in roles if r.id|string != guild.id|string and not r.managed %}<option value="{{r.id}}" {% if r.id in advanced.get('sync_role_ids',[]) %}selected{% endif %}>{{r.name}}</option>{% endfor %}</select></label>
+  <p class="muted">Only the roles selected here are saved and restored when a member rejoins. Advanced scheduled, activity and rotation rule builders are separate automation modules.</p>
 </section>
 <div class="savebar"><span>Settings are saved per Discord server.</span><button class="btn primary" type="submit">Save Role Settings</button></div>
 </form>
