@@ -84,8 +84,14 @@
       </section>
       <section class="mp-profile-card mp-profile-danger">
         <h2>Account security</h2>
-        <p>Your email address and password are not changed by editing your profile. Never share your password or Discord authorization details.</p>
-        <div class="mp-profile-actions"><a class="mp-button" href="{{url_for('marketplace.account_logout')}}">Sign out</a></div>
+        <p>Change your password here. Your current password is required to authorize the update. Never share your password or Discord authorization details.</p>
+        <form class="mp-profile-form" method="post" action="{{url_for('marketplace.account_change_password')}}">
+          <input type="hidden" name="csrf" value="{{csrf}}">
+          <label class="full">Current password<input type="password" name="current_password" autocomplete="current-password" required></label>
+          <label>New password<input type="password" name="new_password" minlength="8" autocomplete="new-password" required></label>
+          <label>Confirm new password<input type="password" name="repeat_password" minlength="8" autocomplete="new-password" required></label>
+          <div class="full mp-profile-actions"><button class="mp-button primary" type="submit">Change password</button><a class="mp-button" href="{{url_for('marketplace.account_logout')}}">Sign out</a></div>
+        </form>
       </section>
     </div>
   </div>
