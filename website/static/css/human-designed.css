@@ -240,3 +240,30 @@ body.wc-reduced-motion #wc-season-layer{display:none!important}
 .mp-package-price-block small{color:#86d9b5;font-weight:750}
 .mp-package-detail-actions{display:flex;flex-wrap:wrap;gap:12px;margin-top:24px}
 @media(max-width:600px){.mp-package-detail{padding:23px 18px}.mp-package-detail-actions{flex-direction:column}.mp-package-detail-actions>*{width:100%;justify-content:center}}
+
+
+/* Homepage editorial sections and service-specific visual signatures. */
+.wc-home-editorial,.wc-home-process,.wc-home-faq{max-width:1280px;margin:clamp(58px,8vw,104px) auto;padding-inline:clamp(0px,2vw,22px)}
+.wc-home-value-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.wc-home-value-grid .mp-card{min-height:205px}
+.wc-home-value-grid .mp-card h3{margin-top:18px;font-size:20px}
+.wc-home-value-grid .mp-card p{font-size:13px;color:var(--wc-muted);line-height:1.75}
+.wc-home-service-grid .mp-card{position:relative;isolation:isolate;min-height:230px;overflow:hidden}
+.wc-home-service-grid .mp-card:after{content:"";position:absolute;z-index:-1;inset:-40% -20%;opacity:0;background:radial-gradient(circle at 75% 20%,var(--service-glow,rgba(148,120,255,.3)),transparent 38%);transition:opacity .35s}
+.wc-home-service-grid .mp-card:hover:after{opacity:1}
+.wc-home-service-grid .mp-service-website-development{--service-glow:rgba(113,201,245,.32)}
+.wc-home-service-grid .mp-service-app-development{--service-glow:rgba(148,120,255,.32)}
+.wc-home-service-grid .mp-service-discord-bot-development{--service-glow:rgba(88,101,242,.34)}
+.wc-home-service-grid .mp-service-minecraft-server,.wc-home-service-grid .mp-service-minecraft-setup,.wc-home-service-grid .mp-service-minecraft-plugin,.wc-home-service-grid .mp-service-minecraft-development{--service-glow:rgba(112,190,130,.28)}
+.wc-home-service-grid .mp-service-discord-server-development{--service-glow:rgba(214,181,109,.3)}
+.wc-home-service-grid .mp-service-other{--service-glow:rgba(242,151,106,.3)}
+.wc-home-process{padding:clamp(24px,4vw,42px);border:1px solid var(--wc-line);border-radius:23px;background:linear-gradient(120deg,rgba(16,26,44,.72),rgba(8,13,24,.9))}
+.wc-process-list{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;padding:0;margin:24px 0 0;list-style:none}
+.wc-process-list li{position:relative;display:flex;gap:13px;padding:15px 16px 15px 0;min-width:0}
+.wc-process-list li:not(:last-child):after{content:"";position:absolute;left:42px;right:0;top:34px;height:1px;background:linear-gradient(90deg,rgba(214,181,109,.55),rgba(255,255,255,.06))}
+.wc-process-list li>span{z-index:1;display:grid;place-items:center;flex:0 0 40px;height:40px;border:1px solid rgba(214,181,109,.35);border-radius:12px;background:#101a2c;color:var(--wc-gold);font-size:11px;font-weight:850}
+.wc-process-list li h3{margin:3px 0 6px;font-size:15px}
+.wc-process-list li p{margin:0;color:var(--wc-muted);font-size:12px;line-height:1.65}
+.wc-home-faq{max-width:960px}
+@media(max-width:850px){.wc-home-value-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.wc-process-list{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:14px}.wc-process-list li:nth-child(2):after{display:none}}
+@media(max-width:560px){.wc-home-editorial,.wc-home-process,.wc-home-faq{margin:52px auto}.wc-home-value-grid,.wc-process-list{grid-template-columns:1fr}.wc-process-list li:after{display:none!important}.wc-home-value-grid .mp-card{min-height:0}.wc-home-process{padding:19px}}
