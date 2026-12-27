@@ -672,6 +672,7 @@ class WebsitePackage(Base):
     price: Mapped[Decimal] = mapped_column(Numeric(10, 2), default=0)
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     badge: Mapped[str] = mapped_column(String(40), default="")
+    billing_period: Mapped[str] = mapped_column(String(20), default="one_time")
     sort_order: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
