@@ -61,7 +61,7 @@
 </section>
 <section class="settings-card">
   <div class="card-title"><div><span class="eyebrow">ADVANCED AUTOMATION</span><h2>Additional Controls</h2></div></div>
-  {% for key,label in [('invite_enabled','Invite-Based Roles'),('custom_rules_enabled','Custom Conditional Roles'),('auto_removal_enabled','Automatic Role Removal'),('sync_enabled','Role Synchronization'),('scheduled_enabled','Scheduled Roles'),('activity_enabled','Activity-Based Roles'),('milestones_enabled','Milestone Reward Roles'),('rotation_enabled','Role Rotation'),('language_enabled','Member-Selected Region / Language Roles')] %}
+  {% for key,label in [('custom_rules_enabled','Custom Conditional Roles'),('auto_removal_enabled','Automatic Role Removal'),('sync_enabled','Role Synchronization'),('scheduled_enabled','Scheduled Roles'),('activity_enabled','Activity-Based Roles'),('milestones_enabled','Milestone Reward Roles'),('rotation_enabled','Role Rotation'),('language_enabled','Member-Selected Region / Language Roles')] %}
   <label class="switch-line"><input type="checkbox" name="{{key}}" {% if advanced.get(key) %}checked{% endif %}><span>{{label}}</span></label>
   {% endfor %}
   <p class="muted">Each control is stored independently per server. Advanced rule builders and member-facing role panels will be enabled as their corresponding automation handlers are installed.</p>
