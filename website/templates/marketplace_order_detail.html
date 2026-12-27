@@ -20,7 +20,7 @@
 <div class="mp-order-ref">{{order.id}}</div><div class="mp-actions"><a class="mp-button primary" href="https://discord.gg/D6djCjvX5H" target="_blank" rel="noopener">Join WoodsClub Discord ↗</a></div>
 <p class="mp-muted">Keep this page. It will show the ticket once it has been created. No payment is collected on this website.</p>
 {% endif %}
-{% if not discord_link %}<p class="mp-muted">Connect your Discord account before joining so WoodsClub can verify that this order belongs to you.</p><a class="mp-button subtle" href="{{url_for('marketplace.discord_connect')}}">Connect Discord account</a>{% endif %}
+{% if not discord_link %}<p class="mp-muted">Connect your Discord account before joining so WoodsClub can verify that this order belongs to you.</p><a class="mp-button subtle" href="{{url_for('marketplace.discord_connect', next=request.path)}}">Connect Discord account</a>{% endif %}
 </aside></div>
 <section><div class="mp-section-head"><div><div class="mp-eyebrow">ORDER ACTIVITY</div><h2>Status history</h2></div></div>{% for event in events %}<div class="mp-card" style="margin-bottom:10px"><span class="mp-status">{{order_statuses.get(event.status,event.status)}}</span><p class="mp-muted">{{event.created_at.strftime('%d %b %Y %H:%M UTC')}}</p>{% if event.note %}<p>{{event.note}}</p>{% endif %}</div>{% else %}<div class="mp-empty">No updates yet.</div>{% endfor %}</section>
 {% endblock %}
