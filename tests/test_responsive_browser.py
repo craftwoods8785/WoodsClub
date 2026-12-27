@@ -98,7 +98,7 @@ class ResponsiveBrowserTests(unittest.TestCase):
         }""")
         self.page.add_script_tag(url=BASE_URL + "/static/js/seasonal-effects.js")
         self.assertGreater(self.page.locator("#wc-season-layer .wc-season-particle").count(), 0)
-        menu_toggle = self.page.locator("#wc-mobile-menu-toggle")
+        menu_toggle = self.page.locator("#mp-mobile-menu-toggle")
         self.assertTrue(menu_toggle.locator(".wc-button-snow").count() > 0)
         self.assertEqual(
             menu_toggle.locator(".wc-button-snow").evaluate("(node) => getComputedStyle(node).pointerEvents"),
