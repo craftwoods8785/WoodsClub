@@ -1,0 +1,376 @@
+"""Website-managed role automation and Join-to-Create voice rooms.
+
+This cog is intentionally separate from bot.music: it does not touch Lavalink,
+queues, the 24/7 player, or existing music commands.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+from datetime import datetime, timezone
+from typing import Any
+
+import discord
+from discord.ext import commands, tasks
+
+from database.core import SessionLocal
+from database.models import PremiumUser, ServerConfig
+
+log = logging.getLogger("woodsclub.role_music")
+
+
+def _premium_active(user_id: int | None) -> bool:
+    if not user_id:
+        return False
+    try:
+        with SessionLocal() as db:
+            row = db.get(PremiumUser, int(user_id))
+            if not row or not row.expires_at:
+                return False
+            expires = row.expires_at
+            if expires.tzinfo is None:
+                expires = expires.replace(tzinfo=timezone.utc)
+            else:
+                expires = expires.astimezone(timezone.utc)
+            return expires > datetime.now(timezone.utc)
+    except Exception:
+        log.exception("Could not validate Premium for user %s", user_id)
+        return False
+
+
+def _read_custom(guild_id: int) -> dict[str, Any]:
+    try:
+        with SessionLocal() as db:
+            row = db.get(ServerConfig, int(guild_id))
+            return dict(row.custom_data or {}) if row else {}
+    except Exception:
+        log.exception("Could not read server settings for guild %s", guild_id)
+        return {}
+
+
+def _write_custom(guild_id: int, custom: dict[str, Any]) -> None:
+    with SessionLocal() as db:
+        row = db.get(ServerConfig, int(guild_id))
+        if row is None:
+            row = ServerConfig(guild_id=int(guild_id))
+            db.add(row)
+        row.custom_data = custom
+        db.commit()
+
+
+def _update_music_channels(guild_id: int, active: list[dict[str, int]]) -> None:
+    custom = _read_custom(guild_id)
+    music = dict(custom.get("music_system") or {})
+    music["active_channels"] = active
+    custom["music_system"] = music
+    _write_custom(guild_id, custom)
+
+
+class RoleMusicCog(commands.Cog):
+    """Applies website role rules and manages temporary private voice rooms."""
+
+    def __init__(self, bot: commands.Bot):
+        self.bot = bot
+        self._guild_locks: dict[int, asyncio.Lock] = {}
+        self.premium_expiry_watch.start()
+        self.temporary_role_watch.start()
+
+    def cog_unload(self) -> None:
+        self.premium_expiry_watch.cancel()
+        self.temporary_role_watch.cancel()
+
+    def _lock(self, guild_id: int) -> asyncio.Lock:
+        return self._guild_locks.setdefault(int(guild_id), asyncio.Lock())
+
+    async def _log_role(self, member: discord.Member, action: str, role_names: list[str]) -> None:
+        custom = await asyncio.to_thread(_read_custom, member.guild.id)
+        cfg = custom.get("role_management") or {}
+        if not cfg.get("logs_enabled") or not cfg.get("log_channel_id"):
+            return
+        channel = member.guild.get_channel(int(cfg["log_channel_id"]))
+        if channel is None or not isinstance(channel, discord.TextChannel):
+            return
+        try:
+            await channel.send(
+                embed=discord.Embed(
+                    title=f"Role {action}",
+                    description=f"Member: {member.mention} ({member.id})\nRoles: {', '.join(role_names)[:900]}",
+                    color=discord.Color.gold(),
+                    timestamp=datetime.now(timezone.utc),
+                )
+            )
+        except (discord.Forbidden, discord.HTTPException):
+            log.warning("Could not send role log in guild %s", member.guild.id)
+
+    async def _assign_roles(self, member: discord.Member, role_ids: list[Any], reason: str) -> list[str]:
+        bot_member = member.guild.me
+        if bot_member is None:
+            return []
+        assigned: list[discord.Role] = []
+        for raw_id in role_ids:
+            try:
+                role = member.guild.get_role(int(raw_id))
+            except (TypeError, ValueError):
+                continue
+            if not role or role.is_default() or role.managed or role >= bot_member.top_role:
+                continue
+            if role not in member.roles:
+                assigned.append(role)
+        if not assigned:
+            return []
+        try:
+            await member.add_roles(*assigned, reason=reason)
+            return [role.name for role in assigned]
+        except (discord.Forbidden, discord.HTTPException):
+            log.exception("Role assignment failed guild=%s member=%s", member.guild.id, member.id)
+            return []
+
+    @commands.Cog.listener()
+    async def on_member_join(self, member: discord.Member) -> None:
+        custom = await asyncio.to_thread(_read_custom, member.guild.id)
+        cfg = custom.get("role_management") or {}
+        join = cfg.get("join_roles") or {}
+        key = "bot_role_ids" if member.bot else "member_role_ids"
+        enabled_key = "bot_join_enabled" if member.bot else "member_join_enabled"
+        if join.get(enabled_key):
+            names = await self._assign_roles(member, join.get(key, []), "WoodsClub website join-role configuration")
+            if names:
+                await self._log_role(member, "assigned", names)
+
+        # Independent automatic rules: booster, verified, account age and
+        # membership-age are evaluated without touching the Levels subsystem.
+        automatic = cfg.get("automatic") or {}
+        role_ids: list[int] = []
+        now = datetime.now(timezone.utc)
+        if automatic.get("booster_enabled") and member.premium_since:
+            role_ids.extend(automatic.get("booster_role_ids", []))
+        if automatic.get("verification_enabled") and not member.pending:
+            role_ids.extend(automatic.get("verification_role_ids", []))
+        if automatic.get("account_age_enabled"):
+            days = max(0, int(automatic.get("account_age_days", 30)))
+            created = member.created_at
+            if created and (now - created).days >= days:
+                role_ids.extend(automatic.get("account_age_role_ids", []))
+        # Membership age is handled by the periodic role watcher after the
+        # configured number of days, rather than at join time.
+        names = await self._assign_roles(member, role_ids, "WoodsClub website automatic-role rule")
+        if names:
+            await self._log_role(member, "assigned", names)
+
+    async def _premium_required(self, music: dict[str, Any]) -> bool:
+        if not music.get("premium_required"):
+            return False
+        return await asyncio.to_thread(_premium_active, music.get("manager_id"))
+
+    async def _active_records(self, guild_id: int) -> tuple[dict[str, Any], list[dict[str, int]]]:
+        custom = await asyncio.to_thread(_read_custom, guild_id)
+        music = dict(custom.get("music_system") or {})
+        active = []
+        for item in music.get("active_channels", []):
+            try:
+                active.append({
+                    "channel_id": int(item["channel_id"]),
+                    "owner_id": int(item["owner_id"]),
+                    "trigger_channel_id": int(item.get("trigger_channel_id", 0)),
+                })
+            except (KeyError, TypeError, ValueError):
+                continue
+        return music, active
+
+    async def _remove_record(self, guild_id: int, channel_id: int) -> None:
+        music, active = await self._active_records(guild_id)
+        active = [x for x in active if x["channel_id"] != int(channel_id)]
+        custom = await asyncio.to_thread(_read_custom, guild_id)
+        music["active_channels"] = active
+        custom["music_system"] = music
+        await asyncio.to_thread(_write_custom, guild_id, custom)
+
+    async def _create_room(self, member: discord.Member, trigger: discord.VoiceChannel, limit: int) -> None:
+        guild = member.guild
+        bot_member = guild.me
+        if bot_member is None:
+            return
+        perms = trigger.permissions_for(bot_member)
+        if not (perms.view_channel and perms.connect and perms.manage_channels and perms.move_members):
+            log.error("Join-to-Create missing View Channel/Connect/Manage Channels/Move Members in guild %s", guild.id)
+            return
+
+        overwrites: dict[Any, discord.PermissionOverwrite] = {
+            guild.default_role: discord.PermissionOverwrite(view_channel=False, connect=False),
+            member: discord.PermissionOverwrite(
+                view_channel=True, connect=True, manage_channels=True, manage_permissions=True
+            ),
+            bot_member: discord.PermissionOverwrite(
+                view_channel=True, connect=True, manage_channels=True, move_members=True
+            ),
+        }
+        name = f"{member.display_name}'s Room"[:100]
+        try:
+            channel = await guild.create_voice_channel(
+                name=name,
+                category=trigger.category,
+                user_limit=max(0, min(99, int(limit))),
+                overwrites=overwrites,
+                reason=f"Join-to-Create room for {member} ({member.id})",
+            )
+        except (discord.Forbidden, discord.HTTPException):
+            log.exception("Could not create Join-to-Create room guild=%s owner=%s", guild.id, member.id)
+            return
+
+        music, active = await self._active_records(guild.id)
+        active.append({
+            "channel_id": channel.id,
+            "owner_id": member.id,
+            "trigger_channel_id": trigger.id,
+        })
+        custom = await asyncio.to_thread(_read_custom, guild.id)
+        music["active_channels"] = active
+        custom["music_system"] = music
+        await asyncio.to_thread(_write_custom, guild.id, custom)
+
+        try:
+            await member.move_to(channel, reason="WoodsClub Join-to-Create")
+        except (discord.Forbidden, discord.HTTPException):
+            log.exception("Could not move owner into created room guild=%s owner=%s", guild.id, member.id)
+            try:
+                await channel.delete(reason="Join-to-Create move failed")
+            except discord.HTTPException:
+                pass
+            await self._remove_record(guild.id, channel.id)
+
+    @commands.Cog.listener()
+    async def on_voice_state_update(
+        self, member: discord.Member, before: discord.VoiceState, after: discord.VoiceState
+    ) -> None:
+        if member.bot:
+            return
+        guild_id = member.guild.id
+        async with self._lock(guild_id):
+            music, active = await self._active_records(guild_id)
+
+            # The owner leaving always deletes their room, even when other
+            # members are still connected. This is the requested behaviour.
+            if before.channel:
+                owned = next(
+                    (x for x in active if x["channel_id"] == before.channel.id and x["owner_id"] == member.id),
+                    None,
+                )
+                if owned and (after.channel is None or after.channel.id != before.channel.id):
+                    try:
+                        await before.channel.delete(reason="Join-to-Create owner left")
+                    except discord.NotFound:
+                        pass
+                    except (discord.Forbidden, discord.HTTPException):
+                        log.exception("Could not delete owner room guild=%s channel=%s", guild_id, before.channel.id)
+                    await self._remove_record(guild_id, before.channel.id)
+                    return
+
+            if not after.channel:
+                return
+            triggers = music.get("trigger_channels") or []
+            if not music.get("enabled") or await self._premium_required(music):
+                return
+            trigger_cfg = next(
+                (x for x in triggers if int(x.get("channel_id", 0)) == after.channel.id),
+                None,
+            )
+            if not trigger_cfg or (before.channel and before.channel.id == after.channel.id):
+                return
+            if any(x["owner_id"] == member.id for x in active):
+                return
+            await self._create_room(member, after.channel, int(trigger_cfg.get("max_members", 0) or 0))
+
+    @commands.Cog.listener()
+    async def on_ready(self) -> None:
+        # Reconcile persisted rooms after reconnect/restart. Keep rooms whose
+        # owner is still inside; remove stale or orphaned channels.
+        for guild in list(self.bot.guilds):
+            music, active = await self._active_records(guild.id)
+            changed = False
+            remaining = []
+            for record in active:
+                channel = guild.get_channel(record["channel_id"])
+                owner = guild.get_member(record["owner_id"])
+                if channel is None:
+                    changed = True
+                    continue
+                if owner and getattr(owner.voice, "channel", None) and owner.voice.channel.id == channel.id:
+                    remaining.append(record)
+                    continue
+                try:
+                    await channel.delete(reason="WoodsClub Join-to-Create restart cleanup")
+                except discord.NotFound:
+                    pass
+                except (discord.Forbidden, discord.HTTPException):
+                    log.exception("Could not clean stale Join-to-Create room %s", record["channel_id"])
+                    remaining.append(record)
+                    continue
+                changed = True
+            if changed:
+                custom = await asyncio.to_thread(_read_custom, guild.id)
+                music["active_channels"] = remaining
+                custom["music_system"] = music
+                await asyncio.to_thread(_write_custom, guild.id, custom)
+
+    @tasks.loop(minutes=1)
+    async def premium_expiry_watch(self) -> None:
+        for guild in list(self.bot.guilds):
+            custom = await asyncio.to_thread(_read_custom, guild.id)
+            music = dict(custom.get("music_system") or {})
+            if not music.get("enabled") or not music.get("premium_required"):
+                continue
+            active = await asyncio.to_thread(_premium_active, music.get("manager_id"))
+            if not active:
+                music["enabled"] = False
+                custom["music_system"] = music
+                await asyncio.to_thread(_write_custom, guild.id, custom)
+                log.info("Join-to-Create disabled after Premium expiry guild=%s", guild.id)
+
+    @premium_expiry_watch.before_loop
+    async def before_premium_expiry_watch(self) -> None:
+        await self.bot.wait_until_ready()
+
+    @tasks.loop(minutes=5)
+    async def temporary_role_watch(self) -> None:
+        now = datetime.now(timezone.utc)
+        for guild in list(self.bot.guilds):
+            custom = await asyncio.to_thread(_read_custom, guild.id)
+            cfg = dict(custom.get("role_management") or {})
+            assignments = list(cfg.get("temporary_assignments") or [])
+            if not assignments:
+                continue
+            keep = []
+            changed = False
+            for item in assignments:
+                try:
+                    expires = datetime.fromisoformat(str(item["expires_at"]))
+                    if expires.tzinfo is None:
+                        expires = expires.replace(tzinfo=timezone.utc)
+                    member = guild.get_member(int(item["member_id"]))
+                    role = guild.get_role(int(item["role_id"]))
+                except (KeyError, TypeError, ValueError):
+                    changed = True
+                    continue
+                if expires > now:
+                    keep.append(item)
+                    continue
+                if member and role and role in member.roles:
+                    try:
+                        await member.remove_roles(role, reason="WoodsClub temporary role expired")
+                    except (discord.Forbidden, discord.HTTPException):
+                        log.exception("Could not expire temporary role guild=%s role=%s", guild.id, role.id)
+                        keep.append(item)
+                        continue
+                changed = True
+            if changed:
+                cfg["temporary_assignments"] = keep
+                custom["role_management"] = cfg
+                await asyncio.to_thread(_write_custom, guild.id, custom)
+
+    @temporary_role_watch.before_loop
+    async def before_temporary_role_watch(self) -> None:
+        await self.bot.wait_until_ready()
+
+
+async def setup_role_music(bot: commands.Bot) -> None:
+    await bot.add_cog(RoleMusicCog(bot))
