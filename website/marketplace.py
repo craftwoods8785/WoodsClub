@@ -354,7 +354,7 @@ def create_order(account, slug):
             return redirect(url_for("marketplace.discord_connect"))
 
         project_title = request.form.get("project_title", "").strip()[:160]
-        project_details = request.form.get("requirements", "").strip()[:8000]
+        project_details = request.form.get("requirements", "").strip()[:4000]
         payment_method = request.form.get("payment_method", "").strip()[:80]
         phone_number = request.form.get("phone_number", "").strip()[:40]
         platform = request.form.get("platform", "").strip()[:120]
