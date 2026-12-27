@@ -719,6 +719,9 @@ class WoodsBot(commands.Bot):
         from bot.community import setup as setup_community
         await setup_community(self)
 
+        from bot.order_tickets import setup as setup_order_tickets
+        await setup_order_tickets(self)
+
         # Owner-only live bot presence control. Prefix command only; no restart required.
         @self.command(name="Status", aliases=["status"], hidden=True)
         async def _owner_status(ctx, *, value: str = ""):
