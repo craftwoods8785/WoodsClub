@@ -2,8 +2,13 @@
 (()=>{'use strict';
  const start=()=>{
   const body=document.body;
-  if(!body||body.dataset.seasonEffects==='off'||document.getElementById('wc-season-layer'))return;
-  const season=(body.dataset.seasonTheme||'default').toLowerCase();
+  if(!body||body.dataset.seasonEffects==='off'||body.classList.contains('wc-reduced-motion')||document.getElementById('wc-season-layer'))return;
+  let season=(body.dataset.seasonTheme||'default').toLowerCase();
+  if(season==='auto'){
+   const month=new Date().getMonth()+1;
+   season=month>=3&&month<=5?'spring':month>=6&&month<=8?'summer':month>=9&&month<=11?'autumn':'winter';
+   body.dataset.activeSeason=season;
+  }
   const themes={
    winter:{kind:'snow',glyphs:['❄','❅','✧'],count:[16,28,42]},
    spring:{kind:'petal',glyphs:['✿','❀','❋'],count:[12,22,34]},
