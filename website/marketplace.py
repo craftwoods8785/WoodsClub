@@ -11,7 +11,7 @@ from urllib.parse import urlencode
 
 import requests
 from flask import Blueprint, abort, flash, redirect, render_template, request, session, url_for
-from sqlalchemy import or_, text
+from sqlalchemy import inspect, or_, text
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from shared.config import (
@@ -129,8 +129,14 @@ def _ensure_packages(db):
     # Safe additive migration for existing PostgreSQL deployments.
     # Commit the DDL explicitly: PostgreSQL rolls schema changes back when the
     # surrounding request session closes without a commit.
-    db.execute(text("ALTER TABLE website_packages ADD COLUMN IF NOT EXISTS billing_period VARCHAR(20) NOT NULL DEFAULT 'one_time'"))
-    db.commit()
+    if db.bind.dialect.name == "postgresql":
+        db.execute(text("ALTER TABLE website_packages ADD COLUMN IF NOT EXISTS billing_period VARCHAR(20) NOT NULL DEFAULT 'one_time'"))
+        db.commit()
+    elif db.bind.dialect.name == "sqlite":
+        columns = {column["name"] for column in inspect(db.bind).get_columns("website_packages")}
+        if "billing_period" not in columns:
+            db.execute(text("ALTER TABLE website_packages ADD COLUMN billing_period VARCHAR(20) NOT NULL DEFAULT 'one_time'"))
+            db.commit()
     if db.query(WebsitePackage).count():
         return
     for slug, entries in PACKAGE_STARTERS.items():
@@ -170,12 +176,18 @@ def _price_quote(db, slug, package):
         discount = min(original, max(Decimal("0.00"), discount)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     return {"original": original, "discount": discount, "final": original - discount, "sale": sale}
 
+def _safe_next(value, fallback):
+    if isinstance(value, str) and value.startswith("/") and not value.startswith("//"):
+        return value
+    return fallback
+
+
 def account_required(view):
     @wraps(view)
     def wrapped(*args, **kwargs):
         account = _account()
         if not account:
-            return redirect(url_for("main.login", next=request.path))
+            return redirect(url_for("main.login", next=request.full_path.rstrip("?")) )
         return view(account, *args, **kwargs)
     return wrapped
 
@@ -254,7 +266,7 @@ def register_account():
     session["website_account_id"] = int(account_id)
     csrf_token()
     flash("Your WoodsClub account has been created.", "success")
-    return redirect(url_for("marketplace.portal"))
+    return redirect(_safe_next(request.form.get("next"), url_for("marketplace.portal")))
 
 
 @marketplace_bp.post("/auth/login")
@@ -278,7 +290,7 @@ def login_account():
     session.clear()
     session["website_account_id"] = int(account_id)
     csrf_token()
-    return redirect(url_for("marketplace.portal"))
+    return redirect(_safe_next(request.form.get("next"), url_for("marketplace.portal")))
 
 
 @marketplace_bp.get("/account/logout")
@@ -417,9 +429,50 @@ def my_orders(account):
     return render_template("marketplace_orders.html", **_context(account, orders=orders, order_statuses=ORDER_STATUSES))
 
 
+@marketplace_bp.get("/services")
+def services_catalogue():
+    account = _account()
+    with SessionLocal() as db:
+        _ensure_services(db)
+        _ensure_packages(db)
+        rows = db.query(WebsiteService).filter_by(enabled=True).order_by(
+            WebsiteService.sort_order.asc(), WebsiteService.name.asc()
+        ).all()
+        service_cards = []
+        for service in rows:
+            package = db.query(WebsitePackage).filter_by(
+                service_slug=service.slug, enabled=True
+            ).order_by(WebsitePackage.price.asc(), WebsitePackage.sort_order.asc()).first()
+            quote = _price_quote(db, service.slug, package) if package else None
+            service_cards.append({"service": service, "package": package, "quote": quote})
+    return render_template(
+        "marketplace_services.html",
+        **_context(account, service_cards=service_cards),
+    )
+
+
+@marketplace_bp.get("/service/<slug>")
+def service_detail(account=None, slug=None):
+    account = _account();
+    with SessionLocal() as db:
+        _ensure_services(db)
+        _ensure_packages(db)
+        service = db.get(WebsiteService, slug)
+        if not service or not service.enabled:
+            abort(404)
+        packages = db.query(WebsitePackage).filter_by(service_slug=slug, enabled=True).order_by(WebsitePackage.sort_order.asc(), WebsitePackage.id.asc()).all()
+        quotes = {package.id: _price_quote(db, slug, package) for package in packages}
+    from .service_content import SERVICE_DETAIL_CONTENT
+    detail = SERVICE_DETAIL_CONTENT.get(slug, SERVICE_DETAIL_CONTENT["other"])
+    return render_template(
+        "marketplace_service_detail.html",
+        **_context(account, service=service, packages=packages, quotes=quotes, detail=detail),
+    )
+
+
 @marketplace_bp.get("/services/<slug>")
-@account_required
-def service_pricing(account, slug):
+def service_pricing(account=None, slug=None):
+    account = _account();
     with SessionLocal() as db:
         _ensure_services(db)
         _ensure_packages(db)
@@ -428,6 +481,24 @@ def service_pricing(account, slug):
         packages = db.query(WebsitePackage).filter_by(service_slug=slug, enabled=True).order_by(WebsitePackage.sort_order.asc(), WebsitePackage.id.asc()).all()
         quotes = {p.id: _price_quote(db, slug, p) for p in packages}
     return render_template("marketplace_pricing.html", **_context(account, service=service, packages=packages, quotes=quotes))
+
+
+@marketplace_bp.get("/packages/<int:package_id>")
+def package_detail(account=None, package_id=None):
+    account = _account();
+    with SessionLocal() as db:
+        _ensure_packages(db)
+        package = db.get(WebsitePackage, package_id)
+        if not package or not package.enabled:
+            abort(404)
+        service = db.get(WebsiteService, package.service_slug)
+        if not service or not service.enabled:
+            abort(404)
+        quote = _price_quote(db, service.slug, package)
+    return render_template(
+        "marketplace_package_detail.html",
+        **_context(account, service=service, package=package, quote=quote),
+    )
 
 
 @marketplace_bp.route("/orders/new/<slug>", methods=["GET", "POST"])

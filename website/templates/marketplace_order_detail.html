@@ -2,12 +2,14 @@
 {% block title %}Order {{order.id}} — WoodsClub{% endblock %}
 {% block content %}
 <div class="mp-section-head"><div><div class="mp-eyebrow">ORDER CONFIRMATION</div><h2>{{order.id}}</h2><p class="mp-muted">{{order.service_name}} · Submitted {{order.created_at.strftime('%d %b %Y at %H:%M UTC')}}</p></div><span class="mp-status">{{order_statuses.get(order.status,order.status)}}</span></div>
-<div class="mp-grid" style="grid-template-columns:1.2fr .8fr">
+<div class="mp-grid mp-order-detail-grid">
 <section class="mp-card">
 <div class="mp-eyebrow">PROJECT DETAILS</div><h3>{{order.requirements.get('project_title','Project')}}</h3>
 {% set chosen=order.requirements.get('package',{}) %}
-{% if chosen %}<div class="mp-selected-package"><div><span class="mp-eyebrow">SELECTED PACKAGE</span><h3>{{chosen.get('name')}}</h3>{% if chosen.get('sale_name') %}<p class="mp-muted">{{chosen.get('sale_name')}} discount applied</p>{% endif %}</div><div class="mp-price">{% if chosen.get('discount_amount') and chosen.get('discount_amount')!='0.00' %}<del>₹{{chosen.get('original_price')}}</del>{% endif %}<strong>₹{{chosen.get('final_price')}}</strong></div></div>{% endif %}
-<p><b>Payment method:</b> {{order.requirements.get('payment_method') or 'Not specified'}}<br><b>Phone:</b> {{order.requirements.get('phone_number') or 'Not specified'}}<br><b>Discord:</b> {{order.requirements.get('discord_username') or 'Not specified'}}<br><b>Platform:</b> {{order.requirements.get('platform') or 'Not specified'}}<br><b>Version:</b> {{order.requirements.get('version') or 'Not specified'}}<br><b>Budget:</b> {{order.requirements.get('budget') or 'Not specified'}}</p>
+{% if chosen %}<div class="mp-selected-package"><div><span class="mp-eyebrow">SELECTED PACKAGE</span><h3>{{chosen.get('name')}}</h3>{% if chosen.get('sale_name') %}<p class="mp-muted">{{chosen.get('sale_name')}} discount applied</p>{% endif %}</div><div class="mp-price">{% if chosen.get('discount_amount') and chosen.get('discount_amount')!='0.00' %}<del>₹{{chosen.get('original_price')}}</del>{% endif %}<strong>₹{{chosen.get('final_price')}}</strong><small>{{{'one_time':'one-time','monthly':'monthly','six_months':'every 6 months','yearly':'yearly'}.get(chosen.get('billing_period'),'one-time')}}</small></div></div>{% endif %}
+<p><b>Payment method:</b> {{order.requirements.get('payment_method') or 'Not specified'}}<br><b>Phone:</b> {{order.requirements.get('phone_number') or 'Not specified'}}<br><b>Verified Discord:</b> {{order.requirements.get('discord_username') or 'Not specified'}}</p>
+{% set answers=order.requirements.get('service_answers',{}) %}
+{% if answers %}<div class="mp-order-answers"><h4>Service requirements</h4>{% for label,value in answers.items() %}<p><b>{{label}}:</b> {{value}}</p>{% endfor %}</div>{% endif %}
 <p style="white-space:pre-wrap">{{order.requirements.get('requirements','')}}</p>
 </section>
 <aside class="mp-card">

@@ -1,0 +1,26 @@
+{% extends 'marketplace_base.html' %}
+{% block title %}Services Marketplace — WoodsClub{% endblock %}
+{% block meta_description %}Explore WoodsClub web, app, Discord and Minecraft development services. Compare packages and start a project brief.{% endblock %}
+{% block content %}
+<section class="mp-services-hero">
+  <div class="mp-eyebrow">WOODSCLUB / SERVICES MARKETPLACE</div>
+  <h1>Choose what you want to <em>build next.</em></h1>
+  <p>Explore each service, review its scope and packages, then submit a project brief. You can browse without an account; sign in only when you are ready to place an order.</p>
+  <div class="mp-service-detail-actions"><a class="mp-button primary" href="#service-catalogue">Explore the catalogue ↓</a><a class="mp-button subtle" href="{{url_for('main.support')}}">Talk to the team</a></div>
+</section>
+<section id="service-catalogue" class="mp-services-catalogue">
+  <div class="mp-section-head"><div><div class="mp-eyebrow">THE CATALOGUE</div><h2>Services with a clear starting point.</h2><p class="mp-muted">Each service has its own detail page, available packages and relevant project questions.</p></div><span class="mp-muted">{{service_cards|length}} service categories</span></div>
+  <div class="mp-services-grid">
+  {% for card in service_cards %}
+    {% set service=card.service %}
+    <a class="mp-card mp-service-card mp-service-{{service.slug}}" href="{{url_for('marketplace.service_detail',slug=service.slug)}}">
+      <div class="mp-service-logo"><svg class="mp-service-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#wc-icon-{{service.icon|lower}}"></use></svg></div>
+      <div class="mp-eyebrow">SERVICE / {{'%02d'|format(loop.index)}}</div>
+      <h3>{{service.name}}</h3><p>{{service.description}}</p>
+      <div class="mp-services-card-bottom">{% if card.package and card.quote %}<span>Starting at <strong>₹{{'%.2f'|format(card.quote.final)}}</strong></span>{% else %}<span>Custom scope</span>{% endif %}<span class="mp-card-link">Explore service →</span></div>
+    </a>
+  {% endfor %}
+  </div>
+</section>
+<section class="mp-services-next"><div><div class="mp-eyebrow">HAVE A DIFFERENT IDEA?</div><h2>Tell us what you want to create.</h2><p class="mp-muted">Custom projects are welcome. Share the outcome and constraints, and the team can discuss a suitable scope.</p></div><a class="mp-button primary" href="{{url_for('marketplace.service_detail',slug='other')}}">Discuss a custom project →</a></section>
+{% endblock %}

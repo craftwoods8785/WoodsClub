@@ -1,0 +1,82 @@
+name: WoodsClub quality checks
+
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  python-and-templates:
+    runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: sqlite:////tmp/woodsclub-ci.db
+      SESSION_SECRET: woodsclub-ci-only-secret
+      INIT_DB_ON_START: '1'
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install application dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+      - name: Compile Python modules
+        run: python -m compileall -q website database shared bot
+      - name: Validate Jinja templates
+        run: python -m unittest discover -s tests -v
+
+  javascript:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate browser JavaScript syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+          while IFS= read -r -d '' file; do
+            node --check "$file"
+          done < <(find website/static/js -type f -name '*.js' -print0)
+
+
+  responsive-browser:
+    runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: sqlite:////tmp/woodsclub-browser.db
+      SESSION_SECRET: woodsclub-browser-ci-secret
+      OWNER_ID: '9988776655'
+      INIT_DB_ON_START: '1'
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install application and browser dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt playwright
+          python -m playwright install --with-deps chromium
+      - name: Start isolated WoodsClub web app
+        run: |
+          nohup python -m flask --app website run --host 127.0.0.1 --port 5000 > /tmp/woodsclub-flask.log 2>&1 &
+          for attempt in $(seq 1 40); do
+            if curl -fsS http://127.0.0.1:5000/ >/dev/null; then exit 0; fi
+            sleep 1
+          done
+          cat /tmp/woodsclub-flask.log
+          exit 1
+      - name: Check desktop, tablet and mobile layouts
+        run: python tests/test_responsive_browser.py

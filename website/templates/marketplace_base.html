@@ -12,6 +12,17 @@
 <link rel="stylesheet" href="{{url_for('static',filename='css/marketplace.css')}}?v=20261227-1"><link rel="stylesheet" href="{{url_for('static',filename='css/seasonal-themes.css')}}?v=20261226-2"><link rel="stylesheet" href="{{url_for('static',filename='css/master-admin.css')}}?v=20261226-1"><link rel="stylesheet" href="{{url_for('static',filename='css/snow.css')}}?v=20261226-2">
 <link rel="stylesheet" href="{{url_for('static',filename='css/premium-glass.css',v='20261227-1')}}"><link rel="stylesheet" href="{{url_for('static',filename='css/human-designed.css',v='20261227-1')}}"></head>
 <body class="page-{{request.endpoint|replace('.','-') if request.endpoint else 'marketplace'}}" data-season-theme="{{season_theme|default('default')}}" data-season-effects="{{'on' if season_effects_enabled|default(true) else 'off'}}" data-season-intensity="{{season_effects_intensity|default('2')}}">
+<svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" width="0" height="0" style="position:absolute;overflow:hidden">
+<symbol id="wc-icon-web" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M3 8h18M8 21h8M12 18v3"/></symbol>
+<symbol id="wc-icon-app" viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18h2"/></symbol>
+<symbol id="wc-icon-bot" viewBox="0 0 24 24"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 3v5M9 13h.01M15 13h.01M8 17h8M2 12h2M20 12h2"/></symbol>
+<symbol id="wc-icon-mc" viewBox="0 0 24 24"><path d="m12 2 9 5-9 5-9-5 9-5zM3 7v10l9 5 9-5V7M12 12v10"/></symbol>
+<symbol id="wc-icon-plg" viewBox="0 0 24 24"><path d="M8 3h3a2 2 0 1 1 4 0h3v5a2 2 0 1 1 0 4v5h-5a2 2 0 1 1-4 0H6v-5a2 2 0 1 1 0-4V3z"/></symbol>
+<symbol id="wc-icon-set" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="6" rx="2"/><rect x="3" y="14" width="18" height="6" rx="2"/><path d="M7 7h.01M7 17h.01M11 7h6M11 17h6"/></symbol>
+<symbol id="wc-icon-dev" viewBox="0 0 24 24"><path d="m8 7-5 5 5 5m8-10 5 5-5 5m-3-12-2 14"/></symbol>
+<symbol id="wc-icon-ds" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 20a6 6 0 0 1 12 0M16 5a3 3 0 0 1 0 6M18 14a5 5 0 0 1 3 5"/></symbol>
+<symbol id="wc-icon-more" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+</svg>
 <header class="mp-nav">
 <a class="mp-brand" href="{{url_for('main.home')}}">{% if site_logo %}<img src="{{site_logo}}" alt="WoodsClub logo">{% else %}<span class="mp-brand-mark">W</span>{% endif %}<span>WOODsCLUB<small>BUILD • DEVELOP • CREATE</small></span></a>
 <div class="mp-nav-actions"><button class="mp-mobile-menu-toggle" id="mp-mobile-menu-toggle" type="button" aria-controls="mp-primary-nav" aria-expanded="false" aria-label="Open navigation"><span></span><span></span><span></span></button>{% if account %}<a class="mp-profile-icon" href="{{url_for('marketplace.account_profile')}}" aria-label="Open your profile" title="My Profile"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"></circle><path d="M4.5 21a7.5 7.5 0 0 1 15 0"></path></svg></a>{% endif %}</div><nav class="mp-links" id="mp-primary-nav">
@@ -20,11 +31,11 @@
 {% if is_admin|default(false) %}<a href="{{url_for('main.admin')}}">Admin Control Centre</a>{% endif %}
 <span>{{account.username}}</span><a class="mp-pill" href="{{url_for('marketplace.account_logout')}}">Logout</a>
 {% else %}
-<a href="{{discord_invite|default('https://discord.gg/mXhtdxzkJ8')}}" target="_blank" rel="noopener">Discord</a><a href="{{url_for('main.login')}}">Login</a><a class="mp-pill" href="{{url_for('main.register')}}">Create Account</a>
+<a href="{{url_for('marketplace.services_catalogue')}}">Services</a><a href="{{discord_invite|default('https://discord.gg/D6djCjvX5H')}}" target="_blank" rel="noopener">Discord</a><a href="{{url_for('main.login')}}">Login</a><a class="mp-pill" href="{{url_for('main.register')}}">Create Account</a>
 {% endif %}
 </nav></header>
 {% if announcement %}<div class="mp-main"><div class="mp-flash">{{announcement}}</div></div>{% endif %}
 {% with messages=get_flashed_messages(with_categories=true) %}{% if messages %}<div class="mp-main mp-flashes" role="status" aria-live="polite" aria-atomic="false">{% for category,message in messages %}<div class="mp-flash {{category}}" role="{{'alert' if category in ['error','danger'] else 'status'}}">{{message}}</div>{% endfor %}</div>{% endif %}{% endwith %}
 <main class="mp-main">{% block content %}{% endblock %}</main>
-<footer class="mp-footer"><div><strong>WoodsClub</strong><br>© <span data-current-year>2026</span> • Made by Himanshu</div><nav><a href="/privacy">Privacy Policy</a><a href="/terms">Terms of Service</a><a href="/support">Support</a><a href="{{discord_invite|default('https://discord.gg/mXhtdxzkJ8')}}" target="_blank" rel="noopener">Official Discord ↗</a></nav></footer>
-<script src="{{url_for('static',filename='js/seasonal-effects.js',v='20261226-2')}}" defer></script><script src="/static/js/app.js?v=20261226-4" defer></script><script src="{{url_for('static',filename='js/scroll-reveal.js',v='20261227-1')}}" defer></script></body></html>
+<footer class="mp-footer"><div><strong>WoodsClub</strong><br>© <span data-current-year>2026</span> • Made by Himanshu</div><nav><a href="/privacy">Privacy Policy</a><a href="/terms">Terms of Service</a><a href="/support">Support</a><a href="{{discord_invite|default('https://discord.gg/mXhtdxzkJ8')}}" target="_blank" rel="noopener">Official Discord ↗</a><button class="wc-motion-toggle" type="button" data-motion-toggle aria-pressed="false">Reduce motion</button></nav></footer>
+<script src="{{url_for('static',filename='js/seasonal-effects.js',v='20261226-2')}}" defer></script><script src="/static/js/app.js?v=20261226-4" defer></script><script src="{{url_for('static',filename='js/order-review.js',v='20261227-1')}}" defer></script><script src="{{url_for('static',filename='js/scroll-reveal.js',v='20261227-1')}}" defer></script></body></html>

@@ -2,8 +2,13 @@
 (()=>{'use strict';
  const start=()=>{
   const body=document.body;
-  if(!body||body.dataset.seasonEffects==='off'||document.getElementById('wc-season-layer'))return;
-  const season=(body.dataset.seasonTheme||'default').toLowerCase();
+  if(!body||body.dataset.seasonEffects==='off'||body.classList.contains('wc-reduced-motion')||document.getElementById('wc-season-layer'))return;
+  let season=(body.dataset.seasonTheme||'default').toLowerCase();
+  if(season==='auto'){
+   const month=new Date().getMonth()+1;
+   season=month>=3&&month<=5?'spring':month>=6&&month<=8?'summer':month>=9&&month<=11?'autumn':'winter';
+   body.dataset.activeSeason=season;
+  }
   const themes={
    winter:{kind:'snow',glyphs:['❄','❅','✧'],count:[16,28,42]},
    spring:{kind:'petal',glyphs:['✿','❀','❋'],count:[12,22,34]},
@@ -11,9 +16,12 @@
    summer:{kind:'sun',glyphs:[''],count:[9,15,22]}
   };
   const theme=themes[season];if(!theme)return;
-  const reducedMotion=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let savedReducedMotion=false;
+  try{savedReducedMotion=localStorage.getItem('wc-reduced-motion')==='1';}catch(_error){}
+  const reducedMotion=savedReducedMotion||(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  if(reducedMotion)return;
   const layer=document.createElement('div');layer.id='wc-season-layer';layer.setAttribute('aria-hidden','true');
-  if(reducedMotion)layer.classList.add('wc-season-reduced-motion');
+
   const intensity=Math.max(1,Math.min(3,parseInt(body.dataset.seasonIntensity||'2',10)||2));
   const count=theme.count[intensity-1];
   const fragment=document.createDocumentFragment();

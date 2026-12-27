@@ -30,6 +30,18 @@ response = client.post("/auth/register", data={
 assert response.status_code == 200
 assert b"Website Development" in response.data
 
+# The order flow requires a previously verified Discord identity.
+with SessionLocal() as db:
+    account = db.query(WebsiteAccount).filter_by(email="ci-marketplace@example.invalid").one()
+    db.add(WebsiteDiscordLink(
+        discord_user_id=987654321,
+        account_id=account.id,
+        discord_username="ci_owner",
+        display_name="CI Owner",
+        guilds=[],
+    ))
+    db.commit()
+
 pricing_page = client.get("/services/minecraft-plugin")
 assert pricing_page.status_code == 200
 assert b"Small Plugin" in pricing_page.data
@@ -41,17 +53,24 @@ with SessionLocal() as db:
 
 form_page = client.get(f"/orders/new/minecraft-plugin?package_id={package_id}")
 assert form_page.status_code == 200
+assert b"Review your order" in form_page.data
 assert b"Small Plugin" in form_page.data
 response = client.post(f"/orders/new/minecraft-plugin?package_id={package_id}", data={
     "csrf": csrf_from(form_page),
     "project_title": "CI plugin request",
-    "platform": "Paper",
-    "version": "1.21.11",
-    "budget": "",
+    "payment_method": "UPI",
+    "phone_number": "9876543210",
+    "minecraft_version": "1.21.11",
+    "server_software": "Paper",
+    "plugin_features": "CI-only plugin feature brief",
     "requirements": "CI-only test order. No delivery requested.",
 }, follow_redirects=True)
 assert response.status_code == 200
-assert b"Continue in Discord" in response.data
+assert any(label in response.data for label in (
+    b"Join WoodsClub Discord",
+    b"Open WoodsClub Discord",
+    b"Open your Discord ticket",
+)), response.get_data(as_text=True)
 assert b"Small Plugin" in response.data
 assert b"149.00" in response.data
 
@@ -67,14 +86,6 @@ assert b"Your latest orders" in response.data
 
 with SessionLocal() as db:
     account = db.query(WebsiteAccount).filter_by(email="ci-marketplace@example.invalid").one()
-    db.add(WebsiteDiscordLink(
-        discord_user_id=987654321,
-        account_id=account.id,
-        discord_username="ci_owner",
-        display_name="CI Owner",
-        guilds=[],
-    ))
-    db.commit()
     order = db.query(WebsiteOrder).filter_by(account_id=account.id).one()
     order_id = order.id
 

@@ -1,0 +1,21 @@
+{% extends 'marketplace_base.html' %}
+{% block title %}{{service.name}} — WoodsClub{% endblock %}
+{% block meta_description %}{{detail.intro}}{% endblock %}
+{% block content %}
+<section class="mp-service-detail mp-service-{{service.slug}}">
+  <div class="mp-service-kicker"><span>{{detail.eyebrow}}</span><span aria-hidden="true">/</span><span>WOODSCLUB STUDIO</span></div>
+  <h1>{{detail.headline}}</h1>
+  <p class="mp-service-lede">{{detail.intro}}</p>
+  <div class="mp-service-detail-actions">
+    <a class="mp-button primary" href="{{url_for('marketplace.service_pricing',slug=service.slug)}}">Explore packages <span aria-hidden="true">→</span></a>
+    <a class="mp-button subtle" href="{{url_for('marketplace.services_catalogue')}}">Back to services</a>
+  </div>
+</section>
+<div class="mp-service-detail-grid">
+  <section class="mp-service-detail-panel"><div class="mp-eyebrow">PROJECT CAPABILITIES</div><h2>What we can plan together</h2><ul class="mp-service-detail-list">{% for item in detail.highlights %}<li>{{item}}</li>{% endfor %}</ul></section>
+  <section class="mp-service-detail-panel"><div class="mp-eyebrow">HOW IT WORKS</div><h2>A clear path to delivery</h2><ol class="mp-feature-list"><li>Choose a package that matches your starting scope.</li><li>Share the project requirements in the order form.</li><li>Continue scope and payment discussion in your private Discord ticket.</li></ol><p class="mp-muted">No payment is collected on this website.</p></section>
+</div>
+<section class="mp-service-detail-panel" id="packages"><div class="mp-section-head"><div><div class="mp-eyebrow">PACKAGES & PRICING</div><h2>Choose the right starting point</h2><p class="mp-muted">Pricing and billing periods are loaded from the existing WoodsClub package records.</p></div><a class="mp-card-link" href="{{url_for('marketplace.service_pricing',slug=service.slug)}}">View all packages →</a></div>
+{% if packages %}<div class="mp-service-package-preview">{% for package in packages[:3] %}{% set quote=quotes[package.id] %}<article class="mp-price-card"><div class="mp-eyebrow">{{package.badge or 'AVAILABLE PACKAGE'}}</div><h3>{{package.name}}</h3><p class="mp-muted">{{package.description}}</p><div class="mp-price"><strong>₹{{'%.2f'|format(quote.final)}}</strong><small>{{{'one_time':'one-time','monthly':'/ month','six_months':'/ 6 months','yearly':'/ year'}.get(package.billing_period,'one-time')}}</small></div><a class="mp-button primary" href="{{url_for('marketplace.package_detail',package_id=package.id)}}">View package</a></article>{% endfor %}</div>{% else %}<p class="mp-muted">A custom quote can be requested for this service.</p>{% endif %}</section>
+<section class="mp-service-detail-panel" style="margin-top:18px"><div class="mp-eyebrow">COMMON QUESTIONS</div><h2>Before you get started</h2><div class="mp-service-faq">{% for question,answer in detail.faqs %}<details><summary>{{question}}</summary><p>{{answer}}</p></details>{% endfor %}</div></section>
+{% endblock %}

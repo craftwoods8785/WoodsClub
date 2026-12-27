@@ -1,0 +1,26 @@
+{% extends 'marketplace_base.html' %}
+{% block title %}{{package.name}} — {{service.name}} | WoodsClub{% endblock %}
+{% block meta_description %}{{package.description}} — view billing details and continue with your WoodsClub project request.{% endblock %}
+{% block content %}
+<div class="mp-package-breadcrumb"><a href="{{url_for('marketplace.services_catalogue')}}">Services</a><span>/</span><a href="{{url_for('marketplace.service_detail',slug=service.slug)}}">{{service.name}}</a><span>/</span><span>{{package.name}}</span></div>
+<section class="mp-package-detail mp-service-{{service.slug}}">
+  <div class="mp-eyebrow">WOODSCLUB PACKAGE / {{service.name}}</div>
+  {% if package.badge %}<span class="mp-price-badge">{{package.badge}}</span>{% endif %}
+  <h1>{{package.name}}</h1>
+  <p class="mp-package-lede">{{package.description}}</p>
+  <div class="mp-package-price-block">
+    {% if quote.discount > 0 %}<del>₹{{'%.2f'|format(quote.original)}}</del>{% endif %}
+    <strong>₹{{'%.2f'|format(quote.final)}}</strong>
+    <span>{{{'one_time':'one-time project','monthly':'billed monthly','six_months':'billed every six months','yearly':'billed yearly'}.get(package.billing_period,'one-time project')}}</span>
+    {% if quote.sale %}<small>{{quote.sale.name}} · save ₹{{'%.2f'|format(quote.discount)}}</small>{% endif %}
+  </div>
+  <div class="mp-package-detail-actions">
+    <a class="mp-button primary" href="{{url_for('marketplace.create_order',slug=service.slug,package_id=package.id)}}">Continue to project brief →</a>
+    <a class="mp-button subtle" href="{{url_for('marketplace.service_pricing',slug=service.slug)}}">Compare packages</a>
+  </div>
+</section>
+<div class="mp-service-detail-grid">
+  <section class="mp-service-detail-panel"><div class="mp-eyebrow">PACKAGE SCOPE</div><h2>What happens next</h2><ul class="mp-service-detail-list"><li>Your selected package and billing period are saved with the order.</li><li>You'll provide a service-specific project brief.</li><li>WoodsClub creates a private Discord order ticket after verification.</li><li>Final scope and payment are confirmed with the team in Discord.</li></ul></section>
+  <section class="mp-service-detail-panel"><div class="mp-eyebrow">PAYMENT & DELIVERY</div><h2>Clear before you commit</h2><p class="mp-muted">No payment is collected on this website. The displayed price is the current package price, including any active eligible sale. The team will confirm project scope, delivery details and payment through your private Discord ticket.</p></section>
+</div>
+{% endblock %}

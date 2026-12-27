@@ -5,7 +5,7 @@
 {% if package and quote %}<div class="mp-selected-package"><div><span class="mp-eyebrow">SELECTED PACKAGE</span><h3>{{package.name}}</h3><p class="mp-muted">{{package.description}}</p><small>{{{'one_time':'One-time payment','monthly':'Monthly','six_months':'6 months','yearly':'Yearly'}.get(package.billing_period,'One-time')}}</small></div><div class="mp-price">{% if quote.discount > 0 %}<del>₹{{'%.2f'|format(quote.original)}}</del>{% endif %}<strong>₹{{'%.2f'|format(quote.final)}}</strong>{% if quote.sale %}<small>{{quote.sale.name}} applied</small>{% endif %}</div></div>{% endif %}
 <div class="mp-form-card">
 {% if not discord_link %}<div class="mp-card" style="margin-bottom:16px"><div class="mp-eyebrow">DISCORD VERIFICATION REQUIRED</div><h3>Connect your Discord account first</h3><p class="mp-muted">WoodsClub uses your verified Discord identity to create a private order ticket.</p><a class="mp-button primary" href="{{url_for('marketplace.discord_connect', next=request.full_path.rstrip('?'))}}">Connect Discord account →</a></div>{% endif %}
-<form class="mp-form" method="post"><input type="hidden" name="csrf" value="{{csrf}}">
+<form class="mp-form mp-order-form" method="post" data-order-form><input type="hidden" name="csrf" value="{{csrf}}">
 <label>Project name<input name="project_title" maxlength="160" required placeholder="Give your project a name"></label>
 <div class="mp-two"><label>Payment method<input name="payment_method" maxlength="80" required placeholder="e.g. UPI, bank transfer"></label><label>Phone number<input name="phone_number" type="tel" maxlength="40" required placeholder="Your contact number"></label></div>
 <label>Verified Discord account<input value="{{discord_link.discord_username if discord_link else 'Connect Discord first'}}" readonly></label>
@@ -32,5 +32,10 @@
 </div>
 <label>Additional project details<textarea name="requirements" maxlength="4000" required placeholder="Share any additional requirements, expected functionality and important details."></textarea></label>
 <p class="mp-muted">No payment is collected on this website. Join the WoodsClub Discord server after placing your order to discuss and confirm payment in a private ticket.</p>
-{% if discord_link %}<button class="mp-button primary" type="submit">Place Order →</button>{% else %}<button class="mp-button primary" type="button" disabled>Connect Discord to place order</button>{% endif %}
+<section class="mp-order-review" data-order-review hidden aria-live="polite">
+<h3>Review your order</h3><p class="mp-muted">Check the selected package and project information before submitting.</p>
+<div class="mp-order-review-package" data-review-package></div><dl class="mp-order-review-fields" data-review-fields></dl>
+<div class="mp-actions"><button class="mp-button subtle" type="button" data-order-edit>Edit details</button><button class="mp-button primary" type="button" data-order-confirm>Confirm &amp; place order →</button></div>
+</section>
+{% if discord_link %}<button class="mp-button primary" type="submit">Review order →</button>{% else %}<button class="mp-button primary" type="button" disabled>Connect Discord to place order</button>{% endif %}
 </form></div>{% endblock %}
