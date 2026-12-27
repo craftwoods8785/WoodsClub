@@ -30,3 +30,28 @@ body[data-season-theme="winter"] .nav-btn:hover,
 body[data-season-theme="winter"] .mp-button:hover,
 body[data-season-theme="winter"] .mp-pill:hover{box-shadow:inset 0 1px 0 rgba(255,255,255,.55),0 10px 26px rgba(174,214,245,.22)}
 @media(prefers-reduced-motion:reduce){body[data-season-theme="winter"] .btn,body[data-season-theme="winter"] .nav-btn,body[data-season-theme="winter"] .mp-button,body[data-season-theme="winter"] .mp-pill{transition:none}}
+
+
+/* Winter mode also applies when the calendar resolves the automatic season. */
+#wc-season-layer{z-index:80;pointer-events:none}
+.wc-season-particle{color:#f4fbff;text-shadow:0 0 7px rgba(210,235,255,.72),0 0 14px rgba(255,255,255,.35)}
+body[data-active-season="winter"] #wc-season-layer{opacity:.9}
+.wc-winter-button{position:relative!important;isolation:isolate;overflow:hidden}
+.wc-winter-button .wc-button-snow{
+ position:absolute;z-index:2;display:block!important;pointer-events:none;left:0;right:0;top:0;width:auto!important;height:8px;flex:none!important;
+ border-radius:inherit;
+ background:
+  radial-gradient(ellipse at 9% 100%,#fff 0 34%,transparent 38%),
+  radial-gradient(ellipse at 28% 100%,#edf8ff 0 30%,transparent 35%),
+  radial-gradient(ellipse at 51% 100%,#fff 0 39%,transparent 43%),
+  radial-gradient(ellipse at 74% 100%,#eaf6ff 0 31%,transparent 36%),
+  radial-gradient(ellipse at 93% 100%,#fff 0 34%,transparent 38%);
+ filter:drop-shadow(0 2px 2px rgba(205,232,255,.28));
+ opacity:.96;
+}
+.wc-winter-button:hover .wc-button-snow{height:10px;filter:drop-shadow(0 2px 5px rgba(210,238,255,.5))}
+@media(max-width:600px){#wc-season-layer{opacity:.78}.wc-season-particle{font-size:12px}}
+@media(prefers-reduced-motion:reduce){.wc-winter-button .wc-button-snow{display:none}}
+
+/* The assistant launcher must stay viewport-fixed after receiving the winter cap. */
+.wc-winter-button#wc-ai-launcher{position:fixed!important}

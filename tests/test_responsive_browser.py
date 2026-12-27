@@ -84,6 +84,29 @@ class ResponsiveBrowserTests(unittest.TestCase):
         self.assertEqual(toggle.get_attribute("aria-expanded"), "false")
         self.assertNotIn("is-open", nav.get_attribute("class") or "")
 
+    def test_winter_snow_particles_and_button_caps_are_rendered(self):
+        self.page.set_viewport_size({"width": 390, "height": 844})
+        self.page.goto(BASE_URL + "/", wait_until="networkidle")
+        self.page.evaluate("""() => {
+            const layer = document.getElementById("wc-season-layer");
+            if (layer) layer.remove();
+            document.body.dataset.seasonTheme = "winter";
+            document.body.dataset.seasonEffects = "on";
+            document.body.dataset.seasonIntensity = "2";
+            document.body.classList.remove("wc-reduced-motion");
+            try { localStorage.removeItem("wc-reduced-motion"); } catch (_) {}
+        }""")
+        self.page.add_script_tag(url=BASE_URL + "/static/js/seasonal-effects.js")
+        self.assertGreater(self.page.locator("#wc-season-layer .wc-season-particle").count(), 0)
+        menu_toggle = self.page.locator("#mp-mobile-menu-toggle")
+        self.assertTrue(menu_toggle.locator(".wc-button-snow").count() > 0)
+        self.assertEqual(
+            menu_toggle.locator(".wc-button-snow").evaluate("(node) => getComputedStyle(node).pointerEvents"),
+            "none",
+        )
+        menu_toggle.click()
+        self.assertEqual(menu_toggle.get_attribute("aria-expanded"), "true")
+
     def test_order_review_requires_confirmation_before_submit(self):
         flask_app.config["SESSION_COOKIE_SECURE"] = False
         client = flask_app.test_client()

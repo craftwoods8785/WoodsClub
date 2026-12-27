@@ -6,3 +6,34 @@
 .season-effects-toggle{display:flex!important;grid-template-columns:auto 1fr!important;align-items:center;gap:10px!important}
 .season-effects-toggle input{width:18px;height:18px;accent-color:#d4af37}
 @media(max-width:600px){.wc-master-admin-nav{display:grid;grid-template-columns:1fr}.wc-master-admin-nav a{width:100%}}
+
+
+/* Master Admin: stable layout while scrolling, compact navigation on phones. */
+body[class*="admin"] .wc-master-admin-nav{
+ position:sticky;top:76px;z-index:70;backdrop-filter:blur(18px);
+ box-shadow:0 10px 28px rgba(0,0,0,.2);min-width:0;
+}
+body[class*="admin"] .wc-auth-main,
+body[class*="admin"] .mp-main{min-width:0;max-width:100%;overflow-x:clip}
+body[class*="admin"] .settings-card,
+body[class*="admin"] .mp-card,
+body[class*="admin"] .admin-item{min-width:0;max-width:100%}
+body[class*="admin"] .admin-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,390px),1fr))}
+body[class*="admin"] .admin-edit{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;min-width:0;flex:1}
+body[class*="admin"] .admin-edit>*{min-width:0;max-width:100%}
+@media(max-width:700px){
+ body[class*="admin"] .wc-master-admin-nav{
+  top:68px;display:flex;flex-wrap:nowrap;gap:7px;padding:8px;
+  overflow-x:auto;overflow-y:hidden;white-space:nowrap;
+  scrollbar-width:thin;scroll-snap-type:x proximity;
+ }
+ body[class*="admin"] .wc-master-admin-nav a{flex:0 0 auto;width:auto;scroll-snap-align:start}
+ body[class*="admin"] .admin-grid{grid-template-columns:minmax(0,1fr);padding-left:12px;padding-right:12px}
+ body[class*="admin"] .admin-item{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+ body[class*="admin"] .admin-edit{grid-template-columns:minmax(0,1fr)}
+ body[class*="admin"] .admin-list{padding:0 12px}
+ body[class*="admin"] .owner-head{padding-left:16px;padding-right:16px}
+}
+
+body[class*="admin"]{overflow-x:clip}
+body[class*="admin"] .wc-auth-main{overflow-x:clip;overflow-y:visible}

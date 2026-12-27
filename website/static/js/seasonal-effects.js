@@ -4,7 +4,7 @@
   const body=document.body;
   if(!body||body.dataset.seasonEffects==='off'||body.classList.contains('wc-reduced-motion')||document.getElementById('wc-season-layer'))return;
   let season=(body.dataset.seasonTheme||'default').toLowerCase();
-  if(season==='auto'){
+  if(season==='auto'||season==='default'){
    const month=new Date().getMonth()+1;
    season=month>=3&&month<=5?'spring':month>=6&&month<=8?'summer':month>=9&&month<=11?'autumn':'winter';
    body.dataset.activeSeason=season;
@@ -39,6 +39,18 @@
    fragment.appendChild(particle);
   }
   layer.appendChild(fragment);document.body.appendChild(layer);
+  if(season==='winter'){
+   const controls=document.querySelectorAll('button,.btn,.nav-btn,.mp-button,.mp-pill,.nx-send,.wc-ai-launcher,.wc-motion-toggle');
+   controls.forEach(control=>{
+    control.classList.add('wc-winter-button');
+    if(!control.querySelector('.wc-button-snow')){
+     const cap=document.createElement('span');
+     cap.className='wc-button-snow';
+     cap.setAttribute('aria-hidden','true');
+     control.appendChild(cap);
+    }
+   });
+  }
  };
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();
 })();
