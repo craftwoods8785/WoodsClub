@@ -143,6 +143,17 @@ class OrderStatusView(discord.ui.View):
         )
 
 
+def _all_pending_orders():
+    with SessionLocal() as db:
+        rows = db.query(WebsiteOrder, WebsiteDiscordLink.discord_user_id).join(
+            WebsiteDiscordLink, WebsiteDiscordLink.account_id == WebsiteOrder.account_id
+        ).filter(
+            WebsiteOrder.status == "awaiting_discord_ticket",
+            WebsiteOrder.discord_ticket_channel_id.is_(None),
+        ).order_by(WebsiteOrder.created_at.asc()).limit(100).all()
+        return [(str(order.id), int(discord_user_id)) for order, discord_user_id in rows]
+
+
 def _pending_orders_for_user(discord_user_id):
     with SessionLocal() as db:
         link = db.get(WebsiteDiscordLink, int(discord_user_id))
@@ -183,11 +194,14 @@ def _save_ticket_link(order_id, channel_id, guild_id, message_id):
 class WebsiteOrderTickets(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
+        self._order_locks = {}
 
     async def cog_load(self):
+        self.provision_pending_orders.start()
         self.sync_order_statuses.start()
 
     async def cog_unload(self):
+        self.provision_pending_orders.cancel()
         self.sync_order_statuses.cancel()
 
     @commands.Cog.listener()
@@ -206,6 +220,11 @@ class WebsiteOrderTickets(commands.Cog):
             await self._create_order_ticket(member, category, order_id)
 
     async def _create_order_ticket(self, member, category, order_id):
+        lock = self._order_locks.setdefault(str(order_id), asyncio.Lock())
+        async with lock:
+            await self._create_order_ticket_locked(member, category, order_id)
+
+    async def _create_order_ticket_locked(self, member, category, order_id):
         data = await asyncio.to_thread(_order_snapshot, order_id)
         if not data or data["status"] != "awaiting_discord_ticket" or data["channel_id"]:
             return
@@ -275,6 +294,34 @@ class WebsiteOrderTickets(commands.Cog):
                     await channel.delete(reason="Website order ticket setup failed")
             except discord.HTTPException:
                 pass
+
+    @tasks.loop(seconds=30)
+    async def provision_pending_orders(self):
+        # Also catches orders placed by members who had already joined, and
+        # joins that occurred while the bot was offline.
+        try:
+            pending = await asyncio.to_thread(_all_pending_orders)
+        except Exception:
+            log.exception("Pending website order scan failed")
+            return
+        categories = {
+            guild.id: guild.get_channel(ORDER_CATEGORY_ID)
+            for guild in self.bot.guilds
+        }
+        for order_id, discord_user_id in pending:
+            for guild in self.bot.guilds:
+                category = categories.get(guild.id)
+                if not isinstance(category, discord.CategoryChannel):
+                    continue
+                member = guild.get_member(discord_user_id)
+                if member is None:
+                    continue
+                await self._create_order_ticket(member, category, order_id)
+                break
+
+    @provision_pending_orders.before_loop
+    async def before_provision_pending_orders(self):
+        await self.bot.wait_until_ready()
 
     @tasks.loop(seconds=30)
     async def sync_order_statuses(self):
