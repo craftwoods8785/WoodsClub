@@ -1709,6 +1709,7 @@ def role_management(gid):
                 "enabled": "self_roles_enabled" in request.form,
                 "role_ids": _selected_role_ids(request.form, "self_role_ids", valid_roles),
                 "mode": request.form.get("self_role_mode", "multiple") if request.form.get("self_role_mode") in {"multiple", "exclusive"} else "multiple",
+                "presentation": request.form.get("self_role_presentation", "dropdown") if request.form.get("self_role_presentation") in {"dropdown", "buttons"} else "dropdown",
                 "limit": self_role_limit,
             })
             temporary = dict(saved.get("temporary") or {})
