@@ -11,7 +11,7 @@ from urllib.parse import urlencode
 
 import requests
 from flask import Blueprint, abort, flash, redirect, render_template, request, session, url_for
-from sqlalchemy import or_
+from sqlalchemy import or_, text
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from shared.config import (
@@ -126,6 +126,8 @@ PACKAGE_STARTERS = {
     "discord-server-development": [("Basic Setup", "Basic channels and roles", 99), ("Professional Setup", "Organized community structure", 249), ("Advanced Setup", "Advanced roles, automation and layout", 499)],
 }
 def _ensure_packages(db):
+    # Safe additive migration for existing PostgreSQL deployments.
+    db.execute(text("ALTER TABLE website_packages ADD COLUMN IF NOT EXISTS billing_period VARCHAR(20) NOT NULL DEFAULT 'one_time'"))
     if db.query(WebsitePackage).count():
         return
     for slug, entries in PACKAGE_STARTERS.items():
@@ -357,31 +359,49 @@ def create_order(account, slug):
         project_details = request.form.get("requirements", "").strip()[:4000]
         payment_method = request.form.get("payment_method", "").strip()[:80]
         phone_number = request.form.get("phone_number", "").strip()[:40]
-        platform = request.form.get("platform", "").strip()[:120]
-        version = request.form.get("version", "").strip()[:80]
-        budget = request.form.get("budget", "").strip()[:80]
         digits = re.sub(r"\D", "", phone_number)
+        answers = {}
+        question_sets = {
+            "website-development": ["website_type", "pages", "design_style", "domain_hosting", "reference_links"],
+            "app-development": ["app_type", "target_platform", "core_features", "design_reference"],
+            "discord-bot-development": ["bot_purpose", "bot_features", "server_size", "hosting_needed"],
+            "minecraft-server": ["minecraft_edition", "minecraft_version", "server_host", "player_capacity", "server_type"],
+            "minecraft-plugin": ["minecraft_version", "server_software", "plugin_features"],
+            "minecraft-setup": ["minecraft_version", "server_software", "game_mode", "player_capacity"],
+            "minecraft-development": ["minecraft_version", "server_software", "mechanic_details"],
+            "discord-server-development": ["community_type", "member_count", "server_features"],
+            "other": ["target_platform", "project_type"],
+        }
+        labels = {
+            "website_type":"Website type", "pages":"Required pages", "design_style":"Design style",
+            "domain_hosting":"Domain / hosting requirements", "reference_links":"Reference websites",
+            "app_type":"Application type", "target_platform":"Target platform", "core_features":"Core features",
+            "design_reference":"Design references", "bot_purpose":"Bot purpose", "bot_features":"Required bot features",
+            "server_size":"Expected server size", "hosting_needed":"Hosting needed",
+            "minecraft_edition":"Minecraft edition", "minecraft_version":"Minecraft version",
+            "server_host":"Server host", "player_capacity":"Expected players", "server_type":"Server type",
+            "server_software":"Server software", "plugin_features":"Plugin features",
+            "game_mode":"Game mode", "mechanic_details":"Mechanic details",
+            "community_type":"Community type", "member_count":"Expected members", "server_features":"Server features",
+            "project_type":"Project type",
+        }
+        for key in question_sets.get(slug, []):
+            value = request.form.get(key, "").strip()[:1000]
+            if value: answers[labels[key]] = value
         if not project_title or not project_details or not payment_method or len(digits) < 7:
             flash("Complete the project name, project details, payment method and a valid phone number.", "error")
             return redirect(url_for("marketplace.create_order", slug=slug, package_id=package_id))
-
         order_id = "WC-" + secrets.token_hex(4).upper()
         payload = {
-            "project_title": project_title,
-            "platform": platform,
-            "version": version,
-            "budget": budget,
-            "requirements": project_details,
-            "payment_method": payment_method,
-            "phone_number": phone_number,
-            "discord_username": discord_link.discord_username,
+            "project_title": project_title, "service_answers": answers,
+            "requirements": project_details, "payment_method": payment_method,
+            "phone_number": phone_number, "discord_username": discord_link.discord_username,
             "verified_discord_user_id": str(discord_link.discord_user_id),
         }
         if package and quote:
             payload["package"] = {
-                "id": package.id, "name": package.name,
-                "original_price": str(quote["original"]),
-                "discount_amount": str(quote["discount"]),
+                "id": package.id, "name": package.name, "billing_period": package.billing_period,
+                "original_price": str(quote["original"]), "discount_amount": str(quote["discount"]),
                 "final_price": str(quote["final"]), "currency": "INR",
                 "sale_name": quote["sale"].name if quote["sale"] else "",
             }
@@ -784,6 +804,7 @@ def create_marketplace_package(account):
         if not db.get(WebsiteService, slug): abort(404)
         db.add(WebsitePackage(service_slug=slug, name=name,
             description=request.form.get("description", "").strip()[:1000], price=price,
+            billing_period=request.form.get("billing_period", "one_time").strip()[:20],
             badge=request.form.get("badge", "").strip()[:40],
             enabled=request.form.get("enabled") == "on",
             sort_order=request.form.get("sort_order", 0, type=int)))
@@ -807,6 +828,7 @@ def update_marketplace_package(account, package_id):
         p.name = request.form.get("name", "").strip()[:120] or p.name
         p.description = request.form.get("description", "").strip()[:1000]
         p.price = price
+        p.billing_period = request.form.get("billing_period", "one_time").strip()[:20]
         p.badge = request.form.get("badge", "").strip()[:40]
         p.enabled = request.form.get("enabled") == "on"
         p.sort_order = request.form.get("sort_order", 0, type=int)
