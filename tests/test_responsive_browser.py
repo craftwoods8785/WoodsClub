@@ -1,5 +1,9 @@
 import re
+import sys
 import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from database.core import SessionLocal
 from database.models import WebsiteAccount, WebsiteDiscordLink, WebsitePackage
