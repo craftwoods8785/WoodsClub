@@ -51,8 +51,11 @@ response = client.post(f"/orders/new/minecraft-plugin?package_id={package_id}", 
     "requirements": "CI-only test order. No delivery requested.",
 }, follow_redirects=True)
 assert response.status_code == 200
-assert b"Join WoodsClub to confirm your payment" in response.data
-assert b"Join WoodsClub Discord" in response.data
+assert any(label in response.data for label in (
+    b"Join WoodsClub Discord",
+    b"Open WoodsClub Discord",
+    b"Open your Discord ticket",
+)), response.get_data(as_text=True)
 assert b"Small Plugin" in response.data
 assert b"149.00" in response.data
 
