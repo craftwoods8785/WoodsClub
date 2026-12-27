@@ -308,3 +308,34 @@ body.wc-reduced-motion #wc-season-layer{display:none!important}
 /* Consistent line-icon language across service catalogue cards. */
 .mp-service-svg{display:block;width:30px;height:30px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
 .wc-home-service-grid .mp-icon svg{width:28px;height:28px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+
+
+/* Responsive account, order and support workspaces. */
+.mp-order-detail-grid{grid-template-columns:minmax(0,1.2fr) minmax(260px,.8fr);align-items:start}
+.mp-order-detail-grid>.mp-card{min-width:0;overflow-wrap:anywhere}
+.mp-order-detail-grid .mp-order-ref{overflow-wrap:anywhere}
+.mp-auth-shell{width:min(100% - 32px,560px);margin:clamp(36px,8vw,90px) auto}
+.mp-auth{width:100%;box-sizing:border-box}
+.mp-auth .mp-form{width:100%}
+.mp-auth .mp-form input{min-width:0;max-width:100%}
+.page-marketplace-login_account .mp-auth,.page-marketplace-register_account .mp-auth{border:1px solid rgba(255,255,255,.1);background:linear-gradient(145deg,rgba(18,29,48,.88),rgba(8,13,24,.94));box-shadow:0 25px 70px rgba(0,0,0,.32)}
+.mp-orders-empty,.mp-empty{border:1px dashed rgba(255,255,255,.14);border-radius:17px;padding:26px;text-align:center;color:var(--wc-muted)}
+.mp-order-answers p{overflow-wrap:anywhere}
+.mp-table-wrap{max-width:100%;overflow-x:auto;overscroll-behavior-x:contain}
+.mp-table td,.mp-table th{white-space:normal}
+@media(max-width:760px){
+ .mp-order-detail-grid{grid-template-columns:minmax(0,1fr)!important}
+ .mp-order-detail-grid>.mp-card{padding:18px}
+ .mp-profile-grid{grid-template-columns:minmax(0,1fr)}
+ .mp-profile-form{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .mp-profile-form input{min-width:0}
+}
+@media(max-width:520px){
+ .mp-auth-shell{width:min(100% - 24px,560px);margin:28px auto 46px}
+ .mp-auth{padding:20px!important}
+ .mp-profile-form{grid-template-columns:minmax(0,1fr)}
+ .mp-profile-form .full{grid-column:auto}
+ .mp-profile-actions{flex-direction:column}
+ .mp-profile-actions .mp-button{width:100%;justify-content:center}
+ .mp-profile-head .mp-button{width:100%;justify-content:center}
+}
