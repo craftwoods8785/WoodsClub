@@ -170,12 +170,18 @@ def _price_quote(db, slug, package):
         discount = min(original, max(Decimal("0.00"), discount)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     return {"original": original, "discount": discount, "final": original - discount, "sale": sale}
 
+def _safe_next(value, fallback):
+    if isinstance(value, str) and value.startswith("/") and not value.startswith("//"):
+        return value
+    return fallback
+
+
 def account_required(view):
     @wraps(view)
     def wrapped(*args, **kwargs):
         account = _account()
         if not account:
-            return redirect(url_for("main.login", next=request.path))
+            return redirect(url_for("main.login", next=request.full_path.rstrip("?")) )
         return view(account, *args, **kwargs)
     return wrapped
 
@@ -254,7 +260,7 @@ def register_account():
     session["website_account_id"] = int(account_id)
     csrf_token()
     flash("Your WoodsClub account has been created.", "success")
-    return redirect(url_for("marketplace.portal"))
+    return redirect(_safe_next(request.form.get("next"), url_for("marketplace.portal")))
 
 
 @marketplace_bp.post("/auth/login")
@@ -278,7 +284,7 @@ def login_account():
     session.clear()
     session["website_account_id"] = int(account_id)
     csrf_token()
-    return redirect(url_for("marketplace.portal"))
+    return redirect(_safe_next(request.form.get("next"), url_for("marketplace.portal")))
 
 
 @marketplace_bp.get("/account/logout")
@@ -418,8 +424,8 @@ def my_orders(account):
 
 
 @marketplace_bp.get("/service/<slug>")
-@account_required
-def service_detail(account, slug):
+def service_detail(account=None, slug=None):
+    account = _account();
     with SessionLocal() as db:
         _ensure_services(db)
         _ensure_packages(db)
@@ -437,8 +443,8 @@ def service_detail(account, slug):
 
 
 @marketplace_bp.get("/services/<slug>")
-@account_required
-def service_pricing(account, slug):
+def service_pricing(account=None, slug=None):
+    account = _account();
     with SessionLocal() as db:
         _ensure_services(db)
         _ensure_packages(db)
@@ -450,8 +456,8 @@ def service_pricing(account, slug):
 
 
 @marketplace_bp.get("/packages/<int:package_id>")
-@account_required
-def package_detail(account, package_id):
+def package_detail(account=None, package_id=None):
+    account = _account();
     with SessionLocal() as db:
         _ensure_packages(db)
         package = db.get(WebsitePackage, package_id)
