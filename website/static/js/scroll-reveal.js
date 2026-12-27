@@ -1,7 +1,7 @@
 /* One-time, reduced-motion-aware reveals for real content blocks across WoodsClub. */
 (()=>{'use strict';
  const init=()=>{
-  const reduce=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const reduce=(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches)||document.body.classList.contains('wc-reduced-motion');
   const selectors=[
    '.mp-card','.mp-price-card','.mp-profile-card','.mp-selected-package',
    '.feature-card','.control-card','.server-card','.shop-card','.docs-card',
