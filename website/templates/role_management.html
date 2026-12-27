@@ -55,6 +55,17 @@
   <p class="muted">Temporary assignments are removed automatically when their expiry time is reached.</p>
 </section>
 <section class="settings-card">
+  <div class="card-title"><div><span class="eyebrow">MANUAL TEMPORARY ASSIGNMENT</span><h2>Give a Temporary Role</h2></div></div>
+  <p>Assign an existing role to a member for a limited duration. WoodsClub removes it automatically after expiry.</p>
+  <form method="post" action="{{url_for('main.role_management_temporary',gid=guild.id)}}" class="two">
+    <input type="hidden" name="csrf" value="{{csrf}}">
+    <label>Member Discord ID<input name="member_id" inputmode="numeric" pattern="[0-9]{15,22}" placeholder="Discord user ID" required></label>
+    <label>Role<select name="role_id" required><option value="">Select role</option>{% for r in roles if r.id|string != guild.id|string and not r.managed %}<option value="{{r.id}}">{{r.name}}</option>{% endfor %}</select></label>
+    <label>Duration (minutes)<input type="number" name="duration_minutes" min="1" max="525600" value="{{temp.get('default_duration_minutes',1440)}}" required></label>
+    <div class="wide"><button class="btn primary" type="submit">Assign Temporary Role</button></div>
+  </form>
+</section>
+<section class="settings-card">
   <div class="card-title"><div><span class="eyebrow">LOGGING</span><h2>Role Logs</h2></div></div>
   <label class="switch-line"><input type="checkbox" name="logs_enabled" {% if role_config.get('logs_enabled') %}checked{% endif %}><span>Enable Role Logs</span></label>
   <label>Discord log channel<select name="log_channel_id"><option value="">Select a text channel</option>{% for ch in channels if ch.type in [0,5] %}<option value="{{ch.id}}" {% if role_config.get('log_channel_id')|string == ch.id|string %}selected{% endif %}># {{ch.name}}</option>{% endfor %}</select></label>
