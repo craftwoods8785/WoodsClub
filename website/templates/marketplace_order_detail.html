@@ -2,7 +2,7 @@
 {% block title %}Order {{order.id}} — WoodsClub{% endblock %}
 {% block content %}
 <div class="mp-section-head"><div><div class="mp-eyebrow">ORDER CONFIRMATION</div><h2>{{order.id}}</h2><p class="mp-muted">{{order.service_name}} · Submitted {{order.created_at.strftime('%d %b %Y at %H:%M UTC')}}</p></div><span class="mp-status">{{order_statuses.get(order.status,order.status)}}</span></div>
-<div class="mp-grid" style="grid-template-columns:1.2fr .8fr">
+<div class="mp-grid mp-order-detail-grid">
 <section class="mp-card">
 <div class="mp-eyebrow">PROJECT DETAILS</div><h3>{{order.requirements.get('project_title','Project')}}</h3>
 {% set chosen=order.requirements.get('package',{}) %}
