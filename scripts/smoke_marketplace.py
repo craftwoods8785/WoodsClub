@@ -58,9 +58,11 @@ assert b"Small Plugin" in form_page.data
 response = client.post(f"/orders/new/minecraft-plugin?package_id={package_id}", data={
     "csrf": csrf_from(form_page),
     "project_title": "CI plugin request",
-    "platform": "Paper",
-    "version": "1.21.11",
-    "budget": "",
+    "payment_method": "UPI",
+    "phone_number": "9876543210",
+    "minecraft_version": "1.21.11",
+    "server_software": "Paper",
+    "plugin_features": "CI-only plugin feature brief",
     "requirements": "CI-only test order. No delivery requested.",
 }, follow_redirects=True)
 assert response.status_code == 200
