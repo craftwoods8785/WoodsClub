@@ -450,9 +450,13 @@ def discord_connect(account):
     # Use the same signed state and callback as the main Discord login.
     # The account id is protected by the signature and expires after 10 minutes.
     serializer = URLSafeTimedSerializer(DISCORD_CLIENT_SECRET, salt="woodsclub-discord-oauth-v2")
+    return_to = request.args.get("next", "")
+    if not isinstance(return_to, str) or not return_to.startswith("/") or return_to.startswith("//"):
+        return_to = ""
     state = serializer.dumps({
         "flow": "link",
         "account_id": int(account.id),
+        "next": return_to,
         "nonce": secrets.token_urlsafe(32),
     })
     params = {
