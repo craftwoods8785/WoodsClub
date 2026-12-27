@@ -1604,6 +1604,237 @@ def manage(gid,feature):
     return render_template("management.html", **base_context(guild=g,feature=feature,data=data,**extra))
 
 
+
+
+def _selected_role_ids(form, field_name, valid_role_ids, maximum=25):
+    """Return only selectable, existing, non-managed role IDs as strings."""
+    result = []
+    for raw in form.getlist(field_name):
+        value = str(raw).strip()
+        if value in valid_role_ids and value not in result:
+            result.append(value)
+    return result[:maximum]
+
+
+@bp.route("/server/<int:gid>/role-management", methods=["GET", "POST"])
+def role_management(gid):
+    required = require_login()
+    if required:
+        return required
+    guild = user_guild(gid)
+    if not guild:
+        abort(403)
+    actor = current_user()
+    roles, role_error = guild_roles(gid)
+    channels, channel_error = guild_channels(gid)
+    valid_roles = {
+        str(role.get("id")) for role in roles
+        if str(role.get("id")) != str(gid) and not role.get("managed")
+    }
+    valid_text_channels = {
+        str(channel.get("id")) for channel in channels
+        if int(channel.get("type", -1)) in (0, 5)
+    }
+
+    with SessionLocal() as db:
+        config = db.get(ServerConfig, gid)
+        if config is None:
+            config = ServerConfig(guild_id=gid)
+            db.add(config)
+            db.flush()
+        custom = dict(config.custom_data or {})
+        saved = dict(custom.get("role_management") or {})
+
+        if request.method == "POST":
+            if request.form.get("csrf") != csrf_token():
+                abort(400)
+            join = dict(saved.get("join_roles") or {})
+            join.update({
+                "member_join_enabled": "member_join_enabled" in request.form,
+                "member_role_ids": _selected_role_ids(request.form, "member_role_ids", valid_roles),
+                "bot_join_enabled": "bot_join_enabled" in request.form,
+                "bot_role_ids": _selected_role_ids(request.form, "bot_role_ids", valid_roles),
+            })
+            automatic = dict(saved.get("automatic") or {})
+            automatic.update({
+                "booster_enabled": "booster_enabled" in request.form,
+                "booster_role_ids": _selected_role_ids(request.form, "booster_role_ids", valid_roles),
+                "verification_enabled": "verification_enabled" in request.form,
+                "verification_role_ids": _selected_role_ids(request.form, "verification_role_ids", valid_roles),
+                "account_age_enabled": "account_age_enabled" in request.form,
+                "account_age_role_ids": _selected_role_ids(request.form, "account_age_role_ids", valid_roles),
+                "membership_age_enabled": "membership_age_enabled" in request.form,
+                "membership_age_role_ids": _selected_role_ids(request.form, "membership_age_role_ids", valid_roles),
+            })
+            try:
+                automatic["account_age_days"] = max(0, min(3650, int(request.form.get("account_age_days", "30"))))
+                automatic["membership_age_days"] = max(1, min(3650, int(request.form.get("membership_age_days", "7"))))
+                temporary_duration = max(1, min(525600, int(request.form.get("temporary_duration", "1440"))))
+                self_role_limit = max(1, min(25, int(request.form.get("self_role_limit", "5"))))
+            except (TypeError, ValueError):
+                flash("Enter valid whole-number limits for age, duration and role selection.", "error")
+                return redirect(url_for("main.role_management", gid=gid))
+
+            self_roles = dict(saved.get("self_roles") or {})
+            self_roles.update({
+                "enabled": "self_roles_enabled" in request.form,
+                "role_ids": _selected_role_ids(request.form, "self_role_ids", valid_roles),
+                "mode": request.form.get("self_role_mode", "multiple") if request.form.get("self_role_mode") in {"multiple", "exclusive"} else "multiple",
+                "limit": self_role_limit,
+            })
+            temporary = dict(saved.get("temporary") or {})
+            temporary.update({
+                "enabled": "temporary_enabled" in request.form,
+                "default_duration_minutes": temporary_duration,
+            })
+            advanced = dict(saved.get("advanced") or {})
+            for key in (
+                "invite_enabled", "custom_rules_enabled", "auto_removal_enabled",
+                "sync_enabled", "scheduled_enabled", "activity_enabled",
+                "milestones_enabled", "rotation_enabled", "language_enabled",
+            ):
+                advanced[key] = key in request.form
+
+            log_channel = str(request.form.get("log_channel_id", "")).strip()
+            if log_channel and log_channel not in valid_text_channels:
+                flash("The selected role log channel is invalid. Your previous channel was kept.", "error")
+            else:
+                saved["log_channel_id"] = log_channel or None
+            saved.update({
+                "join_roles": join,
+                "automatic": automatic,
+                "self_roles": self_roles,
+                "temporary": temporary,
+                "advanced": advanced,
+                "logs_enabled": "logs_enabled" in request.form,
+                "configured_by": int(actor["id"]),
+                "updated_at": datetime.now(timezone.utc).isoformat(),
+            })
+            custom["role_management"] = saved
+            config.custom_data = custom
+            db.commit()
+            audit(gid, actor["id"], "server.roles.update", "Role Management configuration")
+            flash("Role Management settings saved for this server.", "success")
+            return redirect(url_for("main.role_management", gid=gid))
+
+    return render_template(
+        "role_management.html",
+        **base_context(
+            guild=guild,
+            roles=roles,
+            channels=channels,
+            role_config=saved,
+            role_error=role_error,
+            channel_error=channel_error,
+        ),
+    )
+
+
+@bp.route("/server/<int:gid>/music-system", methods=["GET", "POST"])
+def music_system(gid):
+    required = require_login()
+    if required:
+        return required
+    guild = user_guild(gid)
+    if not guild:
+        abort(403)
+    actor = current_user()
+    premium_user = is_premium(actor["id"])
+    raw_channels, channel_error = bot_request(f"/guilds/{gid}/channels")
+    channels = raw_channels if isinstance(raw_channels, list) else []
+    voice_channels = [x for x in channels if int(x.get("type", -1)) == 2]
+    valid_voice_ids = {str(x.get("id")) for x in voice_channels}
+    channel_names = {str(x.get("id")): str(x.get("name", "Voice channel")) for x in voice_channels}
+
+    with SessionLocal() as db:
+        config = db.get(ServerConfig, gid)
+        if config is None:
+            config = ServerConfig(guild_id=gid)
+            db.add(config)
+            db.flush()
+        custom = dict(config.custom_data or {})
+        music = dict(custom.get("music_system") or {})
+
+        if request.method == "POST":
+            if request.form.get("csrf") != csrf_token():
+                abort(400)
+            if music.get("premium_required") and not premium_user:
+                music["enabled"] = False
+                custom["music_system"] = music
+                config.custom_data = custom
+                db.commit()
+                flash("This configuration was enabled with Premium. Renew Premium before enabling it again; saved settings were preserved.", "error")
+                return redirect(url_for("main.music_system", gid=gid))
+
+            selected = []
+            for raw_id in request.form.getlist("trigger_channels"):
+                value = str(raw_id).strip()
+                if value in valid_voice_ids and value not in selected:
+                    selected.append(value)
+            max_channels = 10 if premium_user else 1
+            if len(selected) > max_channels:
+                flash(f"Your plan allows up to {max_channels} trigger voice channel(s).", "error")
+                return redirect(url_for("main.music_system", gid=gid))
+            if channel_error:
+                flash("Discord voice channels could not be verified. Your previous settings were kept.", "error")
+                return redirect(url_for("main.music_system", gid=gid))
+
+            try:
+                max_members = max(1, min(99, int(request.form.get("max_members", "5"))))
+            except (TypeError, ValueError):
+                flash("Maximum members must be a number between 1 and 99.", "error")
+                return redirect(url_for("main.music_system", gid=gid))
+
+            enabled = "enabled" in request.form
+            if enabled and not selected:
+                flash("Select at least one trigger voice channel before enabling Join-to-Create.", "error")
+                return redirect(url_for("main.music_system", gid=gid))
+
+            music.update({
+                "enabled": enabled,
+                "trigger_channels": [
+                    {"channel_id": channel_id, "max_members": max_members}
+                    for channel_id in selected
+                ],
+                "max_members": max_members,
+                "manager_id": int(actor["id"]),
+                "premium_required": bool(premium_user and enabled),
+                "updated_at": datetime.now(timezone.utc).isoformat(),
+            })
+            music.setdefault("active_channels", [])
+            custom["music_system"] = music
+            config.custom_data = custom
+            db.commit()
+            audit(gid, actor["id"], "server.music_system.update", "Join-to-Create configuration")
+            flash("Music System settings saved for this server.", "success")
+            return redirect(url_for("main.music_system", gid=gid))
+
+    active_channels = []
+    for item in music.get("active_channels", []):
+        try:
+            channel_id = int(item["channel_id"])
+            owner_id = int(item["owner_id"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        active_channels.append({
+            "channel_id": channel_id,
+            "owner_id": owner_id,
+            "channel_name": channel_names.get(str(channel_id), f"Deleted or unavailable channel {channel_id}"),
+        })
+
+    return render_template(
+        "music_system.html",
+        **base_context(
+            guild=guild,
+            channels=voice_channels,
+            music_config=music,
+            active_channels=active_channels,
+            premium_user=premium_user,
+            channel_error=channel_error,
+        ),
+    )
+
+
 @bp.get("/admin")
 def admin():
     # Admin access requires the Discord owner identity, not just a marketplace
