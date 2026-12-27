@@ -417,6 +417,25 @@ def my_orders(account):
     return render_template("marketplace_orders.html", **_context(account, orders=orders, order_statuses=ORDER_STATUSES))
 
 
+@marketplace_bp.get("/service/<slug>")
+@account_required
+def service_detail(account, slug):
+    with SessionLocal() as db:
+        _ensure_services(db)
+        _ensure_packages(db)
+        service = db.get(WebsiteService, slug)
+        if not service or not service.enabled:
+            abort(404)
+        packages = db.query(WebsitePackage).filter_by(service_slug=slug, enabled=True).order_by(WebsitePackage.sort_order.asc(), WebsitePackage.id.asc()).all()
+        quotes = {package.id: _price_quote(db, slug, package) for package in packages}
+    from .service_content import SERVICE_DETAIL_CONTENT
+    detail = SERVICE_DETAIL_CONTENT.get(slug, SERVICE_DETAIL_CONTENT["other"])
+    return render_template(
+        "marketplace_service_detail.html",
+        **_context(account, service=service, packages=packages, quotes=quotes, detail=detail),
+    )
+
+
 @marketplace_bp.get("/services/<slug>")
 @account_required
 def service_pricing(account, slug):
