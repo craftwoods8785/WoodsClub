@@ -879,8 +879,22 @@ def feature(gid, feature):
         if request.method == "POST":
             if feature == "welcome":
                 c.welcome_enabled = "enabled" in request.form
-                c.welcome_channel = int(request.form["channel"]) if request.form.get("channel", "").isdigit() else c.welcome_channel
-                c.welcome_message = request.form.get("message", c.welcome_message).strip()[:2000]
+                channel_value = (request.form.get("channel") or "").strip()
+                if channel_value.isdigit():
+                    selected_id = int(channel_value)
+                    valid_channel = any(
+                        str(ch.get("id", "")) == channel_value and int(ch.get("type", -1)) in (0, 5)
+                        for ch in channels
+                    )
+                    if valid_channel:
+                        c.welcome_channel = selected_id
+                    else:
+                        flash("The selected welcome channel could not be verified. Your previously saved channel was kept.", "error")
+                elif not ch_err:
+                    c.welcome_channel = None
+                else:
+                    flash("Discord channels could not be loaded. Your previously saved welcome channel was kept.", "error")
+                c.welcome_message = (request.form.get("message", c.welcome_message) or "").strip()[:2000]
                 custom = dict(c.custom_data or {})
                 custom["welcome_manager_id"] = int(actor["id"])
                 c.custom_data = custom
@@ -895,8 +909,22 @@ def feature(gid, feature):
                     }
             elif feature == "leave":
                 c.leave_enabled = "enabled" in request.form
-                c.leave_channel = int(request.form["channel"]) if request.form.get("channel", "").isdigit() else c.leave_channel
-                c.leave_message = request.form.get("message", c.leave_message).strip()[:2000]
+                channel_value = (request.form.get("channel") or "").strip()
+                if channel_value.isdigit():
+                    selected_id = int(channel_value)
+                    valid_channel = any(
+                        str(ch.get("id", "")) == channel_value and int(ch.get("type", -1)) in (0, 5)
+                        for ch in channels
+                    )
+                    if valid_channel:
+                        c.leave_channel = selected_id
+                    else:
+                        flash("The selected leave channel could not be verified. Your previously saved channel was kept.", "error")
+                elif not ch_err:
+                    c.leave_channel = None
+                else:
+                    flash("Discord channels could not be loaded. Your previously saved leave channel was kept.", "error")
+                c.leave_message = (request.form.get("message", c.leave_message) or "").strip()[:2000]
                 custom = dict(c.custom_data or {})
                 custom["leave_manager_id"] = int(actor["id"])
                 c.custom_data = custom
