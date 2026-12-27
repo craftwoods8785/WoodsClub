@@ -60,6 +60,20 @@ class MarketplaceSmokeTests(unittest.TestCase):
         self.assertEqual(order_form.status_code, 200)
         self.assertIn(b"Review your order", order_form.data)
 
+        self.client.get("/account/logout")
+        login_page = self.client.get("/auth/login?next=" + destination.replace("&", "%26"))
+        self.assertEqual(login_page.status_code, 200)
+        with self.client.session_transaction() as session:
+            login_csrf = session["csrf"]
+        login_result = self.client.post("/auth/login", data={
+            "csrf": login_csrf,
+            "identity": "ci_user_woodsclub",
+            "password": "test-password-123",
+            "next": destination,
+        }, follow_redirects=False)
+        self.assertEqual(login_result.status_code, 302)
+        self.assertEqual(login_result.headers["Location"], destination)
+
     def test_not_found_uses_branded_error_page(self):
         response = self.client.get("/this-route-does-not-exist")
         self.assertEqual(response.status_code, 404)
