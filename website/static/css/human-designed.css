@@ -211,3 +211,16 @@ button,input,select,textarea{font:inherit}
 .wc-motion-toggle:hover{color:var(--wc-ink);border-color:rgba(214,181,109,.4)}
 body.wc-reduced-motion *,body.wc-reduced-motion *:before,body.wc-reduced-motion *:after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
 body.wc-reduced-motion #wc-season-layer{display:none!important}
+
+
+/* Explicit pre-submit order review. */
+.mp-order-review{padding:22px;margin:18px 0;border:1px solid rgba(113,201,245,.25);border-radius:17px;background:rgba(113,201,245,.045)}
+.mp-order-review h3{margin:0 0 6px;font-size:19px}
+.mp-order-review-package{padding:12px 14px;margin:14px 0;border-radius:12px;background:rgba(214,181,109,.07);border:1px solid rgba(214,181,109,.18);font-size:13px;white-space:pre-line}
+.mp-order-review-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:0}
+.mp-order-review-fields div{min-width:0;padding:11px 12px;border:1px solid var(--wc-line);border-radius:11px;background:rgba(255,255,255,.025)}
+.mp-order-review-fields dt{color:var(--wc-muted);font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:.1em}
+.mp-order-review-fields dd{margin:5px 0 0;font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere}
+.mp-order-answers{padding:13px 15px;border:1px solid var(--wc-line);border-radius:13px;background:rgba(255,255,255,.02)}
+.mp-order-answers h4{margin:0 0 9px}.mp-order-answers p{margin:7px 0;color:var(--wc-muted);font-size:13px}
+@media(max-width:600px){.mp-order-review-fields{grid-template-columns:1fr}.mp-order-review{padding:15px}}
