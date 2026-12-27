@@ -1907,6 +1907,8 @@ def role_management_publish(gid):
             maximum = max(1, min(25, int(self_roles.get("limit", 5))))
         except (TypeError, ValueError):
             maximum = 5
+        if self_roles.get("mode") == "exclusive":
+            maximum = 1
         maximum = min(maximum, len(allowed_ids))
         presentation = self_roles.get("presentation", "dropdown")
         previous_message_id = self_roles.get("panel_message_id")
