@@ -12,6 +12,6 @@
 <label>Repeat password<input type="password" name="repeat_password" autocomplete="new-password" minlength="8" required placeholder="Repeat your password"></label>
 <button class="mp-button primary" type="submit">Create WoodsClub Account</button>
 </form>
-<p class="mp-muted">Already registered? <a href="{{url_for('main.login')}}" style="color:var(--wc-gold2)">Login</a>.</p>
+<p class="mp-muted">Already registered? <a href="{{url_for('main.login',next=next)}}" style="color:var(--wc-gold2)">Login</a>.</p>
 </div></section>
 {% endblock %}
