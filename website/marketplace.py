@@ -127,7 +127,10 @@ PACKAGE_STARTERS = {
 }
 def _ensure_packages(db):
     # Safe additive migration for existing PostgreSQL deployments.
+    # Commit the DDL explicitly: PostgreSQL rolls schema changes back when the
+    # surrounding request session closes without a commit.
     db.execute(text("ALTER TABLE website_packages ADD COLUMN IF NOT EXISTS billing_period VARCHAR(20) NOT NULL DEFAULT 'one_time'"))
+    db.commit()
     if db.query(WebsitePackage).count():
         return
     for slug, entries in PACKAGE_STARTERS.items():
@@ -801,6 +804,7 @@ def create_marketplace_package(account):
         flash("Enter a package name and valid non-negative price.", "error")
         return redirect(url_for("marketplace.marketplace_admin"))
     with SessionLocal() as db:
+        _ensure_packages(db)
         if not db.get(WebsiteService, slug): abort(404)
         db.add(WebsitePackage(service_slug=slug, name=name,
             description=request.form.get("description", "").strip()[:1000], price=price,
@@ -823,6 +827,7 @@ def update_marketplace_package(account, package_id):
         flash("Enter a valid non-negative package price.", "error")
         return redirect(url_for("marketplace.marketplace_admin"))
     with SessionLocal() as db:
+        _ensure_packages(db)
         p = db.get(WebsitePackage, package_id)
         if not p: abort(404)
         p.name = request.form.get("name", "").strip()[:120] or p.name
