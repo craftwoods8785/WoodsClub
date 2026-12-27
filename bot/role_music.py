@@ -532,6 +532,7 @@ class RoleMusicCog(commands.Cog):
                 if member and role and role in member.roles:
                     try:
                         await member.remove_roles(role, reason="WoodsClub temporary role expired")
+                        await self._log_role(member, "removed", [role.name])
                     except (discord.Forbidden, discord.HTTPException):
                         log.exception("Could not expire temporary role guild=%s role=%s", guild.id, role.id)
                         keep.append(item)
