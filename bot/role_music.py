@@ -157,6 +157,76 @@ class RoleMusicCog(commands.Cog):
         if names:
             await self._log_role(member, "assigned", names)
 
+        # Invite milestones reward the inviter, not the newly joined member.
+        if automatic.get("invite_enabled"):
+            try:
+                from bot.invites import _guild_data, _stats_for
+                invite_record = _guild_data(member.guild.id).get("members", {}).get(str(member.id), {})
+                inviter_id = int(invite_record.get("inviter_id") or 0)
+                inviter = member.guild.get_member(inviter_id) if inviter_id else None
+                if inviter:
+                    invite_count = int(_stats_for(member.guild.id, inviter_id).get("invites", 0))
+                    for milestone in automatic.get("invite_milestones", []):
+                        if invite_count >= int(milestone.get("invites", 0)):
+                            milestone_names = await self._assign_roles(
+                                inviter, [milestone.get("role_id")],
+                                f"WoodsClub invite milestone ({invite_count} valid invites)",
+                            )
+                            if milestone_names:
+                                await self._log_role(inviter, "assigned", milestone_names)
+            except Exception:
+                log.exception("Invite-based role automation failed guild=%s member=%s", member.guild.id, member.id)
+
+    async def _remove_roles(self, member: discord.Member, role_ids: list[Any], reason: str) -> list[str]:
+        bot_member = member.guild.me
+        if bot_member is None:
+            return []
+        removed: list[discord.Role] = []
+        for raw_id in role_ids:
+            try:
+                role = member.guild.get_role(int(raw_id))
+            except (TypeError, ValueError):
+                continue
+            if role and not role.is_default() and not role.managed and role < bot_member.top_role and role in member.roles:
+                removed.append(role)
+        if not removed:
+            return []
+        try:
+            await member.remove_roles(*removed, reason=reason)
+            return [role.name for role in removed]
+        except (discord.Forbidden, discord.HTTPException):
+            log.exception("Role removal failed guild=%s member=%s", member.guild.id, member.id)
+            return []
+
+    @commands.Cog.listener()
+    async def on_member_update(self, before: discord.Member, after: discord.Member) -> None:
+        custom = await asyncio.to_thread(_read_custom, after.guild.id)
+        cfg = custom.get("role_management") or {}
+        automatic = cfg.get("automatic") or {}
+
+        if before.premium_since is None and after.premium_since is not None and automatic.get("booster_enabled"):
+            names = await self._assign_roles(
+                after, automatic.get("booster_role_ids", []),
+                "WoodsClub booster role automation",
+            )
+            if names:
+                await self._log_role(after, "assigned", names)
+        elif before.premium_since is not None and after.premium_since is None and automatic.get("booster_enabled"):
+            names = await self._remove_roles(
+                after, automatic.get("booster_role_ids", []),
+                "WoodsClub booster status ended",
+            )
+            if names:
+                await self._log_role(after, "removed", names)
+
+        if bool(before.pending) and not bool(after.pending) and automatic.get("verification_enabled"):
+            names = await self._assign_roles(
+                after, automatic.get("verification_role_ids", []),
+                "WoodsClub membership screening completed",
+            )
+            if names:
+                await self._log_role(after, "assigned", names)
+
     async def _premium_required(self, music: dict[str, Any]) -> bool:
         if not music.get("premium_required"):
             return False
@@ -350,9 +420,27 @@ class RoleMusicCog(commands.Cog):
             custom = await asyncio.to_thread(_read_custom, guild.id)
             cfg = dict(custom.get("role_management") or {})
             assignments = list(cfg.get("temporary_assignments") or [])
-            if not assignments:
-                continue
             keep = []
+            automatic = cfg.get("automatic") or {}
+            if automatic.get("membership_age_enabled") and automatic.get("membership_age_role_ids"):
+                try:
+                    age_days = max(1, int(automatic.get("membership_age_days", 7)))
+                except (TypeError, ValueError):
+                    age_days = 7
+                for member in list(guild.members):
+                    joined_at = member.joined_at
+                    if joined_at is None:
+                        continue
+                    if joined_at.tzinfo is None:
+                        joined_at = joined_at.replace(tzinfo=timezone.utc)
+                    if (now - joined_at).days >= age_days:
+                        names = await self._assign_roles(
+                            member, automatic.get("membership_age_role_ids", []),
+                            "WoodsClub server membership-age milestone",
+                        )
+                        if names:
+                            await self._log_role(member, "assigned", names)
+
             changed = False
             for item in assignments:
                 try:
@@ -375,7 +463,7 @@ class RoleMusicCog(commands.Cog):
                         keep.append(item)
                         continue
                 changed = True
-            if changed:
+            if changed or len(keep) != len(assignments):
                 cfg["temporary_assignments"] = keep
                 custom["role_management"] = cfg
                 await asyncio.to_thread(_write_custom, guild.id, custom)
