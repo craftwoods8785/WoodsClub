@@ -74,6 +74,8 @@ class MarketplaceSmokeTests(unittest.TestCase):
         }, follow_redirects=False)
         self.assertEqual(login_result.status_code, 302)
         self.assertEqual(login_result.headers["Location"], destination)
+        denied = self.client.get("/admin/marketplace")
+        self.assertEqual(denied.status_code, 403)
 
     def test_not_found_uses_branded_error_page(self):
         response = self.client.get("/this-route-does-not-exist")
