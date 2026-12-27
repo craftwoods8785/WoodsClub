@@ -230,7 +230,10 @@ class RoleMusicCog(commands.Cog):
     async def _premium_required(self, music: dict[str, Any]) -> bool:
         if not music.get("premium_required"):
             return False
-        return await asyncio.to_thread(_premium_active, music.get("manager_id"))
+        status = await asyncio.to_thread(_premium_active, music.get("manager_id"))
+        # If the database is unavailable, fail closed for room creation but
+        # let the expiry watcher retry without changing persisted settings.
+        return status is not True
 
     async def _active_records(self, guild_id: int) -> tuple[dict[str, Any], list[dict[str, int]]]:
         custom = await asyncio.to_thread(_read_custom, guild_id)
