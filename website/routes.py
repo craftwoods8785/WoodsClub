@@ -1648,6 +1648,9 @@ def role_management(gid):
         if request.method == "POST":
             if request.form.get("csrf") != csrf_token():
                 abort(400)
+            if role_error:
+                flash("Discord roles could not be verified. Your existing role selections were kept.", "error")
+                return redirect(url_for("main.role_management", gid=gid))
             join = dict(saved.get("join_roles") or {})
             join.update({
                 "member_join_enabled": "member_join_enabled" in request.form,
@@ -1657,6 +1660,7 @@ def role_management(gid):
             })
             automatic = dict(saved.get("automatic") or {})
             automatic.update({
+                "invite_enabled": "invite_enabled" in request.form,
                 "booster_enabled": "booster_enabled" in request.form,
                 "booster_role_ids": _selected_role_ids(request.form, "booster_role_ids", valid_roles),
                 "verification_enabled": "verification_enabled" in request.form,
@@ -1674,6 +1678,31 @@ def role_management(gid):
             except (TypeError, ValueError):
                 flash("Enter valid whole-number limits for age, duration and role selection.", "error")
                 return redirect(url_for("main.role_management", gid=gid))
+
+            milestones = []
+            invalid_milestone = False
+            for line in request.form.get("invite_milestones", "").splitlines():
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    threshold_text, role_text = line.split(":", 1)
+                    threshold = int(threshold_text.strip())
+                    role_id = str(int(role_text.strip()))
+                except (ValueError, TypeError):
+                    invalid_milestone = True
+                    break
+                if threshold < 1 or role_id not in valid_roles:
+                    invalid_milestone = True
+                    break
+                milestones.append({"invites": threshold, "role_id": role_id})
+            if invalid_milestone:
+                flash("Invite milestones must use valid entries such as 5:ROLE_ID, with an existing assignable role.", "error")
+                return redirect(url_for("main.role_management", gid=gid))
+            automatic["invite_milestones"] = sorted(
+                {item["invites"]: item for item in milestones}.values(),
+                key=lambda item: item["invites"],
+            )[:25]
 
             self_roles = dict(saved.get("self_roles") or {})
             self_roles.update({
