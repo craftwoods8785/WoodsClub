@@ -27,13 +27,42 @@
 </section>
 <section class="wc-landing-services">
   <div class="mp-section-head"><div><div class="mp-eyebrow">WHAT WE CREATE</div><h2>One studio. Endless possibilities.</h2></div><p class="mp-muted">Create an account to start your project.</p></div>
-  <div class="mp-grid">
-    <a class="mp-card" href="{{url_for('main.register')}}"><div class="mp-icon">WEB</div><h3>Website Development</h3><p>Business websites, portfolios, stores and custom dashboards.</p><span class="mp-card-link">Explore →</span></a>
-    <a class="mp-card" href="{{url_for('main.register')}}"><div class="mp-icon">APP</div><h3>Application Development</h3><p>Android applications and custom digital products.</p><span class="mp-card-link">Explore →</span></a>
-    <a class="mp-card" href="{{url_for('main.register')}}"><div class="mp-icon">BOT</div><h3>Discord Bot Development</h3><p>Custom bots, automation, integrations and community tools.</p><span class="mp-card-link">Explore →</span></a>
-    <a class="mp-card" href="{{url_for('main.register')}}"><div class="mp-icon">MC</div><h3>Minecraft Servers</h3><p>Server configuration, optimization and launch assistance.</p><span class="mp-card-link">Explore →</span></a>
-    <a class="mp-card" href="{{url_for('main.register')}}"><div class="mp-icon">PLG</div><h3>Minecraft Plugins</h3><p>Custom Paper plugins, gameplay systems and integrations.</p><span class="mp-card-link">Explore →</span></a>
-    <a class="mp-card" href="{{url_for('main.register')}}"><div class="mp-icon">DS</div><h3>Discord Server Development</h3><p>Community structure, roles, channels, security and automation.</p><span class="mp-card-link">Explore →</span></a>
+  <div class="mp-grid wc-home-service-grid">
+    <a class="mp-card mp-service-website-development" href="{{url_for('marketplace.service_detail',slug='website-development')}}"><div class="mp-icon">WEB</div><h3>Website Development</h3><p>Business websites, portfolios, stores and custom dashboards.</p><span class="mp-card-link">Explore service →</span></a>
+    <a class="mp-card mp-service-app-development" href="{{url_for('marketplace.service_detail',slug='app-development')}}"><div class="mp-icon">APP</div><h3>Application Development</h3><p>Android applications and custom digital products.</p><span class="mp-card-link">Explore service →</span></a>
+    <a class="mp-card mp-service-discord-bot-development" href="{{url_for('marketplace.service_detail',slug='discord-bot-development')}}"><div class="mp-icon">BOT</div><h3>Discord Bot Development</h3><p>Custom bots, automation, integrations and community tools.</p><span class="mp-card-link">Explore service →</span></a>
+    <a class="mp-card mp-service-minecraft-server" href="{{url_for('marketplace.service_detail',slug='minecraft-server')}}"><div class="mp-icon">MC</div><h3>Minecraft Servers</h3><p>Server configuration, optimization and launch assistance.</p><span class="mp-card-link">Explore service →</span></a>
+    <a class="mp-card mp-service-minecraft-plugin" href="{{url_for('marketplace.service_detail',slug='minecraft-plugin')}}"><div class="mp-icon">PLG</div><h3>Minecraft Plugins</h3><p>Custom Paper plugins, gameplay systems and integrations.</p><span class="mp-card-link">Explore service →</span></a>
+    <a class="mp-card mp-service-minecraft-setup" href="{{url_for('marketplace.service_detail',slug='minecraft-setup')}}"><div class="mp-icon">SET</div><h3>Minecraft Server Setups</h3><p>Game modes, configurations, permissions and launch preparation.</p><span class="mp-card-link">Explore service →</span></a>
+    <a class="mp-card mp-service-minecraft-development" href="{{url_for('marketplace.service_detail',slug='minecraft-development')}}"><div class="mp-icon">DEV</div><h3>Minecraft Development</h3><p>Custom gameplay mechanics and server integrations.</p><span class="mp-card-link">Explore service →</span></a>
+    <a class="mp-card mp-service-discord-server-development" href="{{url_for('marketplace.service_detail',slug='discord-server-development')}}"><div class="mp-icon">DS</div><h3>Discord Server Development</h3><p>Community structure, roles, channels, security and automation.</p><span class="mp-card-link">Explore service →</span></a>
+    <a class="mp-card mp-service-other" href="{{url_for('marketplace.service_detail',slug='other')}}"><div class="mp-icon">+</div><h3>Custom Development</h3><p>Bring a different idea and define the right scope with WoodsClub.</p><span class="mp-card-link">Discuss your project →</span></a>
+  </div>
+</section>
+<section class="wc-home-editorial">
+  <div class="mp-section-head"><div><div class="mp-eyebrow">THE WOODSCLUB APPROACH</div><h2>Built with intent. Delivered with clarity.</h2><p class="mp-muted">A practical process that keeps scope, communication and next steps visible.</p></div></div>
+  <div class="wc-home-value-grid">
+    <article class="mp-card"><div class="mp-eyebrow">01 / CLARITY</div><h3>Start with the real requirement</h3><p>We collect project context, target platform and essential features before work is scoped.</p></article>
+    <article class="mp-card"><div class="mp-eyebrow">02 / CRAFT</div><h3>Choose the right package</h3><p>Compare available packages and billing periods, then select the starting point that fits the work.</p></article>
+    <article class="mp-card"><div class="mp-eyebrow">03 / DELIVERY</div><h3>Keep the project coordinated</h3><p>Your order is tracked on the website, while detailed discussion and payment confirmation happen in Discord.</p></article>
+  </div>
+</section>
+<section class="wc-home-process">
+  <div class="mp-section-head"><div><div class="mp-eyebrow">HOW IT WORKS</div><h2>From first brief to a private project ticket.</h2></div></div>
+  <ol class="wc-process-list">
+    <li><span>01</span><div><h3>Explore</h3><p>Review a service and its package options.</p></div></li>
+    <li><span>02</span><div><h3>Specify</h3><p>Choose your package and complete the relevant project form.</p></div></li>
+    <li><span>03</span><div><h3>Confirm</h3><p>Review the order summary before submitting.</p></div></li>
+    <li><span>04</span><div><h3>Coordinate</h3><p>Join the official WoodsClub Discord to continue in a private ticket.</p></div></li>
+  </ol>
+</section>
+<section class="wc-home-faq">
+  <div class="mp-section-head"><div><div class="mp-eyebrow">COMMON QUESTIONS</div><h2>Before you start.</h2></div></div>
+  <div class="mp-service-faq">
+    <details><summary>Do I pay directly on the website?</summary><p>No. Orders are submitted on WoodsClub, and payment is discussed and confirmed through the private Discord ticket. No external payment gateway is used.</p></details>
+    <details><summary>Can I change the project scope after selecting a package?</summary><p>Describe the requirements in your brief. Any scope or price adjustment is discussed with the team before work proceeds.</p></details>
+    <details><summary>Do I need to connect Discord?</summary><p>Yes. A verified Discord connection is required before placing an order so WoodsClub can associate the request with your account and create the correct ticket.</p></details>
+    <details><summary>Can I track my request?</summary><p>Yes. Sign in to your WoodsClub account to view My Orders and the latest available order status.</p></details>
   </div>
 </section>
 <section class="wc-landing-bottom"><div><div class="mp-eyebrow">READY WHEN YOU ARE</div><h2>Let's build something remarkable.</h2><p>Register for your WoodsClub account and take the first step.</p></div><a class="mp-button primary" href="{{url_for('main.register')}}">Create your account ↗</a></section>
