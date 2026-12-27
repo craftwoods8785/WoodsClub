@@ -357,7 +357,6 @@ def create_order(account, slug):
         project_details = request.form.get("requirements", "").strip()[:8000]
         payment_method = request.form.get("payment_method", "").strip()[:80]
         phone_number = request.form.get("phone_number", "").strip()[:40]
-        discord_username = request.form.get("discord_username", "").strip()[:120]
         platform = request.form.get("platform", "").strip()[:120]
         version = request.form.get("version", "").strip()[:80]
         budget = request.form.get("budget", "").strip()[:80]
@@ -375,7 +374,7 @@ def create_order(account, slug):
             "requirements": project_details,
             "payment_method": payment_method,
             "phone_number": phone_number,
-            "discord_username": discord_username or discord_link.discord_username,
+            "discord_username": discord_link.discord_username,
             "verified_discord_user_id": str(discord_link.discord_user_id),
         }
         if package and quote:
