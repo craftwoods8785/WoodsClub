@@ -204,3 +204,10 @@ button,input,select,textarea{font:inherit}
 .mp-service-discord-bot-development,.mp-service-discord-server-development{--service-glow:rgba(88,101,242,.24)}
 .mp-service-minecraft-server,.mp-service-minecraft-setup,.mp-service-minecraft-plugin,.mp-service-minecraft-development{--service-glow:rgba(112,190,130,.2)}
 @media(max-width:760px){.mp-service-detail-grid{grid-template-columns:1fr}.mp-service-detail-list{grid-template-columns:1fr}.mp-service-detail{padding:24px 19px}.mp-service-detail-actions{flex-direction:column}.mp-service-detail-actions>*{width:100%;justify-content:center}}
+
+
+/* Persistent, user-controlled motion preference. */
+.wc-motion-toggle{appearance:none;border:1px solid var(--wc-line);border-radius:10px;padding:9px 12px;background:rgba(255,255,255,.035);color:var(--wc-muted);font:inherit;font-size:11px;font-weight:700;cursor:pointer}
+.wc-motion-toggle:hover{color:var(--wc-ink);border-color:rgba(214,181,109,.4)}
+body.wc-reduced-motion *,body.wc-reduced-motion *:before,body.wc-reduced-motion *:after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
+body.wc-reduced-motion #wc-season-layer{display:none!important}
