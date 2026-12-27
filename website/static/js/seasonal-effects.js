@@ -16,9 +16,12 @@
    summer:{kind:'sun',glyphs:[''],count:[9,15,22]}
   };
   const theme=themes[season];if(!theme)return;
-  const reducedMotion=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let savedReducedMotion=false;
+  try{savedReducedMotion=localStorage.getItem('wc-reduced-motion')==='1';}catch(_error){}
+  const reducedMotion=savedReducedMotion||(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  if(reducedMotion)return;
   const layer=document.createElement('div');layer.id='wc-season-layer';layer.setAttribute('aria-hidden','true');
-  if(reducedMotion)layer.classList.add('wc-season-reduced-motion');
+
   const intensity=Math.max(1,Math.min(3,parseInt(body.dataset.seasonIntensity||'2',10)||2));
   const count=theme.count[intensity-1];
   const fragment=document.createDocumentFragment();
