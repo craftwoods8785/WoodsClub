@@ -1907,6 +1907,7 @@ def role_management_publish(gid):
         except (TypeError, ValueError):
             maximum = 5
         maximum = min(maximum, len(allowed_ids))
+        presentation = self_roles.get("presentation", "dropdown")
         previous_message_id = self_roles.get("panel_message_id")
         previous_channel_id = str(self_roles.get("channel_id") or "")
 
@@ -1930,14 +1931,22 @@ def role_management_publish(gid):
         flash("None of the configured self roles are currently assignable.", "error")
         return redirect(url_for("main.role_management", gid=gid))
 
-    payload = {
-        "embeds": [{
-            "title": "🎭 Choose Your Roles",
-            "description": "Use the dropdown below to add or remove your selectable server roles.",
-            "color": 13938487,
-            "footer": {"text": "WoodsClub • Self Roles"},
-        }],
-        "components": [{
+    if presentation == "buttons":
+        rows = []
+        for offset in range(0, min(len(options), 25), 5):
+            row_components = []
+            for option in options[offset:offset + 5]:
+                row_components.append({
+                    "type": 2,
+                    "style": 2,
+                    "label": option["label"][:80],
+                    "custom_id": f"woodsclub:selfrolebtn:{gid}:{option['value']}",
+                })
+            rows.append({"type": 1, "components": row_components})
+        components = rows
+        description = "Click a role button to add or remove that role."
+    else:
+        components = [{
             "type": 1,
             "components": [{
                 "type": 3,
@@ -1947,7 +1956,17 @@ def role_management_publish(gid):
                 "max_values": min(maximum, len(options)),
                 "options": options,
             }],
+        }]
+        description = "Use the dropdown below to add or remove your selectable server roles."
+
+    payload = {
+        "embeds": [{
+            "title": "🎭 Choose Your Roles",
+            "description": description,
+            "color": 13938487,
+            "footer": {"text": "WoodsClub • Self Roles"},
         }],
+        "components": components,
     }
 
     message = None
