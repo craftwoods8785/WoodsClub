@@ -64,3 +64,129 @@ html,body{width:100%;max-width:100%;overflow-x:hidden}
  .wc-dashboard-profile-card{width:100%;max-width:100%;margin:12px 0 0!important}
  .wc-metrics{margin-top:0!important}
 }
+
+/* Mobile dashboard: the section navigation must occupy its own row in document flow.
+   Sticky navigation was allowing the welcome card to slide underneath it while scrolling. */
+@media(max-width:900px){
+  .wc-auth-layout{
+    display:flex!important;
+    flex-direction:column!important;
+    min-height:0!important;
+    margin:0!important;
+    padding:0!important;
+    gap:0!important;
+  }
+  .wc-global-sidebar{
+    position:relative!important;
+    top:auto!important;
+    left:auto!important;
+    right:auto!important;
+    z-index:5!important;
+    display:flex!important;
+    flex:0 0 auto!important;
+    width:100%!important;
+    height:auto!important;
+    min-height:54px!important;
+    max-height:64px!important;
+    margin:0!important;
+    padding:6px 10px!important;
+    overflow-x:auto!important;
+    overflow-y:hidden!important;
+    flex-direction:row!important;
+    flex-wrap:nowrap!important;
+    align-items:center!important;
+    gap:4px!important;
+    overscroll-behavior-x:contain;
+    scrollbar-width:none;
+    background:linear-gradient(180deg,rgba(8,17,30,.99),rgba(5,12,22,.99))!important;
+  }
+  .wc-global-sidebar::-webkit-scrollbar{display:none}
+  .wc-global-sidebar>a{
+    display:inline-flex!important;
+    flex:0 0 auto!important;
+    white-space:nowrap!important;
+    font-size:13px!important;
+    line-height:1!important;
+    min-height:40px!important;
+    align-items:center!important;
+    padding:10px 14px!important;
+  }
+  .wc-auth-main{
+    display:block!important;
+    position:relative!important;
+    z-index:1!important;
+    width:100%!important;
+    min-height:0!important;
+    margin:0!important;
+    padding:0!important;
+    overflow:visible!important;
+  }
+  .wc-dashboard{margin:0!important;padding:0 0 28px!important}
+  .wc-dashboard-hero{
+    display:flex!important;
+    flex-direction:column!important;
+    justify-content:flex-start!important;
+    align-items:stretch!important;
+    width:100%!important;
+    min-height:0!important;
+    height:auto!important;
+    margin:0!important;
+    padding:18px 14px 12px!important;
+    gap:0!important;
+    transform:none!important;
+  }
+  .wc-dashboard-welcome{
+    position:relative!important;
+    inset:auto!important;
+    width:100%!important;
+    max-width:none!important;
+    min-height:0!important;
+    margin:0!important;
+    transform:none!important;
+  }
+  .wc-dashboard-profile-card{
+    position:relative!important;
+    inset:auto!important;
+    width:100%!important;
+    max-width:none!important;
+    margin:12px 0 0!important;
+    transform:none!important;
+  }
+  .wc-metrics{margin:0!important;padding:0 14px!important}
+}
+@media(max-width:600px){
+  .nav{
+    display:flex!important;
+    flex-wrap:nowrap!important;
+    align-items:center!important;
+    justify-content:space-between!important;
+    width:100%!important;
+    height:60px!important;
+    min-height:60px!important;
+    max-height:60px!important;
+    padding:0 14px!important;
+    gap:10px!important;
+    overflow:visible!important;
+  }
+  .nav .brand{flex:0 0 auto!important}
+  .nav .brand img{width:34px!important;height:34px!important}
+  .wc-mobile-menu-toggle{
+    flex:0 0 40px!important;
+    display:flex!important;
+    width:40px!important;
+    height:40px!important;
+    min-width:40px!important;
+    padding:9px!important;
+    margin-left:auto!important;
+    background:rgba(18,29,46,.95)!important;
+    border:1px solid rgba(151,177,211,.28)!important;
+  }
+  .wc-mobile-menu-toggle span{
+    display:block!important;
+    width:100%!important;
+    height:2px!important;
+    background:#eaf2ff!important;
+  }
+  .wc-auth-layout{min-height:0!important}
+  .wc-global-sidebar{min-height:54px!important;max-height:60px!important}
+}
