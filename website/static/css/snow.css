@@ -88,3 +88,12 @@ body[data-active-season="winter"] #wc-season-layer{opacity:.9}
 }
 
 @keyframes wc-visible-snowfall{0%{transform:translate3d(0,-8vh,0) rotate(0deg)}25%{transform:translate3d(var(--drift),25vh,0) rotate(90deg)}50%{transform:translate3d(calc(var(--drift)*-.6),55vh,0) rotate(180deg)}75%{transform:translate3d(var(--drift),82vh,0) rotate(270deg)}100%{transform:translate3d(0,112vh,0) rotate(360deg)}}
+
+/* Wind-driven snowfall: every flake continuously travels down and sideways. */
+@keyframes wc-visible-snowfall{
+  0%{transform:translate3d(0,-12vh,0) rotate(0deg)}
+  20%{transform:translate3d(calc(var(--drift)*.28 + var(--sway)),20vh,0) rotate(calc(var(--spin)*.2))}
+  45%{transform:translate3d(calc(var(--drift)*.72 - var(--sway)),48vh,0) rotate(calc(var(--spin)*.5))}
+  70%{transform:translate3d(calc(var(--drift) + var(--sway)),78vh,0) rotate(calc(var(--spin)*.8))}
+  100%{transform:translate3d(var(--drift),var(--fall-distance),0) rotate(var(--spin))}
+}
