@@ -303,7 +303,7 @@ def inject():
     return {
         "brand": BRAND, "csrf": csrf_token(), "features": FEATURES,
         "season_theme": get_global_theme(), "season_themes": SEASON_THEMES,
-        "season_effects_enabled": custom.get("season_effects_enabled", "1") == "1",
+        "season_effects_enabled": str(custom.get("season_effects_enabled", "1")).strip().lower() in {"1", "true", "on", "yes", "enabled"},
         "season_effects_intensity": custom.get("season_effects_intensity", "2"),
         "wc_brand_logo": custom.get("marketplace_logo_url", ""),
         "wc_brand_favicon": custom.get("marketplace_favicon_url", ""),
