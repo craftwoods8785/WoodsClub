@@ -20,12 +20,23 @@
    const size=11+Math.random()*15, x=Math.random()*100, delay=-Math.random()*18, duration=10+Math.random()*13;
    Object.assign(flake.style,{position:'absolute',display:'block',visibility:'visible',left:x+'vw',top:(Math.random()*95)+'vh',fontSize:size+'px',lineHeight:'1',color:'#fff',opacity:String(.58+Math.random()*.4),textShadow:'0 0 5px #fff,0 0 13px rgba(190,225,255,.95)',filter:'drop-shadow(0 0 3px rgba(255,255,255,.8))',pointerEvents:'none',willChange:'transform'});
    const wind=-110+Math.random()*220;
-   flake.style.setProperty('--drift',wind+'px');
-   flake.style.setProperty('--drift-mid',(-wind*.55)+'px');
-   flake.style.setProperty('--sway',(25+Math.random()*75)+'px');
-   flake.style.setProperty('--spin',(180+Math.random()*540)+'deg');
-   flake.style.setProperty('--fall-distance',(112+Math.random()*25)+'vh');
-   flake.style.setProperty('animation','wc-visible-snowfall '+duration+'s linear '+delay+'s infinite','important');
+   const sway=25+Math.random()*75, driftMid=wind*.55, driftEnd=wind+(Math.random()-.5)*70;
+   const spin=180+Math.random()*540;
+   /* Web Animations API avoids CSS calc() compatibility issues on mobile browsers. */
+   if(typeof flake.animate==='function'){
+    flake.animate([
+     {transform:'translate3d(0,-12vh,0) rotate(0deg)'},
+     {transform:'translate3d('+(wind*.28+sway)+'px,20vh,0) rotate('+(spin*.2)+'deg)'},
+     {transform:'translate3d('+(wind*.72-driftMid-sway*.35)+'px,48vh,0) rotate('+(spin*.5)+'deg)'},
+     {transform:'translate3d('+(wind+sway)+'px,78vh,0) rotate('+(spin*.8)+'deg)'},
+     {transform:'translate3d('+driftEnd+'px,125vh,0) rotate('+spin+'deg)'}
+    ],{duration:duration*1000,delay:delay*1000,iterations:Infinity,easing:'linear'});
+   }else{
+    flake.style.animation='wc-visible-snowfall '+duration+'s linear '+delay+'s infinite';
+    flake.style.setProperty('--drift',wind+'px');
+    flake.style.setProperty('--sway',sway+'px');
+    flake.style.setProperty('--spin',spin+'deg');
+   }
    layer.appendChild(flake);
   }
   document.documentElement.appendChild(layer);
