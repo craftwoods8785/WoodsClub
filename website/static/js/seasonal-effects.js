@@ -14,13 +14,18 @@
   const old=document.getElementById('wc-season-layer');if(old)old.remove();
   const layer=document.createElement('div');layer.id='wc-season-layer';layer.setAttribute('aria-hidden','true');
   Object.assign(layer.style,{position:'fixed',inset:'0',width:'100vw',height:'100vh',overflow:'hidden',pointerEvents:'none',zIndex:'2147483647',opacity:'1',display:'block',contain:'none'});
-  const reduced=(()=>{try{return localStorage.getItem('wc-reduced-motion')==='1'||window.matchMedia('(prefers-reduced-motion: reduce)').matches}catch(_){return false}})();
   const count=48;
   for(let i=0;i<count;i++){
    const flake=document.createElement('span');flake.className='wc-season-particle';flake.textContent=['❄','❅','✧'][i%3];
    const size=11+Math.random()*15, x=Math.random()*100, delay=-Math.random()*18, duration=10+Math.random()*13;
    Object.assign(flake.style,{position:'absolute',display:'block',visibility:'visible',left:x+'vw',top:(Math.random()*95)+'vh',fontSize:size+'px',lineHeight:'1',color:'#fff',opacity:String(.58+Math.random()*.4),textShadow:'0 0 5px #fff,0 0 13px rgba(190,225,255,.95)',filter:'drop-shadow(0 0 3px rgba(255,255,255,.8))',pointerEvents:'none',willChange:'transform'});
-   if(!reduced){flake.style.animation='wc-visible-snowfall '+duration+'s linear '+delay+'s infinite';flake.style.setProperty('--drift',(-65+Math.random()*130)+'px')}
+   const wind=-110+Math.random()*220;
+   flake.style.setProperty('--drift',wind+'px');
+   flake.style.setProperty('--drift-mid',(-wind*.55)+'px');
+   flake.style.setProperty('--sway',(25+Math.random()*75)+'px');
+   flake.style.setProperty('--spin',(180+Math.random()*540)+'deg');
+   flake.style.setProperty('--fall-distance',(112+Math.random()*25)+'vh');
+   flake.style.setProperty('animation','wc-visible-snowfall '+duration+'s linear '+delay+'s infinite','important');
    layer.appendChild(flake);
   }
   document.documentElement.appendChild(layer);
