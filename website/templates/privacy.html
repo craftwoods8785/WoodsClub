@@ -14,8 +14,9 @@
     main{padding:28px;border:1px solid var(--line);border-radius:22px;background:rgba(17,19,26,.94)}h2{font-size:20px;color:var(--gold);margin:30px 0 8px}h2:first-child{margin-top:0}p{margin:8px 0 14px}ul{padding-left:22px}li{margin:5px 0}.note{color:var(--muted)}a{color:var(--gold);text-underline-offset:3px}.contact{padding:16px;border:1px solid #5e4828;border-radius:14px;background:#17140f}.footer{text-align:center;color:var(--muted);font-size:13px;padding:24px}
     @media(max-width:600px){.wrap{margin:24px auto}header,main{padding:22px}.top{margin-bottom:18px}}
   </style>
+<link rel="stylesheet" href="{{url_for('static',filename='css/snow.css',v='20261228-1')}}">
 </head>
-<body><div class="wrap">
+<body data-season-theme="{{season_theme|default('default')}}" data-season-effects="{{'on' if season_effects_enabled|default(true) else 'off'}}" data-season-intensity="{{season_effects_intensity|default('2')}}"><div class="wrap">
   <div class="top"><div class="mark">W</div><div class="brand">WOODSCLUB<small>GLOBAL · COMMUNITY · APP</small></div></div>
   <header><h1>Privacy <span>Policy</span></h1><p>This policy explains how WoodsClub handles information when you use our website and dashboard, Discord bot, Android application, support tools and related community features.</p><div class="date">Effective date: 26 December 2026 · Last updated: 26 December 2026</div></header>
   <main>
@@ -42,4 +43,4 @@
     <h2>11. Changes to this policy</h2><p>We may update this policy as features and services change. The latest version and its effective date will be published on this page. Please review it periodically.</p>
     <h2>12. Contact and privacy requests</h2><div class="contact"><p>For privacy questions or data requests, contact the WoodsClub team through the <a href="/support">Support Center</a> or the <a href="https://discord.gg/mXhtdxzkJ8" target="_blank" rel="noopener noreferrer">official Discord community</a>.</p></div>
   </main><div class="footer">© 2026 WoodsClub · <a href="/">Visit WoodsClub</a></div>
-</div></body></html>
+</div><script src="{{url_for('static',filename='js/seasonal-effects.js',v='20261228-1')}}" defer></script></body></html>

@@ -55,3 +55,9 @@ body[data-active-season="winter"] #wc-season-layer{opacity:.9}
 
 /* The assistant launcher must stay viewport-fixed after receiving the winter cap. */
 .wc-winter-button#wc-ai-launcher{position:fixed!important}
+
+/* Keep seasonal particles above page content while never intercepting taps. */
+#wc-season-layer{position:fixed!important;z-index:9998!important;inset:0!important;pointer-events:none!important;display:block!important}
+#wc-season-layer .wc-season-particle{display:block!important;visibility:visible!important}
+.wc-winter-button{position:relative!important;isolation:isolate}
+.wc-winter-button .wc-button-snow{display:block!important;pointer-events:none!important}
