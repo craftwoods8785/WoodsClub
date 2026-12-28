@@ -86,3 +86,5 @@ body[data-active-season="winter"] #wc-season-layer{opacity:.9}
  top:var(--y)!important;
  animation:none!important;
 }
+
+@keyframes wc-visible-snowfall{0%{transform:translate3d(0,-8vh,0) rotate(0deg)}25%{transform:translate3d(var(--drift),25vh,0) rotate(90deg)}50%{transform:translate3d(calc(var(--drift)*-.6),55vh,0) rotate(180deg)}75%{transform:translate3d(var(--drift),82vh,0) rotate(270deg)}100%{transform:translate3d(0,112vh,0) rotate(360deg)}}
