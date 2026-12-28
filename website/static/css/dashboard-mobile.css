@@ -52,3 +52,15 @@ html,body{width:100%;max-width:100%;overflow-x:hidden}
  .wc-metrics{padding-inline:12px!important}
  .wc-metric{margin-inline:0!important}
 }
+
+/* Keep dashboard hero, profile and following sections in a predictable stack. */
+.wc-dashboard-hero{position:relative;isolation:isolate}
+.wc-dashboard-welcome,.wc-dashboard-profile-card{position:relative!important;inset:auto!important;transform:none!important}
+.wc-dashboard-welcome{z-index:1}
+.wc-dashboard-profile-card{z-index:2;align-self:stretch}
+.wc-metrics,.wc-section{position:relative;z-index:1}
+@media(max-width:900px){
+ .wc-dashboard-hero{min-height:0!important;justify-content:flex-start!important}
+ .wc-dashboard-profile-card{width:100%;max-width:100%;margin:12px 0 0!important}
+ .wc-metrics{margin-top:0!important}
+}
