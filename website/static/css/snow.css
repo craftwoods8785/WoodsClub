@@ -61,3 +61,28 @@ body[data-active-season="winter"] #wc-season-layer{opacity:.9}
 #wc-season-layer .wc-season-particle{display:block!important;visibility:visible!important}
 .wc-winter-button{position:relative!important;isolation:isolate}
 .wc-winter-button .wc-button-snow{display:block!important;pointer-events:none!important}
+
+/* Final visibility guard: particles remain visible on authenticated/mobile pages. */
+#wc-season-layer{
+ position:fixed!important;
+ inset:0!important;
+ z-index:2147483000!important;
+ display:block!important;
+ overflow:hidden!important;
+ pointer-events:none!important;
+ contain:none!important;
+ opacity:1!important;
+}
+#wc-season-layer .wc-season-particle{
+ position:absolute!important;
+ display:block!important;
+ visibility:visible!important;
+ color:#f4fbff!important;
+ font-family:Arial,sans-serif!important;
+ font-weight:400!important;
+ text-shadow:0 0 7px rgba(210,235,255,.95),0 0 15px rgba(255,255,255,.7)!important;
+}
+.wc-season-reduced-motion #wc-season-layer .wc-season-particle{
+ top:var(--y)!important;
+ animation:none!important;
+}
