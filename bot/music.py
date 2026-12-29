@@ -17,8 +17,27 @@ import discord
 import wavelink
 from discord import app_commands
 from discord.ext import commands
+from database.core import SessionLocal
+from database.models import MusicPlaylist, MusicPlaylistTrack, PremiumUser
+from datetime import datetime, timezone
 
 log = logging.getLogger("woodsclub.music")
+
+
+def _user_has_premium(user_id: int) -> bool:
+    try:
+        with SessionLocal() as db:
+            row = db.get(PremiumUser, int(user_id))
+            if not row or not row.expires_at:
+                return False
+            expiry = row.expires_at
+            if expiry.tzinfo is None:
+                expiry = expiry.replace(tzinfo=timezone.utc)
+            return expiry > datetime.now(timezone.utc)
+    except Exception:
+        log.exception("Premium lookup failed for music playlist user=%s", user_id)
+        return False
+
 
 
 def _duration(milliseconds: int | None) -> str:
@@ -88,12 +107,79 @@ class MusicControls(discord.ui.View):
         )
 
 
+class PlaylistPicker(discord.ui.Select):
+    def __init__(self, cog: "MusicCog", owner_id: int, track_data: dict, playlists: list[MusicPlaylist]):
+        self.cog = cog
+        self.owner_id = int(owner_id)
+        self.track_data = track_data
+        options = [
+            discord.SelectOption(label=row.name[:100], value=str(row.id), description=f"Playlist • {row.id}")
+            for row in playlists[:2]
+        ]
+        super().__init__(placeholder="Choose your playlist", min_values=1, max_values=1, options=options)
+
+    async def callback(self, interaction: discord.Interaction):
+        if interaction.user.id != self.owner_id:
+            return await interaction.response.send_message("This playlist picker belongs to another user.", ephemeral=True)
+        if not _user_has_premium(interaction.user.id):
+            return await interaction.response.send_message("Premium is required to save songs to personal playlists.", ephemeral=True)
+        with SessionLocal() as db:
+            playlist = db.query(MusicPlaylist).filter_by(id=int(self.values[0]), user_id=interaction.user.id).first()
+            if not playlist:
+                return await interaction.response.send_message("That playlist no longer exists.", ephemeral=True)
+            count = db.query(MusicPlaylistTrack).filter_by(playlist_id=playlist.id).count()
+            if count >= 100:
+                return await interaction.response.send_message("This playlist already has the maximum of 100 songs.", ephemeral=True)
+            db.add(MusicPlaylistTrack(
+                playlist_id=playlist.id,
+                title=self.track_data["title"][:300],
+                uri=self.track_data["uri"][:1000],
+                author=self.track_data["author"][:300],
+                length=max(0, int(self.track_data["length"] or 0)),
+                position=count,
+            ))
+            db.commit()
+            name = playlist.name
+        await interaction.response.send_message(f"✅ Added **{self.track_data['title'][:150]}** to **{name}**.", ephemeral=True)
+
+
+class AddToPlaylistView(discord.ui.View):
+    def __init__(self, cog: "MusicCog", owner_id: int, track):
+        super().__init__(timeout=180)
+        self.cog = cog
+        self.owner_id = int(owner_id)
+        self.track = track
+
+    @discord.ui.button(label="Add to my Playlist", emoji="➕", style=discord.ButtonStyle.secondary)
+    async def add_track(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if interaction.user.id != self.owner_id:
+            return await interaction.response.send_message("Only the user who requested this song can save it.", ephemeral=True)
+        if not _user_has_premium(interaction.user.id):
+            return await interaction.response.send_message("Personal playlists are a Premium feature.", ephemeral=True)
+        with SessionLocal() as db:
+            playlists = db.query(MusicPlaylist).filter_by(user_id=interaction.user.id).order_by(MusicPlaylist.created_at, MusicPlaylist.id).all()
+        if not playlists:
+            return await interaction.response.send_message("You don't have any Playlist. Create one with **/playlist create** first.", ephemeral=True)
+        track_data = {
+            "title": str(getattr(self.track, "title", "Unknown track")),
+            "uri": str(getattr(self.track, "uri", "") or ""),
+            "author": str(getattr(self.track, "author", "") or ""),
+            "length": int(getattr(self.track, "length", 0) or 0),
+        }
+        if not track_data["uri"]:
+            return await interaction.response.send_message("This track has no reusable source URL and cannot be saved.", ephemeral=True)
+        picker = discord.ui.View(timeout=180)
+        picker.add_item(PlaylistPicker(self.cog, interaction.user.id, track_data, playlists))
+        await interaction.response.send_message("Choose where to save this song:", view=picker, ephemeral=True)
+
+
 class MusicCog(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
         self.MAX_QUEUE_SIZE = 100
         self.queues: dict[int, Deque[wavelink.Playable]] = defaultdict(deque)
         self.loop_modes: dict[int, str] = defaultdict(lambda: "off")
+        self.active_playlist_tracks: dict[int, list[wavelink.Playable]] = {}
         self.autoplay_enabled: dict[int, bool] = defaultdict(bool)
         self.locks: dict[int, asyncio.Lock] = defaultdict(asyncio.Lock)
         self.idle_tasks: dict[int, asyncio.Task] = {}
@@ -843,6 +929,8 @@ class MusicCog(commands.Cog):
                 return
             if reason == "finished" and mode == "queue" and payload.track:
                 self.queues[guild_id].append(payload.track)
+            if reason == "finished" and mode == "playlist" and not self.queues[guild_id]:
+                self.queues[guild_id].extend(self.active_playlist_tracks.get(guild_id, []))
             # Do not gate on player.playing here: Wavelink documents that its
             # cached value can remain true immediately after skip/stop.
             await self._play_next_queued(guild_id, player)
@@ -947,7 +1035,9 @@ class MusicCog(commands.Cog):
             embed.add_field(name="Duration", value=_duration(display_track.length), inline=True)
             embed.add_field(name="Requested by", value=interaction.user.mention, inline=True)
             embed.set_footer(text="WoodsClub Music • Made by Himanshu")
-            await interaction.followup.send(embed=embed, view=MusicControls(self, interaction.guild.id))
+            await interaction.followup.send(embed=embed, view=MusicControls(self, interaction.guild.id),)
+            # A separate owner-bound button avoids changing the existing music controls.
+            await interaction.followup.send(view=AddToPlaylistView(self, interaction.user.id, display_track), ephemeral=True)
         except RuntimeError as exc:
             await interaction.followup.send(str(exc), ephemeral=True)
         except (discord.Forbidden, discord.HTTPException):
@@ -957,28 +1047,100 @@ class MusicCog(commands.Cog):
             log.exception("Unexpected /play failure guild=%s", interaction.guild.id)
             await interaction.followup.send("Music could not be started. Please try again.", ephemeral=True)
 
-    @app_commands.command(name="playlist", description="Play a playlist from a supported playlist URL")
-    @app_commands.describe(query="Playlist URL (YouTube or SoundCloud)")
+    playlist = app_commands.Group(name="playlist", description="Create, view, and play personal or external playlists")
+
+    @playlist.command(name="create", description="Create a personal Premium playlist (maximum 2)")
+    @app_commands.describe(name="Name for your new playlist")
     @app_commands.guild_only()
-    async def playlist(self, interaction: discord.Interaction, query: str):
+    async def playlist_create(self, interaction: discord.Interaction, name: str):
+        name = name.strip()
+        if not _user_has_premium(interaction.user.id):
+            return await interaction.response.send_message("Creating personal playlists requires WoodsClub Premium.", ephemeral=True)
+        if not name or len(name) > 80:
+            return await interaction.response.send_message("Playlist names must contain 1–80 characters.", ephemeral=True)
+        with SessionLocal() as db:
+            rows = db.query(MusicPlaylist).filter_by(user_id=interaction.user.id).all()
+            if len(rows) >= 2:
+                return await interaction.response.send_message("You can create a maximum of **2 personal playlists**.", ephemeral=True)
+            if any(row.name.casefold() == name.casefold() for row in rows):
+                return await interaction.response.send_message("You already have a playlist with that name.", ephemeral=True)
+            playlist = MusicPlaylist(user_id=interaction.user.id, name=name)
+            db.add(playlist)
+            db.commit()
+        await interaction.response.send_message(f"✅ Created your playlist **{name}**. Use the **Add to my Playlist** button on a /play result to save songs.", ephemeral=True)
+
+    @playlist.command(name="playlist", description="View your personal playlists and saved songs")
+    @app_commands.guild_only()
+    async def playlist_list(self, interaction: discord.Interaction):
+        if not _user_has_premium(interaction.user.id):
+            return await interaction.response.send_message("Viewing and playing personal playlists requires WoodsClub Premium.", ephemeral=True)
+        with SessionLocal() as db:
+            rows = db.query(MusicPlaylist).filter_by(user_id=interaction.user.id).order_by(MusicPlaylist.created_at, MusicPlaylist.id).all()
+            data = [(row.name, db.query(MusicPlaylistTrack).filter_by(playlist_id=row.id).count()) for row in rows]
+        if not data:
+            return await interaction.response.send_message("You don't have any Playlist. Create one with **/playlist create**.", ephemeral=True)
+        embed = discord.Embed(title="🎵 Your WoodsClub Playlists", color=0xD6B36A)
+        for name, count in data:
+            embed.add_field(name=name, value=f"{count} song(s)", inline=False)
+        embed.set_footer(text="Personal playlists are global and follow your Discord account.")
+        await interaction.response.send_message(embed=embed, ephemeral=True)
+
+    @playlist.command(name="play", description="Play a saved playlist by name or an external playlist URL")
+    @app_commands.describe(query="Your saved playlist name, or a YouTube/SoundCloud playlist URL")
+    @app_commands.guild_only()
+    async def playlist_play(self, interaction: discord.Interaction, query: str):
         query = query.strip()
         if not query or len(query) > 500:
-            return await interaction.response.send_message("Enter a playlist URL (maximum 500 characters).", ephemeral=True)
+            return await interaction.response.send_message("Enter a saved playlist name or playlist URL (maximum 500 characters).", ephemeral=True)
+        is_url = query.startswith(("https://", "http://"))
+        saved_tracks = None
+        saved_name = None
+        if not is_url:
+            if not _user_has_premium(interaction.user.id):
+                return await interaction.response.send_message("Playing personal playlists requires WoodsClub Premium. External playlist URLs remain available to everyone.", ephemeral=True)
+            with SessionLocal() as db:
+                saved = db.query(MusicPlaylist).filter(MusicPlaylist.user_id == interaction.user.id).all()
+                chosen = next((row for row in saved if row.name.casefold() == query.casefold()), None)
+                if chosen:
+                    saved_name = chosen.name
+                    saved_tracks = db.query(MusicPlaylistTrack).filter_by(playlist_id=chosen.id).order_by(MusicPlaylistTrack.position, MusicPlaylistTrack.id).all()
+                    saved_tracks = [(row.title, row.uri, row.author, row.length) for row in saved_tracks]
+            if saved_tracks is None:
+                return await interaction.response.send_message("I couldn't find one of your saved playlists with that name. Use **/playlist playlist** to view your playlists.", ephemeral=True)
+            if not saved_tracks:
+                return await interaction.response.send_message("That playlist is empty. Add songs using the **Add to my Playlist** button on /play results.", ephemeral=True)
         await interaction.response.defer(thinking=True)
         try:
             player = await self._connect_member_channel(interaction)
-            try:
-                results = await self.search_tracks(query)
-            except wavelink.LavalinkLoadException:
-                return await interaction.followup.send("I couldn't load that playlist. Check the link and try again.", ephemeral=True)
-            if not isinstance(results, wavelink.Playlist):
-                return await interaction.followup.send(
-                    "That link did not resolve to a playlist. Use /playlist with a YouTube or SoundCloud playlist URL. Use /play for a single song.",
-                    ephemeral=True,
-                )
-            tracks = list(results.tracks)
-            if not tracks:
-                return await interaction.followup.send("That playlist contains no playable tracks.", ephemeral=True)
+            tracks = []
+            if saved_tracks is not None:
+                for title, uri, author, length in saved_tracks[:100]:
+                    try:
+                        result = await self.search_tracks(uri)
+                        if isinstance(result, wavelink.Playlist):
+                            playable = list(result.tracks[:1])
+                        else:
+                            playable = list(result[:1])
+                        if playable:
+                            tracks.append(playable[0])
+                        else:
+                            log.warning("Saved playlist track no longer resolves user=%s title=%r uri=%s", interaction.user.id, title, uri[:180])
+                    except Exception:
+                        log.exception("Could not resolve saved playlist track user=%s title=%r", interaction.user.id, title)
+                playlist_name = saved_name or "Saved Playlist"
+                if not tracks:
+                    return await interaction.followup.send("None of the saved songs could be loaded. The source links may have expired or been removed.", ephemeral=True)
+            else:
+                try:
+                    results = await self.search_tracks(query)
+                except wavelink.LavalinkLoadException:
+                    return await interaction.followup.send("I couldn't load that playlist. Check the link and try again.", ephemeral=True)
+                if not isinstance(results, wavelink.Playlist):
+                    return await interaction.followup.send("That link did not resolve to a playlist. Use /play for a single song.", ephemeral=True)
+                tracks = list(results.tracks[:100])
+                playlist_name = results.name or "External Playlist"
+                if not tracks:
+                    return await interaction.followup.send("That playlist contains no playable tracks.", ephemeral=True)
             async with self.locks[interaction.guild.id]:
                 self.cancel_idle_disconnect(interaction.guild.id)
                 queue = self.queues[interaction.guild.id]
@@ -987,16 +1149,15 @@ class MusicCog(commands.Cog):
                     return await interaction.followup.send("The queue is full (100 upcoming tracks). Wait for some songs to finish.", ephemeral=True)
                 tracks = tracks[:available]
                 queue.extend(tracks)
+                self.active_playlist_tracks[interaction.guild.id] = list(tracks)
+                self.loop_modes[interaction.guild.id] = "off"
                 should_start = not player.playing and not player.paused
                 if should_start:
                     await self._play_next_queued(interaction.guild.id, player)
             current_track = player.current
             if should_start and not current_track:
                 return await interaction.followup.send("I found the playlist, but Lavalink couldn't start it. Try again.", ephemeral=True)
-            playlist_name = results.name or "Playlist"
-            message = f"Added {len(tracks)} tracks from **{playlist_name[:150]}** to the queue."
-            embed = discord.Embed(description=f"🎶 {message}", color=0xD6B36A)
-            embed.add_field(name="Tracks added", value=str(len(tracks)), inline=True)
+            embed = discord.Embed(description=f"🎶 Added **{len(tracks)}** tracks from **{playlist_name[:150]}** to the queue.", color=0xD6B36A)
             embed.add_field(name="Requested by", value=interaction.user.mention, inline=True)
             embed.set_footer(text="WoodsClub Music • Made by Himanshu")
             await interaction.followup.send(embed=embed, view=MusicControls(self, interaction.guild.id))
@@ -1006,7 +1167,7 @@ class MusicCog(commands.Cog):
             log.exception("Playlist playback failed guild=%s", interaction.guild.id)
             await interaction.followup.send("I couldn't connect to voice or Lavalink. Check bot permissions and Lavalink connection.", ephemeral=True)
         except Exception:
-            log.exception("Unexpected /playlist failure guild=%s", interaction.guild.id)
+            log.exception("Unexpected /playlist play failure guild=%s", interaction.guild.id)
             await interaction.followup.send("The playlist could not be started. Please try again.", ephemeral=True)
 
     @app_commands.command(name="pause", description="Pause the current song")
@@ -1115,11 +1276,14 @@ class MusicCog(commands.Cog):
         app_commands.Choice(name="Off", value="off"),
         app_commands.Choice(name="Current track", value="track"),
         app_commands.Choice(name="Queue", value="queue"),
+        app_commands.Choice(name="Playlist", value="playlist"),
     ])
     @app_commands.guild_only()
     async def loop(self, interaction: discord.Interaction, mode: app_commands.Choice[str]):
         try:
             await self._require_player(interaction)
+            if mode.value == "playlist" and not self.active_playlist_tracks.get(interaction.guild.id):
+                return await interaction.response.send_message("Play a playlist first, then enable Playlist loop.", ephemeral=True)
             self.loop_modes[interaction.guild.id] = mode.value
             await interaction.response.send_message(f"🔁 Loop mode set to {mode.name}.")
         except RuntimeError as exc:
