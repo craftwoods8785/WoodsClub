@@ -158,6 +158,9 @@ class WoodsClubBot(commands.Bot):
         await setup_role_music(self)
         from bot.order_tickets import setup as setup_order_tickets
         await setup_order_tickets(self)
+        # Register persistent giveaway reward claim buttons before command sync.
+        from bot.giveaway_claims import setup as setup_giveaway_claims
+        setup_giveaway_claims(self)
         self.add_view(GiveawayJoinView())
         if not giveaway_loop.is_running():
             giveaway_loop.start()
