@@ -97,6 +97,7 @@ class MusicControls(discord.ui.View):
         self.cog.queues[self.guild_id].clear()
         self.cog.cancel_idle_disconnect(self.guild_id)
         self.cog.loop_modes[self.guild_id] = "off"
+        self.cog.active_playlist_tracks.pop(self.guild_id, None)
         self.cog.autoplay_enabled[self.guild_id] = False
         player.autoplay = wavelink.AutoPlayMode.disabled
         await player.stop()
@@ -1208,6 +1209,7 @@ class MusicCog(commands.Cog):
             self.queues[interaction.guild.id].clear()
             self.cancel_idle_disconnect(interaction.guild.id)
             self.loop_modes[interaction.guild.id] = "off"
+            self.active_playlist_tracks.pop(interaction.guild.id, None)
             self.autoplay_enabled[interaction.guild.id] = False
             player.autoplay = wavelink.AutoPlayMode.disabled
             await player.stop()
@@ -1250,8 +1252,9 @@ class MusicCog(commands.Cog):
         async with self.locks[guild_id]:
             removed = len(self.queues[guild_id])
             self.queues[guild_id].clear()
-            if self.loop_modes[guild_id] == "queue":
+            if self.loop_modes[guild_id] in {"queue", "playlist"}:
                 self.loop_modes[guild_id] = "off"
+                self.active_playlist_tracks.pop(guild_id, None)
         if removed == 0:
             return await interaction.response.send_message("The upcoming queue is already empty.", ephemeral=True)
         await interaction.response.send_message(
