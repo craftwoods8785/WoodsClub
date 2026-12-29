@@ -113,6 +113,27 @@ class PremiumUser(Base):
     expires_at: Mapped[datetime]=mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime]=mapped_column(DateTime(timezone=True),default=now)
 
+class MusicPlaylist(Base):
+    """A personal music playlist owned globally by one Discord user."""
+    __tablename__ = "music_playlists"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(BigInteger, index=True)
+    name: Mapped[str] = mapped_column(String(80))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    __table_args__ = (UniqueConstraint("user_id", "name", name="uq_music_playlist_user_name"),)
+
+
+class MusicPlaylistTrack(Base):
+    """A saved playable track belonging to a personal playlist."""
+    __tablename__ = "music_playlist_tracks"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    playlist_id: Mapped[int] = mapped_column(ForeignKey("music_playlists.id", ondelete="CASCADE"), index=True)
+    title: Mapped[str] = mapped_column(String(300))
+    uri: Mapped[str] = mapped_column(String(1000))
+    author: Mapped[str] = mapped_column(String(300), default="")
+    length: Mapped[int] = mapped_column(BigInteger, default=0)
+    position: Mapped[int] = mapped_column(Integer, default=0)
+
 class AIConfig(Base):
     __tablename__="ai_configs"
     guild_id: Mapped[int]=mapped_column(BigInteger,primary_key=True)
