@@ -50,10 +50,13 @@ def _duration(milliseconds: int | None) -> str:
 
 
 class MusicControls(discord.ui.View):
-    def __init__(self, cog: "MusicCog", guild_id: int):
+    def __init__(self, cog: "MusicCog", guild_id: int, track=None, requester_id: int | None = None):
         super().__init__(timeout=900)
         self.cog = cog
         self.guild_id = int(guild_id)
+        self.track = track
+        self.requester_id = int(requester_id) if requester_id is not None else None
+        self.add_track.disabled = track is None
 
     async def _get_player(self, interaction: discord.Interaction):
         if not interaction.guild or interaction.guild.id != self.guild_id:
@@ -106,6 +109,30 @@ class MusicControls(discord.ui.View):
             ephemeral=True,
         )
 
+    @discord.ui.button(label="Add to my Playlist", emoji="➕", style=discord.ButtonStyle.secondary)
+    async def add_track(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if self.track is None or self.requester_id is None:
+            return await interaction.response.send_message("This song cannot be saved from this message.", ephemeral=True)
+        if interaction.user.id != self.requester_id:
+            return await interaction.response.send_message("Only the user who requested this song can save it.", ephemeral=True)
+        if not _user_has_premium(interaction.user.id):
+            return await interaction.response.send_message("Personal playlists are a Premium feature.", ephemeral=True)
+        with SessionLocal() as db:
+            playlists = db.query(MusicPlaylist).filter_by(user_id=interaction.user.id).order_by(MusicPlaylist.created_at, MusicPlaylist.id).all()
+        if not playlists:
+            return await interaction.response.send_message("You don't have any Playlist. Create one with **/playlist create** first.", ephemeral=True)
+        track_data = {
+            "title": str(getattr(self.track, "title", "Unknown track")),
+            "uri": str(getattr(self.track, "uri", "") or ""),
+            "author": str(getattr(self.track, "author", "") or ""),
+            "length": int(getattr(self.track, "length", 0) or 0),
+        }
+        if not track_data["uri"]:
+            return await interaction.response.send_message("This track has no reusable source URL and cannot be saved.", ephemeral=True)
+        picker = discord.ui.View(timeout=180)
+        picker.add_item(PlaylistPicker(self.cog, interaction.user.id, track_data, playlists))
+        await interaction.response.send_message("Choose where to save this song:", view=picker, ephemeral=True)
+
 
 class PlaylistPicker(discord.ui.Select):
     def __init__(self, cog: "MusicCog", owner_id: int, track_data: dict, playlists: list[MusicPlaylist]):
@@ -141,36 +168,6 @@ class PlaylistPicker(discord.ui.Select):
             db.commit()
             name = playlist.name
         await interaction.response.send_message(f"✅ Added **{self.track_data['title'][:150]}** to **{name}**.", ephemeral=True)
-
-
-class AddToPlaylistView(discord.ui.View):
-    def __init__(self, cog: "MusicCog", owner_id: int, track):
-        super().__init__(timeout=180)
-        self.cog = cog
-        self.owner_id = int(owner_id)
-        self.track = track
-
-    @discord.ui.button(label="Add to my Playlist", emoji="➕", style=discord.ButtonStyle.secondary)
-    async def add_track(self, interaction: discord.Interaction, button: discord.ui.Button):
-        if interaction.user.id != self.owner_id:
-            return await interaction.response.send_message("Only the user who requested this song can save it.", ephemeral=True)
-        if not _user_has_premium(interaction.user.id):
-            return await interaction.response.send_message("Personal playlists are a Premium feature.", ephemeral=True)
-        with SessionLocal() as db:
-            playlists = db.query(MusicPlaylist).filter_by(user_id=interaction.user.id).order_by(MusicPlaylist.created_at, MusicPlaylist.id).all()
-        if not playlists:
-            return await interaction.response.send_message("You don't have any Playlist. Create one with **/playlist create** first.", ephemeral=True)
-        track_data = {
-            "title": str(getattr(self.track, "title", "Unknown track")),
-            "uri": str(getattr(self.track, "uri", "") or ""),
-            "author": str(getattr(self.track, "author", "") or ""),
-            "length": int(getattr(self.track, "length", 0) or 0),
-        }
-        if not track_data["uri"]:
-            return await interaction.response.send_message("This track has no reusable source URL and cannot be saved.", ephemeral=True)
-        picker = discord.ui.View(timeout=180)
-        picker.add_item(PlaylistPicker(self.cog, interaction.user.id, track_data, playlists))
-        await interaction.response.send_message("Choose where to save this song:", view=picker, ephemeral=True)
 
 
 class MusicCog(commands.Cog):
@@ -1035,9 +1032,10 @@ class MusicCog(commands.Cog):
             embed.add_field(name="Duration", value=_duration(display_track.length), inline=True)
             embed.add_field(name="Requested by", value=interaction.user.mention, inline=True)
             embed.set_footer(text="WoodsClub Music • Made by Himanshu")
-            await interaction.followup.send(embed=embed, view=MusicControls(self, interaction.guild.id),)
-            # A separate owner-bound button avoids changing the existing music controls.
-            await interaction.followup.send(view=AddToPlaylistView(self, interaction.user.id, display_track), ephemeral=True)
+            await interaction.followup.send(
+                embed=embed,
+                view=MusicControls(self, interaction.guild.id, track=display_track, requester_id=interaction.user.id),
+            )
         except RuntimeError as exc:
             await interaction.followup.send(str(exc), ephemeral=True)
         except (discord.Forbidden, discord.HTTPException):
